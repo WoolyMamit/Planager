@@ -22,15 +22,17 @@
           <li><a href="#/settings" data-view="settings"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</a></li>
         </ul>
         <div class="sidebar-actions">
+          <button class="btn btn-claude btn-block" id="open-assistant" title="Ask Claude (C)" aria-controls="assistant">✦ Ask Claude</button>
           <button class="btn btn-primary btn-block" id="quick-task" title="New task (N)">+ Task</button>
           <button class="btn btn-block" id="quick-event">+ Calendar block</button>
         </div>
         <p class="sidebar-foot">
           <span class="offline-note">Server not reachable</span>
-          <span class="shortcut-note">Keys: N new task · M T G B switch pages</span>
+          <span class="shortcut-note">Keys: N new task · C Claude · M T G B switch pages</span>
         </p>
       </nav>
       <main id="main" tabindex="-1"></main>
+      <aside id="assistant" class="assistant" aria-label="Claude" hidden></aside>
     </div>
     <button id="update-pill" class="update-pill" hidden>New changes from Claude · Refresh</button>
     <script type="module" src="/js/app.js"></script>

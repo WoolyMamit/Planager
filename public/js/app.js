@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { initAssistant, isOpen as assistantOpen, toggleAssistant } from './assistant.js';
 import { openBlockDialog, openTaskDialog } from './dialogs.js';
 import { setCurrency, toast, todayISO } from './ui.js';
 import * as budget from './views/budget.js';
@@ -73,7 +74,7 @@ async function poll() {
         document.getElementById('update-pill').hidden = false;
       } else {
         await render();
-        toast('Updated from Claude Desktop');
+        if (!assistantOpen()) toast('Updated by Claude'); // the open panel already shows what changed
       }
     }
     lastVersion = version;
@@ -95,6 +96,11 @@ function bindShell() {
       e.preventDefault();
       openTaskDialog({ onSaved: render });
     }
+    if (e.key === 'c') {
+      e.preventDefault();
+      toggleAssistant();
+      return;
+    }
     const nav = { m: 'month', t: 'tasks', g: 'goals', b: 'budget' }[e.key];
     if (nav) location.hash = `#/${nav}`;
   });
@@ -111,6 +117,7 @@ function bindShell() {
 async function start() {
   await reloadSettings();
   bindShell();
+  initAssistant();
   await render();
   lastVersion = (await api.get('/api/version')).version;
   setInterval(poll, 3000);

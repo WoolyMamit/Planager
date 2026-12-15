@@ -1,5 +1,5 @@
-// REST routes for the web UI. Each handler receives (db, { params, query, body })
-// and returns JSON-serializable data.
+// REST routes for the web UI. Each handler receives (db, { params, query, body, assistant })
+// and returns JSON-serializable data, or a promise of it.
 
 import * as budget from './core/budget.js';
 import * as goals from './core/goals.js';
@@ -60,6 +60,14 @@ export const routes = [
   ['GET', '/api/settings', (db) => getSettings(db)],
   ['PATCH', '/api/settings', (db, { body }) => updateSettings(db, body)],
   ['GET', '/api/claude-setup', (db) => claudeSetupInfo(db.file)],
+
+  // In-app assistant (Claude Code running in the background).
+  ['GET', '/api/assistant/status', (db, { assistant, query }) => assistant.status({ refresh: bool(query.refresh) })],
+  ['GET', '/api/assistant/conversation', (db, { assistant }) => assistant.getConversation()],
+  ['POST', '/api/assistant/conversation/reset', (db, { assistant }) => assistant.reset()],
+  ['POST', '/api/assistant/runs', (db, { assistant, body }) => assistant.start(body)],
+  ['GET', '/api/assistant/runs/:id', (db, { assistant, params, query }) => assistant.getRun(params.id, query.after)],
+  ['POST', '/api/assistant/runs/:id/cancel', (db, { assistant, params }) => assistant.cancel(params.id)],
 ].map(([method, pattern, handler]) => {
   const keys = [];
   const re = new RegExp(`^${pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)'))}$`);

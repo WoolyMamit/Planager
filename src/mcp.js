@@ -16,11 +16,13 @@ import * as schedule from './core/schedule.js';
 import * as tasks from './core/tasks.js';
 import { addDays, currentMonth, todayLocal } from './core/time.js';
 import { openDb } from './db.js';
+import { planPrompt, reschedulePrompt, weeklyReviewPrompt } from './prompts.js';
 
 const db = openDb();
 const server = new McpServer({ name: 'planager', version: '0.1.0' });
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
+const userPrompt = (text) => ({ messages: [{ role: 'user', content: { type: 'text', text } }] });
 const fail = (message) => ({ isError: true, content: [{ type: 'text', text: message }] });
 
 function tool(name, config, fn) {
@@ -375,30 +377,7 @@ server.registerPrompt(
       focus: z.string().optional().describe('Anything to emphasize, e.g. "finish the grant application first"'),
     },
   },
-  ({ days, focus }) => {
-    const horizon = Math.min(Math.max(parseInt(days ?? '7', 10) || 7, 1), 31);
-    return {
-      messages: [
-        {
-          role: 'user',
-          content: {
-            type: 'text',
-            text: `Plan my work in Planager for the next ${horizon} days.${focus ? `\nFocus: ${focus}` : ''}
-
-1. Call get_planner_context. If there are unconfirmed past sessions, ask me which happened (update_block done/skipped) before planning those tasks.
-2. Call list_tasks with unscheduled_only=true. For any task without an estimate, estimate it, save it with update_task, and tell me your estimate.
-3. If you can see my real calendar through another connector, copy conflicts in the window into Planager with add_event.
-4. Call find_free_slots for today through ${horizon - 1} days from today.
-5. Decide the order: anything due inside the window must be fully scheduled before its due date, then higher priority, then tasks linked to goals with near target dates. Respect my planning preferences.
-6. Split work into sessions no longer than max_session_minutes and no shorter than min_session_minutes, spread across days rather than crammed, and stay within each day's remaining capacity. Use only the free slots you were given.
-7. For each task you schedule, save a short plan of attack with update_task(plan=...): the concrete steps and which session covers which step.
-8. Write the sessions with one schedule_sessions call (each session's notes say what to get done). If it reports errors, fix them and retry.
-9. Finish with a table of the schedule (day, time, task, goal), then list anything that did not fit and why, with the trade-off you recommend.`,
-          },
-        },
-      ],
-    };
-  },
+  ({ days, focus }) => userPrompt(planPrompt({ days, focus })),
 );
 
 server.registerPrompt(
@@ -408,23 +387,17 @@ server.registerPrompt(
     description: 'Review the past week (sessions, tasks, goals, budget) and set up the next one.',
     argsSchema: {},
   },
-  () => ({
-    messages: [
-      {
-        role: 'user',
-        content: {
-          type: 'text',
-          text: `Run my weekly review in Planager.
+  () => userPrompt(weeklyReviewPrompt()),
+);
 
-1. get_planner_context, then get_schedule for the past 7 days. Ask me about any unconfirmed sessions and record the answers.
-2. Summarize: sessions done vs skipped, tasks completed, tasks that slipped, and how my time estimates compared to reality.
-3. list_goals: which goals moved, which stalled, and one concrete next action for each stalled goal (offer to create it as a task).
-4. get_budget_summary for this month: spending vs limits, unpaid bills coming up, anything over budget.
-5. Then offer to plan next week (the plan_my_tasks steps). Be direct about overcommitment: if I planned more than I completed, say so and plan less.`,
-        },
-      },
-    ],
-  }),
+server.registerPrompt(
+  'reschedule_missed',
+  {
+    title: 'Reschedule missed sessions',
+    description: 'Confirm which past sessions happened and reschedule the work that was missed.',
+    argsSchema: {},
+  },
+  () => userPrompt(reschedulePrompt()),
 );
 
 await server.connect(new StdioServerTransport());

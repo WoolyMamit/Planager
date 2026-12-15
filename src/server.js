@@ -7,6 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matchRoute } from './api.js';
+import { Assistant } from './assistant.js';
 import { UserError } from './core/errors.js';
 import { openDb } from './db.js';
 
@@ -91,8 +92,8 @@ function serveStatic(req, res, pathname) {
   });
 }
 
-export function createServer(db, port) {
-  return http.createServer(async (req, res) => {
+export function createServer(db, port, { assistant = new Assistant(db) } = {}) {
+  const server = http.createServer(async (req, res) => {
     const blocked = allowed(req, port);
     if (blocked) return send(res, 403, { error: blocked });
     const url = new URL(req.url, `http://${req.headers.host}`);
@@ -102,7 +103,8 @@ export function createServer(db, port) {
     if (!route) return send(res, 404, { error: `no route for ${req.method} ${url.pathname}` });
     try {
       const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readJson(req) : {};
-      const result = route.handler(db, { params: route.params, query: Object.fromEntries(url.searchParams), body });
+      const query = Object.fromEntries(url.searchParams);
+      const result = await route.handler(db, { params: route.params, query, body, assistant });
       send(res, 200, result ?? { ok: true });
     } catch (err) {
       if (err instanceof UserError) return send(res, err.name === 'NotFoundError' ? 404 : 400, { error: err.message, details: err.details });
@@ -110,6 +112,9 @@ export function createServer(db, port) {
       send(res, 500, { error: 'internal error, see the terminal running Planager' });
     }
   });
+  server.assistant = assistant;
+  server.on('close', () => assistant.shutdown());
+  return server;
 }
 
 function openBrowser(url) {
@@ -154,7 +159,11 @@ async function main() {
     console.log('Press Ctrl+C to stop.');
     if (open) openBrowser(url);
   });
-  const stop = () => server.close(() => process.exit(0));
+  const stop = () => {
+    server.assistant.shutdown();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref(); // open polling connections can hold close() up
+  };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 }

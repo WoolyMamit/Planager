@@ -48,7 +48,7 @@ describe('MCP server', () => {
       'update_block', 'update_goal_progress', 'update_task',
     ]);
     const { prompts } = await client.listPrompts();
-    assert.deepEqual(prompts.map((p) => p.name).sort(), ['plan_my_tasks', 'weekly_review']);
+    assert.deepEqual(prompts.map((p) => p.name).sort(), ['plan_my_tasks', 'reschedule_missed', 'weekly_review']);
     const prompt = await client.getPrompt({ name: 'plan_my_tasks', arguments: { days: '5' } });
     assert.match(prompt.messages[0].content.text, /next 5 days/);
   });

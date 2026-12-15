@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { openAssistant } from '../assistant.js';
 import { openTaskDialog } from '../dialogs.js';
 import {
   addDays, confirmDialog, copyText, dueChip, duration, fmtDate, fmtTime, html, onActions, option, PRIORITY, progressBar, toast, todayISO,
@@ -70,10 +71,11 @@ export async function render(root, { rerender }) {
         <p>${needs.length
           ? html`<strong>${needs.length}</strong> task${needs.length === 1 ? '' : 's'} need${needs.length === 1 ? 's' : ''} time on the calendar${noEstimate ? html` (${noEstimate} without an estimate, which Claude will propose)` : ''}.`
           : 'Everything open has time on the calendar.'}
-          In Claude Desktop, choose <strong>plan_my_tasks</strong> from the <strong>+</strong> menu (under Planager), or use <strong>Copy planning request</strong> and paste it into a chat. Sessions it schedules appear here within a few seconds.</p>
+          Claude builds a plan of attack for each task and books work sessions into your free time. Sessions appear on the calendar as it writes them.</p>
       </div>
       <div class="claude-actions">
-        <button class="btn" data-action="copy-prompt">Copy planning request</button>
+        <button class="btn btn-claude" data-action="plan-week">✦ Plan my week with Claude</button>
+        <button class="btn btn-small btn-ghost" data-action="copy-prompt" title="For pasting into a Claude Desktop chat">Copy request for Claude Desktop</button>
         <button class="btn btn-small btn-ghost" data-action="clear-claude" title="Remove every future session Claude planned that you haven't completed">Undo Claude's upcoming sessions</button>
       </div>
     </section>
@@ -111,6 +113,7 @@ export async function render(root, { rerender }) {
       rerender();
     },
     edit: (el) => openTaskDialog({ id: el.dataset.id, onSaved: rerender }),
+    'plan-week': () => openAssistant({ action: 'plan_week' }),
     'copy-prompt': () => copyText(PLAN_PROMPT),
     'clear-claude': async () => {
       if (!(await confirmDialog("Remove all upcoming sessions Claude planned? Completed sessions, your own sessions, and events stay.", { confirmLabel: 'Remove' }))) return;

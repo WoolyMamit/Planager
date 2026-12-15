@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { openAssistant } from '../assistant.js';
 import { copyText, html, onActions, option, toast } from '../ui.js';
 
 const DAYS = [
@@ -7,6 +8,25 @@ const DAYS = [
 ];
 
 let draft = null; // availability being edited, so add/remove doesn't need a save each time
+
+const MODELS = [['', 'Claude Code default'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku (fastest, lightest on limits)']];
+
+const AUTH_LABEL = { oauth_token: 'with your Claude account', 'claude.ai': 'with your Claude account', api_key: 'with an API key (billed per use)' };
+
+function claudeCodeStatus(st) {
+  if (!st) return html`<p class="muted small">Checking Claude Code…</p>`;
+  const badge = !st.installed ? ['badge-warn', 'Not found'] : !st.logged_in ? ['badge-warn', 'Not signed in'] : ['badge-ok', 'Ready'];
+  return html`
+    <p><span class="badge ${badge[0]}">${badge[1]}</span></p>
+    ${st.problem ? html`<p class="text-danger small">${st.problem}</p>` : ''}
+    ${st.installed
+      ? html`<dl class="cc-status">
+          <dt>Version</dt><dd>${st.version ?? 'unknown'}</dd>
+          <dt>Command</dt><dd><code>${st.path}</code></dd>
+          <dt>Signed in</dt><dd>${st.logged_in ? `yes, ${AUTH_LABEL[st.auth_method] ?? st.auth_method ?? 'unknown method'}` : 'no'}</dd>
+        </dl>`
+      : ''}`;
+}
 
 const totalHours = (av) =>
   Object.values(av).flat().reduce((sum, [s, e]) => {
@@ -75,11 +95,38 @@ export async function render(root, { rerender, reloadSettings }) {
       <div class="row gap-s end"><button class="btn btn-primary" type="submit">Save</button></div>
     </form>
 
+    <form class="card" data-form="assistant" id="claude-code">
+      <header class="card-head">
+        <div>
+          <h2>Claude in Planager (Claude Code)</h2>
+          <p class="muted small">The <strong>Ask Claude</strong> panel runs Claude Code in the background on this computer, signed in with your Claude subscription. Claude gets only Planager's tools: no files, no shell, no web. Each message counts toward your plan's usage limits.</p>
+        </div>
+      </header>
+      <div class="cc-status-slot">${claudeCodeStatus(null)}</div>
+      <ol class="steps">
+        <li>Install Claude Code if you haven't (see the Claude Code docs for the installer for your system).</li>
+        <li>Open a terminal and run <code>claude auth login</code>. Pick your Claude account (Pro or Max), not the Console option, and finish signing in in the browser window it opens. Check with <code>claude auth status --text</code>.</li>
+        <li>Press <strong>Check again</strong> below, then open <strong>Ask Claude</strong> in the sidebar or press <strong>C</strong>.</li>
+      </ol>
+      <p class="muted small">Planager removes <code>ANTHROPIC_API_KEY</code> and <code>ANTHROPIC_AUTH_TOKEN</code> from Claude Code's environment so it always uses your subscription sign-in, never an API key you set for something else.</p>
+      <div class="grid-3">
+        <label>Model<select name="model">${MODELS.map(([v, l]) => option(v, l, settings.assistant.model))}${
+          settings.assistant.model && !MODELS.some(([v]) => v === settings.assistant.model) ? option(settings.assistant.model, settings.assistant.model, settings.assistant.model) : ''}</select></label>
+        <label class="span-2">Path to claude <small>(leave empty to find it automatically)</small>
+          <input name="claude_path" value="${settings.assistant.claude_path}" placeholder="Found automatically" spellcheck="false" /></label>
+      </div>
+      <div class="row gap-s end">
+        <button class="btn" type="button" data-action="cc-recheck">Check again</button>
+        <button class="btn" type="button" data-action="cc-open">Open Ask Claude</button>
+        <button class="btn btn-primary" type="submit">Save</button>
+      </div>
+    </form>
+
     <section class="card" id="claude">
       <header class="card-head">
         <div>
-          <h2>Connect Claude Desktop</h2>
-          <p class="muted small">Claude Desktop runs Planager's MCP server in the background and uses it to read your tasks and free time and write sessions back. The conversation happens in Claude Desktop, and this app shows the results.</p>
+          <h2>Connect Claude Desktop <small class="muted">(optional)</small></h2>
+          <p class="muted small">You can also plan from Claude Desktop. It runs Planager's MCP server in the background to read your tasks and free time and write sessions back. The conversation happens in Claude Desktop, and this app shows the results. This is separate from the Claude Code setup above.</p>
         </div>
         <span class="badge ${claude.installed ? 'badge-ok' : 'badge-warn'}">${claude.installed ? 'Configured' : 'Not configured'}</span>
       </header>
@@ -106,6 +153,29 @@ export async function render(root, { rerender, reloadSettings }) {
         </ul>
       </details>
     </section>`);
+
+  const statusSlot = root.querySelector('.cc-status-slot');
+  const showStatus = async (refresh = false) => {
+    statusSlot.innerHTML = String(claudeCodeStatus(null));
+    try {
+      statusSlot.innerHTML = String(claudeCodeStatus(await api.get('/api/assistant/status', { refresh: refresh ? 1 : undefined })));
+    } catch (err) {
+      statusSlot.innerHTML = String(html`<p class="text-danger small">${err.message}</p>`);
+    }
+  };
+  showStatus();
+
+  root.querySelector('[data-form=assistant]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await api.patch('/api/settings', { assistant: { model: f.get('model'), claude_path: String(f.get('claude_path')).trim() } });
+      toast('Saved');
+      await rerender();
+    } catch (err) {
+      toast(err.message, { tone: 'danger' });
+    }
+  });
 
   root.querySelectorAll('[data-form=range]').forEach((form) =>
     form.addEventListener('submit', (e) => {
@@ -162,6 +232,8 @@ export async function render(root, { rerender, reloadSettings }) {
       rerender();
     },
     'copy-snippet': () => copyText(claude.snippet),
+    'cc-recheck': () => showStatus(true),
+    'cc-open': () => openAssistant(),
   });
 }
 

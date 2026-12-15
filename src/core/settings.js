@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { UserError } from './errors.js';
 import { WEEKDAYS, parseClock } from './time.js';
 
@@ -22,6 +23,12 @@ export const DEFAULT_SETTINGS = {
   },
   week_start: 'sun',
   currency: 'USD',
+  // The in-app assistant runs Claude Code. Empty values mean "find it" and
+  // "use Claude Code's default model".
+  assistant: {
+    claude_path: '',
+    model: '',
+  },
 };
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -78,6 +85,20 @@ function validatePlanning(p, current) {
   };
 }
 
+function validateAssistant(a, current) {
+  if (!a || typeof a !== 'object') throw new UserError('assistant must be an object');
+  const merged = { ...current, ...a };
+  const claudePath = String(merged.claude_path ?? '').trim();
+  if (claudePath.length > 1000) throw new UserError('claude_path is too long');
+  // An executable path from settings gets run, so only accept a full path.
+  if (claudePath && !path.isAbsolute(claudePath)) {
+    throw new UserError('claude_path must be a full path, like /usr/local/bin/claude or C:\\Users\\you\\.local\\bin\\claude.exe');
+  }
+  const model = String(merged.model ?? '').trim();
+  if (!/^[\w.\-[\]]{0,100}$/.test(model)) throw new UserError('model must be an alias like sonnet or opus, or a model ID');
+  return { claude_path: claudePath, model };
+}
+
 /** Partially updates settings. Unknown keys are rejected. */
 export function updateSettings(db, patch) {
   if (!patch || typeof patch !== 'object') throw new UserError('settings update must be an object');
@@ -101,6 +122,9 @@ export function updateSettings(db, patch) {
       case 'currency':
         if (!/^[A-Z]{3}$/.test(String(value))) throw new UserError('currency must be a 3-letter code like USD');
         next.currency = value;
+        break;
+      case 'assistant':
+        next.assistant = validateAssistant(value, current.assistant);
         break;
       default:
         throw new UserError(`unknown setting "${key}"`);
