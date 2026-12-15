@@ -1,0 +1,118 @@
+// Cross-cutting read models: the month calendar, the month summary strip, and
+// the context Claude reads before it plans.
+
+import { budgetSummary, listBills } from './budget.js';
+import { listGoals } from './goals.js';
+import { listBlocks, unconfirmedSessions } from './schedule.js';
+import { getSettings } from './settings.js';
+import { listTasks } from './tasks.js';
+import { addDays, monthBounds, nowLocal, parseDate, parseMonth, timeZoneName, todayLocal, weekdayKey } from './time.js';
+
+/** Everything the calendar grid needs for the days [from, to]. */
+export function getCalendar(db, from, to, { clock } = {}) {
+  const f = parseDate(from, 'start');
+  const t = parseDate(to, 'end');
+  const blocks = listBlocks(db, f, t);
+  const tasksDue = db
+    .prepare(
+      `SELECT id, title, due_date, status, priority FROM tasks
+       WHERE due_date BETWEEN ? AND ? AND status != 'dropped' ORDER BY due_date, priority`,
+    )
+    .all(f, t);
+  const goals = db
+    .prepare(`SELECT id, title, target_date, status FROM goals WHERE target_date BETWEEN ? AND ? AND status != 'archived'`)
+    .all(f, t);
+
+  // Bills and spending, for every month the range touches.
+  const bills = [];
+  const spending = {};
+  for (let m = f.slice(0, 7); m <= t.slice(0, 7); m = addDays(`${m}-01`, 32).slice(0, 7)) {
+    for (const b of listBills(db, m)) if (b.due_date >= f && b.due_date <= t) bills.push(b);
+    Object.assign(spending, budgetSummary(db, m).daily);
+  }
+  return { start: f, end: t, today: todayLocal(clock), now: nowLocal(clock), blocks, tasks_due: tasksDue, goals, bills, spending };
+}
+
+/** Headline numbers for a month. */
+export function monthSummary(db, month, { clock } = {}) {
+  parseMonth(month);
+  const { first, last } = monthBounds(month);
+  const next = `${addDays(last, 1)}T00:00`;
+  const tasks = db
+    .prepare(
+      `SELECT
+         SUM(CASE WHEN due_date BETWEEN :first AND :last AND status != 'dropped' THEN 1 ELSE 0 END) AS due,
+         SUM(CASE WHEN due_date BETWEEN :first AND :last AND status = 'done' THEN 1 ELSE 0 END) AS due_done,
+         SUM(CASE WHEN completed_at >= :first AND completed_at < :next AND status = 'done' THEN 1 ELSE 0 END) AS completed,
+         SUM(CASE WHEN status = 'open' AND due_date < :today THEN 1 ELSE 0 END) AS overdue
+       FROM tasks`,
+    )
+    .get({ first, last, next, today: todayLocal(clock) });
+  const time = db
+    .prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN status != 'skipped' THEN CAST(ROUND((julianday(end_at) - julianday(start_at)) * 1440) AS INTEGER) END), 0) AS planned,
+         COALESCE(SUM(CASE WHEN status = 'done' THEN CAST(ROUND((julianday(end_at) - julianday(start_at)) * 1440) AS INTEGER) END), 0) AS done
+       FROM blocks WHERE kind = 'task' AND start_at >= ? AND start_at < ?`,
+    )
+    .get(`${first}T00:00`, next);
+  const budget = budgetSummary(db, month);
+  const goals = listGoals(db, { status: 'active' });
+  return {
+    month,
+    tasks: {
+      due: tasks.due ?? 0,
+      due_done: tasks.due_done ?? 0,
+      completed: tasks.completed ?? 0,
+      overdue: tasks.overdue ?? 0,
+    },
+    time: { planned_minutes: time.planned, done_minutes: time.done },
+    budget: {
+      currency: budget.currency,
+      income_cents: budget.income_cents,
+      expense_cents: budget.expense_cents,
+      budgeted_cents: budget.budgeted_cents,
+      bills_unpaid_cents: budget.bills_unpaid_cents,
+    },
+    goals: {
+      active: goals.length,
+      average_progress: goals.length ? goals.reduce((s, g) => s + g.progress, 0) / goals.length : 0,
+    },
+  };
+}
+
+/** What Claude should know before planning. */
+export function plannerContext(db, { clock } = {}) {
+  const settings = getSettings(db);
+  const today = todayLocal(clock);
+  const open = listTasks(db, { status: 'open', clock });
+  const upcoming = listBlocks(db, today, addDays(today, 6), { includeSkipped: false }).filter(
+    (b) => b.kind === 'task' && b.status === 'planned' && b.start >= nowLocal(clock),
+  );
+  return {
+    now: nowLocal(clock),
+    today,
+    weekday: weekdayKey(today),
+    time_zone: timeZoneName(),
+    availability: settings.availability,
+    planning: settings.planning,
+    tasks: {
+      open: open.length,
+      needing_scheduling: open.filter((t) => t.needs_scheduling).length,
+      without_estimate: open.filter((t) => t.estimate_minutes == null).length,
+      overdue: open.filter((t) => t.due_date && t.due_date < today).map((t) => ({ id: t.id, title: t.title, due_date: t.due_date })),
+    },
+    sessions_next_7_days: upcoming.length,
+    unconfirmed_past_sessions: unconfirmedSessions(db, { clock, limit: 10 }).map((b) => ({
+      id: b.id, title: b.title, task_id: b.task_id, start: b.start, end: b.end,
+    })),
+    active_goals: listGoals(db, { status: 'active' }).map((g) => ({
+      id: g.id, title: g.title, target_date: g.target_date, progress: g.progress,
+    })),
+    notes_for_claude: [
+      'All times are local wall-clock times in the format YYYY-MM-DDTHH:MM.',
+      'Priority: 1 = high, 2 = medium, 3 = low, 4 = someday.',
+      'Unconfirmed past sessions were planned but never marked done or skipped. Ask the user about them before replanning those tasks.',
+    ],
+  };
+}

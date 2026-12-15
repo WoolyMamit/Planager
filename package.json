@@ -1,0 +1,21 @@
+{
+  "name": "planager",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local monthly planner (tasks, goals, budget) that Claude Desktop can schedule into over MCP",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "mcp": "node src/mcp.js",
+    "setup-claude": "node scripts/setup-claude.js",
+    "test": "node --test \"test/**/*.test.js\"",
+    "demo-data": "node scripts/seed-demo.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.0.0"
+  }
+}

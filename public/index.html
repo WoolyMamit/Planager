@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Planager</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <nav class="sidebar" aria-label="Main">
+        <div class="brand">
+          <img src="/favicon.svg" alt="" width="24" height="24" />
+          <span>Planager</span>
+        </div>
+        <ul class="nav">
+          <li><a href="#/month" data-view="month"><span class="nav-icon" aria-hidden="true">▦</span>Month</a></li>
+          <li><a href="#/tasks" data-view="tasks"><span class="nav-icon" aria-hidden="true">☑</span>Tasks</a></li>
+          <li><a href="#/goals" data-view="goals"><span class="nav-icon" aria-hidden="true">◎</span>Goals</a></li>
+          <li><a href="#/budget" data-view="budget"><span class="nav-icon" aria-hidden="true">$</span>Budget</a></li>
+          <li><a href="#/settings" data-view="settings"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</a></li>
+        </ul>
+        <div class="sidebar-actions">
+          <button class="btn btn-primary btn-block" id="quick-task" title="New task (N)">+ Task</button>
+          <button class="btn btn-block" id="quick-event">+ Calendar block</button>
+        </div>
+        <p class="sidebar-foot">
+          <span class="offline-note">Server not reachable</span>
+          <span class="shortcut-note">Keys: N new task · M T G B switch pages</span>
+        </p>
+      </nav>
+      <main id="main" tabindex="-1"></main>
+    </div>
+    <button id="update-pill" class="update-pill" hidden>New changes from Claude · Refresh</button>
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>
