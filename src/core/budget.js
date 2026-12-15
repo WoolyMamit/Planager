@@ -1,7 +1,8 @@
+import { transaction } from '../db.js';
 import { NotFoundError, UserError } from './errors.js';
 import { getSettings } from './settings.js';
 import { currentMonth, monthBounds, nowLocal, parseDate, parseMonth, todayLocal } from './time.js';
-import { cents, has, int, oneOf, str } from './validate.js';
+import { cents, centsOrZero, has, int, oneOf, str } from './validate.js';
 
 // ---------- categories ----------
 
@@ -34,7 +35,7 @@ export function resolveCategory(db, { category_id, category } = {}) {
 function estimateCents(input) {
   const v = has(input, 'monthly_estimate') ? input.monthly_estimate : input.monthly_limit;
   if (v === undefined) return undefined;
-  return v == null || v === '' || Number(v) === 0 ? 0 : cents(v, 'monthly_estimate');
+  return centsOrZero(v, 'monthly_estimate');
 }
 
 export function createCategory(db, input, { source = 'user', clock } = {}) {
@@ -42,8 +43,14 @@ export function createCategory(db, input, { source = 'user', clock } = {}) {
   const kind = oneOf(input.kind ?? 'expense', 'kind', ['expense', 'income']);
   const estimate = estimateCents(input) ?? 0;
   const note = str(input.estimate_note, 'estimate_note', { max: 2000 });
-  if (db.prepare('SELECT 1 FROM budget_categories WHERE name = ? COLLATE NOCASE').get(name)) {
-    throw new UserError(`a category named "${name}" already exists`);
+  const existing = db.prepare('SELECT * FROM budget_categories WHERE name = ? COLLATE NOCASE').get(name);
+  if (existing && !existing.archived) throw new UserError(`a category named "${name}" already exists`);
+  if (existing) {
+    // Deleting a category with history only archives it, so "adding it again" brings it back.
+    db.prepare(
+      `UPDATE budget_categories SET archived = 0, kind = ?, monthly_estimate_cents = ?, estimate_note = ?, estimate_source = ?, estimated_at = ? WHERE id = ?`,
+    ).run(kind, estimate, note, source, estimate ? nowLocal(clock) : null, existing.id);
+    return getCategory(db, existing.id);
   }
   const { lastInsertRowid } = db
     .prepare(
@@ -57,7 +64,12 @@ export function createCategory(db, input, { source = 'user', clock } = {}) {
 export function updateCategory(db, id, patch) {
   const cat = getCategory(db, id);
   const fields = {};
-  if (has(patch, 'name')) fields.name = str(patch.name, 'name', { max: 60, required: true });
+  if (has(patch, 'name')) {
+    fields.name = str(patch.name, 'name', { max: 60, required: true });
+    if (db.prepare('SELECT 1 FROM budget_categories WHERE name = ? COLLATE NOCASE AND id != ?').get(fields.name, cat.id)) {
+      throw new UserError(`a category named "${fields.name}" already exists`);
+    }
+  }
   if (has(patch, 'kind')) fields.kind = oneOf(patch.kind, 'kind', ['expense', 'income']);
   const estimate = estimateCents(patch);
   if (estimate !== undefined) {
@@ -81,11 +93,11 @@ export function setEstimates(db, estimates, { source = 'claude', createMissing =
   if (!Array.isArray(estimates) || !estimates.length) throw new UserError('estimates must be a non-empty list');
   const now = nowLocal(clock);
   const saved = [];
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  transaction(db, () => {
     for (const [i, e] of estimates.entries()) {
+      if (!e || typeof e !== 'object') throw new UserError(`estimates[${i}] must be an object with category and amount`);
       const name = str(e.category, `estimates[${i}].category`, { max: 60, required: true });
-      const amount = Number(e.amount) === 0 ? 0 : cents(e.amount, `estimates[${i}].amount`);
+      const amount = centsOrZero(e.amount, `estimates[${i}].amount`);
       const note = str(e.note, `estimates[${i}].note`, { max: 2000 });
       let cat = db.prepare('SELECT * FROM budget_categories WHERE name = ? COLLATE NOCASE').get(name);
       if (!cat) {
@@ -99,11 +111,7 @@ export function setEstimates(db, estimates, { source = 'claude', createMissing =
       ).run(amount, note, source, now, cat.id);
       saved.push(getCategory(db, cat.id));
     }
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
   return { saved };
 }
 
@@ -151,21 +159,18 @@ export function listTransactions(db, month, { uncategorized = false, category, s
 export function categorizeTransactions(db, items) {
   if (!Array.isArray(items) || !items.length) throw new UserError('items must be a non-empty list');
   if (items.length > 500) throw new UserError('at most 500 items per call');
-  const plan = items.map((it, i) => {
-    const tx = getTransaction(db, it.id);
-    const cat = resolveCategory(db, { category: it.category, category_id: it.category_id });
-    if (!cat) throw new UserError(`items[${i}]: give a category`);
-    return [tx.id, cat.id];
-  });
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  // Check and write under one lock: a category deleted in between must not slip through.
+  return transaction(db, () => {
+    const plan = items.map((it, i) => {
+      if (!it || typeof it !== 'object') throw new UserError(`items[${i}] must be an object with id and category`);
+      const tx = getTransaction(db, it.id);
+      const cat = resolveCategory(db, { category: it.category, category_id: it.category_id });
+      if (!cat) throw new UserError(`items[${i}]: give a category`);
+      return [tx.id, cat.id];
+    });
     for (const [id, cat] of plan) db.prepare('UPDATE transactions SET category_id = ? WHERE id = ?').run(cat, id);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-  return { updated: plan.length };
+    return { updated: plan.length };
+  });
 }
 
 function getTransaction(db, id) {

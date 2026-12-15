@@ -27,6 +27,9 @@ const STATUS_TTL_MS = 30_000;
 const KEEP_RUNS = 40;
 const MAX_PROMPT = 20_000;
 const MAX_QUEUE = 10;
+// Claude Code's session ids are UUIDs. Anything else is not passed back to it as
+// --resume: on Windows a .cmd launcher runs through cmd.exe, where quoting is leaky.
+const SESSION_ID = /^[\w-]{1,128}$/;
 
 // Removed from Claude Code's environment so it signs in with your Claude
 // subscription instead of quietly billing an API key set for something else.
@@ -152,7 +155,7 @@ function explainFailure(text) {
 
 function toolResultText(content) {
   if (typeof content === 'string') return content;
-  if (Array.isArray(content)) return content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
+  if (Array.isArray(content)) return content.map((c) => (c?.type === 'text' && typeof c.text === 'string' ? c.text : '')).join('\n');
   return '';
 }
 
@@ -392,6 +395,7 @@ export class Assistant {
       } catch {
         return; // not one of Claude Code's JSON lines
       }
+      if (!event || typeof event !== 'object') return;
       try {
         this.handle(run, event, state);
       } catch (err) {
@@ -414,7 +418,7 @@ export class Assistant {
     switch (e.type) {
       case 'system':
         if (e.subtype === 'init') {
-          run.session_id = e.session_id ?? run.session_id;
+          if (typeof e.session_id === 'string' && SESSION_ID.test(e.session_id)) run.session_id = e.session_id;
           if (run.session_id && this.conversation.run_ids.includes(run.id)) this.conversation.session_id = run.session_id;
           run.model = e.model ?? run.model;
           const planager = (e.mcp_servers ?? []).find((s) => s.name === 'planager');
@@ -427,7 +431,7 @@ export class Assistant {
         const ev = e.event ?? {};
         if (e.parent_tool_use_id) break;
         if (ev.type === 'message_start') state.messageId = ev.message?.id ?? null;
-        else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && ev.delta.text) {
+        else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && typeof ev.delta.text === 'string' && ev.delta.text) {
           state.streamed.add(state.messageId);
           this.push(run, { type: 'text', text: ev.delta.text });
         }
@@ -436,11 +440,15 @@ export class Assistant {
       case 'assistant': {
         if (e.parent_tool_use_id) break;
         const msg = e.message ?? {};
-        for (const block of msg.content ?? []) {
+        for (const block of Array.isArray(msg.content) ? msg.content : []) {
+          if (!block || typeof block !== 'object') continue;
           // Text normally arrives as streamed deltas. Use the full message only if it did not.
-          if (block.type === 'text' && block.text && !state.streamed.has(msg.id)) this.push(run, { type: 'text', text: block.text });
+          if (block.type === 'text' && typeof block.text === 'string' && block.text && !state.streamed.has(msg.id)) {
+            this.push(run, { type: 'text', text: block.text });
+          }
           if (block.type === 'tool_use') {
-            this.push(run, { type: 'tool', id: block.id, name: block.name.replace(/^mcp__planager__/, ''), label: toolLabel(block.name, block.input) });
+            const name = typeof block.name === 'string' ? block.name : 'unknown tool';
+            this.push(run, { type: 'tool', id: block.id, name: name.replace(/^mcp__planager__/, ''), label: toolLabel(name, block.input) });
           }
         }
         break;
@@ -450,7 +458,7 @@ export class Assistant {
         const content = e.message?.content;
         if (!Array.isArray(content)) break;
         for (const block of content) {
-          if (block.type !== 'tool_result') continue;
+          if (block?.type !== 'tool_result') continue;
           const done = { type: 'tool_done', id: block.tool_use_id, ok: !block.is_error };
           if (block.is_error) done.error = toolResultText(block.content).slice(0, 400);
           this.push(run, done);
@@ -465,7 +473,7 @@ export class Assistant {
           turns: e.num_turns ?? null,
           duration_ms: e.duration_ms ?? null,
           cost_usd: e.total_cost_usd ?? null,
-          denied: (e.permission_denials ?? []).map((d) => d.tool_name).filter(Boolean),
+          denied: (Array.isArray(e.permission_denials) ? e.permission_denials : []).map((d) => d?.tool_name).filter((n) => typeof n === 'string'),
         };
         if (run.result.denied.length) {
           this.push(run, { type: 'notice', text: `Claude tried tools Planager does not allow: ${[...new Set(run.result.denied)].join(', ')}.` });

@@ -262,6 +262,22 @@ describe('runs', () => {
     assert.match(crash.events.at(-1).text, /something broke/);
   });
 
+  it('keeps a good answer when Claude Code also prints junk', async () => {
+    const run = await waitFor(assistant.start({ prompt: 'MALFORMED' }).id);
+    assert.equal(run.status, 'done', JSON.stringify(run.events));
+    assert.equal(run.result.text, 'Still fine.');
+    assert.deepEqual(run.result.denied, []);
+    assert.equal(textOf(run), 'Still fine.');
+    assert.ok(run.events.every((e) => e.type !== 'text' || typeof e.text === 'string'));
+    // The fake sends a good init line, then one with a shell-looking session id.
+    // Only the plain id is kept for --resume.
+    assert.match(assistant.getConversation().session_id, /^[\w-]+$/);
+    const follow = await waitFor(assistant.start({ prompt: 'Next' }).id);
+    assert.equal(follow.status, 'done');
+    const args = readLog().at(-1).args;
+    assert.match(args[args.indexOf('--resume') + 1], /^[\w-]+$/);
+  });
+
   it('times out a run that never finishes', async () => {
     const a = new Assistant(db, { workDir: path.join(dir, `work-t${n}`), timeoutMs: 200, env: process.env });
     const run = await waitFor(a.start({ prompt: 'HANG' }).id, a);

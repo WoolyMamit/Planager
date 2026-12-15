@@ -5,6 +5,11 @@
 //   dates:      "YYYY-MM-DD"
 //   date-times: "YYYY-MM-DDTHH:MM"
 // Strings in these formats sort and compare correctly as plain text.
+//
+// Arithmetic on these strings is wall-clock arithmetic, done in UTC so the
+// machine's time zone never leaks in. On a daylight-saving day 18:00 is still
+// minute 1080 and 01:30 plus an hour is 02:30, which matches what the calendar
+// draws and what SQLite's julianday() computes. Only "now" reads the local clock.
 
 import { UserError } from './errors.js';
 
@@ -36,10 +41,19 @@ const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;
 const HAS_OFFSET_RE = /(Z|[+-]\d{2}:?\d{2})$/i;
 
+/** A wall-clock moment as a UTC Date, so no time zone or DST shift applies. */
+function wall(y, m, d, hh = 0, mm = 0) {
+  return new Date(Date.UTC(y, m - 1, d, hh, mm));
+}
+
+const wallDate = (dt) => `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+const wallDateTime = (dt) => `${wallDate(dt)}T${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}`;
+
 function validParts(y, m, d, hh = 0, mm = 0) {
-  const dt = new Date(y, m - 1, d, hh, mm);
+  if (y < 1000 || y > 9999) return false;
+  const dt = wall(y, m, d, hh, mm);
   return (
-    dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d &&
+    dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d &&
     hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59
   );
 }
@@ -87,29 +101,30 @@ export function clockString(minutes) {
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
-export function toDate(dateTime) {
+function toWall(dateTime) {
   const [d, t = '00:00'] = dateTime.split('T');
   const [y, mo, da] = d.split('-').map(Number);
   const [hh, mm] = t.split(':').map(Number);
-  return new Date(y, mo - 1, da, hh, mm);
+  return wall(y, mo, da, hh, mm);
 }
 
+/** Wall-clock minutes from start to end. */
 export function minutesBetween(start, end) {
-  return Math.round((toDate(end) - toDate(start)) / 60000);
+  return Math.round((toWall(end) - toWall(start)) / 60000);
 }
 
 export function addDays(date, n) {
   const [y, m, d] = date.split('-').map(Number);
-  return formatDate(new Date(y, m - 1, d + n));
+  return wallDate(wall(y, m, d + n));
 }
 
 export function addMinutes(dateTime, n) {
-  return formatDateTime(new Date(toDate(dateTime).getTime() + n * 60000));
+  return wallDateTime(new Date(toWall(dateTime).getTime() + n * 60000));
 }
 
 export function weekdayKey(date) {
   const [y, m, d] = date.split('-').map(Number);
-  return WEEKDAYS[new Date(y, m - 1, d).getDay()];
+  return WEEKDAYS[wall(y, m, d).getUTCDay()];
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -118,7 +133,7 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 /** "Wed 16 Dec". Given to Claude so it copies weekdays instead of working them out (and getting them wrong). */
 export function dayLabel(date) {
   const [y, m, d] = date.split('-').map(Number);
-  return `${DAY_NAMES[new Date(y, m - 1, d).getDay()]} ${d} ${MONTH_NAMES[m - 1]}`;
+  return `${DAY_NAMES[wall(y, m, d).getUTCDay()]} ${d} ${MONTH_NAMES[m - 1]}`;
 }
 
 /** "Wed 16 Dec 18:00-19:00", or with the end day spelled out when it is another day. */
@@ -154,7 +169,7 @@ export function currentMonth(clock = new Date()) {
 /** First and last day of a "YYYY-MM" month. */
 export function monthBounds(month) {
   const [y, m] = month.split('-').map(Number);
-  const last = new Date(y, m, 0).getDate();
+  const last = daysInMonth(y, m);
   return { first: `${month}-01`, last: `${month}-${pad(last)}`, days: last };
 }
 
@@ -164,11 +179,20 @@ export function eachDay(from, to) {
   return out;
 }
 
-/** Whole days from a to b (dates). DST-safe. */
+/** Whole days from a to b (dates). */
 export function daysBetween(a, b) {
   return Math.round(minutesBetween(`${a}T00:00`, `${b}T00:00`) / 1440);
 }
 
+/** Checks a [from, to] date range for read queries: in order and no longer than maxDays. */
+export function checkRange(from, to, maxDays, { fromField = 'start_date', toField = 'end_date' } = {}) {
+  const f = parseDate(from, fromField);
+  const t = parseDate(to, toField);
+  if (t < f) throw new UserError(`${toField} must be on or after ${fromField}`);
+  if (daysBetween(f, t) >= maxDays) throw new UserError(`range is limited to ${maxDays} days`);
+  return [f, t];
+}
+
 export function daysInMonth(year, month) {
-  return new Date(year, month, 0).getDate();
+  return wall(year, month + 1, 0).getUTCDate();
 }

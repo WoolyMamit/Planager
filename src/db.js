@@ -1,6 +1,7 @@
 // SQLite storage shared by the web app and the Claude Desktop MCP server.
-// Both processes open the same file; WAL mode plus a busy timeout lets them
-// read and write concurrently without stepping on each other.
+// Both processes open the same file. WAL mode plus a busy timeout lets them
+// read and write at the same time, and every change runs in transaction()
+// so one process never overwrites what another just wrote.
 
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -209,23 +210,68 @@ const DEFAULT_CATEGORIES = [
   ['Other', 'expense'],
 ];
 
+function schemaVersion(db) {
+  return db.prepare('PRAGMA user_version').get().user_version;
+}
+
 function migrate(db) {
-  const { user_version: version } = db.prepare('PRAGMA user_version').get();
-  // An existing database about to be upgraded: copy it first. There is no way back otherwise.
-  if (version > 0 && version < MIGRATIONS.length) backupDatabase(db, { reason: `before-v${MIGRATIONS.length}` });
-  for (let v = version; v < MIGRATIONS.length; v++) {
-    db.exec('BEGIN');
-    try {
+  if (schemaVersion(db) >= MIGRATIONS.length) return;
+  // After an update the app and Claude Desktop's MCP server can open the old
+  // database at the same moment. Each upgrade step must run once, so take the
+  // write lock first and read the version again under it. A process that waited
+  // finds the work done and goes on.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const version = schemaVersion(db);
+    if (version > 0 && version < MIGRATIONS.length) backupBeforeUpgrade(db);
+    for (let v = version; v < MIGRATIONS.length; v++) {
       db.exec(MIGRATIONS[v]);
       if (v === 0) {
         const insert = db.prepare('INSERT INTO budget_categories (name, kind) VALUES (?, ?)');
         for (const c of DEFAULT_CATEGORIES) insert.run(...c);
       }
       db.exec(`PRAGMA user_version = ${v + 1}`);
-      db.exec('COMMIT');
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+// An existing database about to be upgraded: copy it first. There is no way
+// back otherwise. VACUUM cannot run inside a transaction, so a second
+// connection reads the copy. The lock this one holds keeps anyone from writing
+// in between, so the copy is exactly what the upgrade starts from.
+function backupBeforeUpgrade(db) {
+  const reader = new DatabaseSync(db.file);
+  try {
+    reader.exec('PRAGMA busy_timeout = 5000');
+    reader.file = db.file;
+    backupDatabase(reader, { reason: `before-v${MIGRATIONS.length}` });
+  } catch (err) {
+    throw new Error(
+      `Planager needs to upgrade its database and makes a backup first, but the backup failed, so nothing was changed. ` +
+        `Make sure the folder next to ${db.file} can be written to, then start Planager again. (${err.message})`,
+      { cause: err },
+    );
+  } finally {
+    reader.close();
+  }
+}
+
+// Turning on WAL needs a moment of sole access to the file. When two processes
+// create a new database together, SQLite reports "database is locked" at once
+// here instead of waiting out busy_timeout, so wait and retry by hand.
+function enableWal(db) {
+  const until = Date.now() + 5000;
+  for (;;) {
+    try {
+      db.exec('PRAGMA journal_mode = WAL');
+      return;
     } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
+      if (!/locked|busy/i.test(err.message) || Date.now() > until) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
 }
@@ -235,7 +281,7 @@ export function openDb(file = defaultDbPath()) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout = 5000');
-  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
+  if (file !== ':memory:') enableWal(db);
   db.exec('PRAGMA foreign_keys = ON');
   db.file = file;
   db.filesDir = file === ':memory:' ? null : filesDir(file);
@@ -243,16 +289,34 @@ export function openDb(file = defaultDbPath()) {
   return db;
 }
 
-/** Runs fn inside a transaction. node:sqlite has no built-in helper for this. */
+/**
+ * Runs fn inside a transaction. node:sqlite has no built-in helper for this.
+ * BEGIN IMMEDIATE takes the write lock before fn reads anything, so a change
+ * worked out from what fn read cannot be overwritten by another process (the
+ * app, Claude Desktop and the in-app assistant all write to this file). Calls
+ * nest: an inner one becomes a savepoint of the outer. fn must be synchronous.
+ */
 export function transaction(db, fn) {
-  db.exec('BEGIN IMMEDIATE');
+  const depth = db.txDepth ?? 0;
+  const savepoint = `sp${depth}`;
+  db.exec(depth ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE');
+  db.txDepth = depth + 1;
   try {
     const result = fn();
-    db.exec('COMMIT');
+    if (typeof result?.then === 'function') throw new Error('transaction() needs a synchronous function');
+    db.exec(depth ? `RELEASE ${savepoint}` : 'COMMIT');
     return result;
   } catch (err) {
-    db.exec('ROLLBACK');
+    // SQLite may already have rolled back on its own (a full disk, say). Keep
+    // the error that explains why rather than "no transaction is active".
+    try {
+      db.exec(depth ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : 'ROLLBACK');
+    } catch {
+      /* already rolled back */
+    }
     throw err;
+  } finally {
+    db.txDepth = depth;
   }
 }
 

@@ -2,6 +2,7 @@
 // never have a clear finish line. Progress shows up as linked tasks, time
 // invested, check-in notes and, only if you want one, a measure.
 
+import { transaction } from '../db.js';
 import { NotFoundError, UserError } from './errors.js';
 import { monthBounds, nowLocal, parseDate, todayLocal, currentMonth } from './time.js';
 import { has, int, num, oneOf, str } from './validate.js';
@@ -106,12 +107,17 @@ export function updateGoal(db, id, patch, { clock } = {}) {
 }
 
 /** Adds to (or sets) a measurable goal's current value. */
-export function logGoalProgress(db, id, { add, set } = {}, { clock } = {}) {
+export function logGoalProgress(db, id, change, options) {
+  // Read and write under one lock: two adds at once must both count.
+  return transaction(db, () => logProgressUnlocked(db, id, change, options));
+}
+
+function logProgressUnlocked(db, id, { add, set } = {}, { clock } = {}) {
   const goal = getGoal(db, id, { clock });
   if (!goal.measurable) throw new UserError(`goal ${goal.id} has no measure. Add a check-in note instead, or give it a target_value first.`);
   let value;
   if (set !== undefined && set !== null) value = num(set, 'set');
-  else if (add !== undefined && add !== null) value = goal.current_value + num(add, 'add');
+  else if (add !== undefined && add !== null) value = num(goal.current_value + num(add, 'add'), 'the new total');
   else throw new UserError('give either add or set');
   db.prepare('UPDATE goals SET current_value = ? WHERE id = ?').run(value, goal.id);
   return getGoal(db, goal.id, { clock });

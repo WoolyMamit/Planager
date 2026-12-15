@@ -2,6 +2,7 @@
 // Occurrences are computed when needed, never stored, so editing the rule
 // moves every future occurrence at once.
 
+import { transaction } from '../db.js';
 import { NotFoundError, UserError } from './errors.js';
 import { WEEKDAYS, addDays, daysBetween, daysInMonth, eachDay, nowLocal, parseClock, parseDate, weekdayKey } from './time.js';
 import { int, oneOf, str } from './validate.js';
@@ -105,7 +106,12 @@ export function deleteRecurring(db, id) {
 }
 
 /** Skips (or restores) one occurrence without touching the rest. */
-export function skipOccurrence(db, id, date, { restore = false } = {}) {
+export function skipOccurrence(db, id, date, options) {
+  // skip_dates is read, changed and written back: hold the lock throughout.
+  return transaction(db, () => skipUnlocked(db, id, date, options));
+}
+
+function skipUnlocked(db, id, date, { restore = false } = {}) {
   const r = getRecurring(db, id);
   const d = parseDate(date, 'date');
   const skips = new Set(r.skip_dates);

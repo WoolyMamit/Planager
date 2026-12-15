@@ -40,7 +40,7 @@ describe('database backups', () => {
     createTask(db, { title: 'Keep me' });
     const copy = backupDatabase(db, { reason: 'test' });
     db.close();
-    assert.match(path.basename(copy), /^planager-\d{8}-\d{6}-test\.db$/);
+    assert.match(path.basename(copy), /^planager-\d{8}-\d{6}-\d{3}-test\.db$/);
     const restored = openDb(copy);
     assert.deepEqual(listTasks(restored).map((t) => t.title), ['Keep me']);
     assert.equal(restored.prepare('PRAGMA user_version').get().user_version, MIGRATIONS.length);
@@ -71,6 +71,30 @@ describe('database backups', () => {
     assert.equal(copy.prepare('PRAGMA user_version').get().user_version, 1);
     assert.equal(copy.prepare('SELECT title FROM tasks').get().title, 'From v1');
     copy.close();
+  });
+
+  it('keeps backups made in the same second apart, and prunes the oldest', () => {
+    const dir = fs.mkdtempSync(path.join(root, 's-'));
+    const db = openDb(path.join(dir, 'planager.db'));
+    const made = Array.from({ length: 14 }, () => backupDatabase(db, { reason: 'burst' }));
+    db.close();
+    assert.equal(new Set(made).size, 14);
+    // The newest 10 are the ones still on disk.
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'backups')).sort(), made.slice(-10).map((f) => path.basename(f)).sort());
+  });
+
+  it('refuses to upgrade, and changes nothing, when the backup cannot be written', () => {
+    const dir = fs.mkdtempSync(path.join(root, 'f-'));
+    const file = path.join(dir, 'planager.db');
+    const old = new DatabaseSync(file);
+    old.exec(MIGRATIONS[0]);
+    old.exec('PRAGMA user_version = 1');
+    old.close();
+    fs.writeFileSync(path.join(dir, 'backups'), 'a file where the folder goes');
+    assert.throws(() => openDb(file), /backup failed, so nothing was changed/);
+    const check = new DatabaseSync(file);
+    assert.equal(check.prepare('PRAGMA user_version').get().user_version, 1);
+    check.close();
   });
 
   it('does not back up a brand new database', () => {

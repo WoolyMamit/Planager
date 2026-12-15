@@ -68,6 +68,16 @@ describe('MCP server', () => {
     assert.match(est.messages[0].content.text, /If you cannot search/);
   });
 
+  it('leaves nothing half done when a tool call fails partway', async () => {
+    const g = await call('create_goal', { title: 'Swim', target_value: 20, unit: 'km' });
+    // The add succeeds, then the empty title is refused. A retry must not count the add twice.
+    const res = await call('update_goal', { goal_id: g.data.id, add: 5, title: '' });
+    assert.equal(res.isError, true);
+    const after = await call('get_goal', { id: g.data.id });
+    assert.equal(after.data.current_value, 0);
+    assert.equal(after.data.title, 'Swim');
+  });
+
   it('runs a planning round trip', async () => {
     const ctx = await call('get_planner_context');
     assert.ok(ctx.data.availability.sat.length > 0);

@@ -162,7 +162,13 @@ const describe = (b) =>
  * Creates work sessions with strict checks. Used by Claude. All-or-nothing:
  * if any session is invalid, nothing is written and every problem is reported.
  */
-export function scheduleSessions(db, sessions, { allowOutsideAvailability = false, source = 'claude', clock } = {}) {
+export function scheduleSessions(db, sessions, options) {
+  // The clash check and the insert share one lock, so two Claude sessions
+  // working at once cannot book the same free slot.
+  return transaction(db, () => scheduleUnlocked(db, sessions, options));
+}
+
+function scheduleUnlocked(db, sessions, { allowOutsideAvailability = false, source = 'claude', clock } = {}) {
   if (!Array.isArray(sessions) || sessions.length === 0) throw new UserError('sessions must be a non-empty list');
   if (sessions.length > 100) throw new UserError('at most 100 sessions per call');
   const settings = getSettings(db);
@@ -174,6 +180,7 @@ export function scheduleSessions(db, sessions, { allowOutsideAvailability = fals
   sessions.forEach((input, i) => {
     const label = `sessions[${i}]`;
     try {
+      if (!input || typeof input !== 'object') throw new UserError('must be an object with start, end and task_id or title');
       const { start, end } = normalizeTimes(input, { requireSameDay: true });
       const task = taskForBlock(db, input.task_id);
       if (task && task.status !== 'open') throw new UserError(`task ${task.id} is ${task.status}, not open`);
@@ -270,7 +277,11 @@ export function createBlock(db, input, { source = 'user', clock } = {}) {
  * Updates a block. With `strict`, a time change is re-validated like
  * scheduleSessions (availability, overlaps, not in the past).
  */
-export function updateBlock(db, id, patch, { strict = false, allowOutsideAvailability = false, overridePin = false, clock } = {}) {
+export function updateBlock(db, id, patch, options) {
+  return transaction(db, () => updateBlockUnlocked(db, id, patch, options));
+}
+
+function updateBlockUnlocked(db, id, patch, { strict = false, allowOutsideAvailability = false, overridePin = false, clock } = {}) {
   const block = getBlock(db, id);
   const fields = {};
   const timeChange = has(patch, 'start') || has(patch, 'end');
@@ -301,6 +312,10 @@ export function updateBlock(db, id, patch, { strict = false, allowOutsideAvailab
     }
     fields.start_at = start;
     fields.end_at = end;
+  } else if (strict && block.status === 'skipped' && fields.status && fields.status !== 'skipped') {
+    // A skipped session frees its slot, so something else may be there now.
+    const hit = busyBlocks(db, block.start, block.end, [block.id]).find((b) => overlaps(block, b));
+    if (hit) throw new UserError(`cannot restore block ${block.id}: its time now overlaps ${describe(hit)}`);
   }
   const keys = Object.keys(fields);
   if (!keys.length) throw new UserError('nothing to update');

@@ -1,6 +1,7 @@
 // Files attached to tasks. Stored as copies under <data folder>/files/<task id>/
 // so they survive the originals being moved or deleted.
 
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { NotFoundError, UserError } from './errors.js';
@@ -52,11 +53,31 @@ export function getTaskFile(db, id) {
   return shape(db, r);
 }
 
-/** Keeps the original name readable but safe on every OS. */
+/**
+ * Keeps the original name readable but safe on every OS. Direction-override
+ * characters go too: "\u202Egnp.exe" would otherwise display as "exe.png".
+ */
 function safeName(name) {
   const base = path.basename(String(name ?? '')).normalize('NFC');
-  const cleaned = base.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/^\.+/, '').trim().slice(-150);
-  return cleaned || 'file';
+  const cleaned = base
+    .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_')
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/^\.+/, '')
+    .trim();
+  return Array.from(cleaned).slice(-150).join('') || 'file';
+}
+
+/**
+ * Disks limit a name to 255 bytes, not characters: 150 Japanese characters are
+ * 450 bytes. Shortens the part before the extension until the name fits.
+ */
+function fitBytes(name, max) {
+  if (Buffer.byteLength(name) <= max) return name;
+  const ext = path.extname(name);
+  const keepExt = Buffer.byteLength(ext) <= 20 ? ext : '';
+  const chars = Array.from(keepExt ? name.slice(0, -ext.length) : name);
+  while (chars.length && Buffer.byteLength(chars.join('') + keepExt) > max) chars.pop();
+  return (chars.join('') || 'file') + keepExt;
 }
 
 export function addTaskFile(db, taskId, { name, data, mime }, { clock } = {}) {
@@ -69,8 +90,8 @@ export function addTaskFile(db, taskId, { name, data, mime }, { clock } = {}) {
   const display = safeName(name);
   const dir = taskDir(db, id);
   fs.mkdirSync(dir, { recursive: true });
-  // Prefix keeps two files with the same name apart.
-  const stored = `${Date.now().toString(36)}-${display}`;
+  // The random prefix keeps two files with the same name apart, even when uploaded in the same millisecond.
+  const stored = `${Date.now().toString(36)}${randomBytes(4).toString('hex')}-${fitBytes(display, 180)}`;
   fs.writeFileSync(path.join(dir, stored), data, { flag: 'wx' });
   const type = mime && /^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime : MIME[path.extname(display).toLowerCase()] ?? 'application/octet-stream';
   const { lastInsertRowid } = db

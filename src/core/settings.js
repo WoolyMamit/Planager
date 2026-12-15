@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { UserError } from './errors.js';
-import { cents, has } from './validate.js';
+import { centsOrZero, has } from './validate.js';
 import { WEEKDAYS, parseClock } from './time.js';
 
 export const DEFAULT_SETTINGS = {
@@ -129,7 +129,7 @@ function validateProfile(p, current) {
   if (!p || typeof p !== 'object') throw new UserError('budget_profile must be an object');
   const m = { ...current, ...p };
   let income = m.monthly_income_cents;
-  if (has(p, 'monthly_income')) income = p.monthly_income === '' || p.monthly_income == null || Number(p.monthly_income) === 0 ? 0 : cents(p.monthly_income, 'monthly_income');
+  if (has(p, 'monthly_income')) income = centsOrZero(p.monthly_income, 'monthly_income');
   income = Number(income) || 0;
   if (!Number.isInteger(income) || income < 0) throw new UserError('monthly_income must be zero or more');
   const text = (v, field, max) => {

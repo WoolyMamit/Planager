@@ -10,7 +10,7 @@ import { matchRoute } from './api.js';
 import { Assistant } from './assistant.js';
 import { UserError } from './core/errors.js';
 import { MAX_FILE_BYTES, getTaskFile } from './core/files.js';
-import { openDb } from './db.js';
+import { openDb, transaction } from './db.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const MIME = {
@@ -61,10 +61,23 @@ function readBody(req, limit) {
 async function readJson(req) {
   const text = (await readBody(req, MAX_BODY)).toString('utf8');
   if (!text) return {};
+  let body;
   try {
-    return JSON.parse(text);
+    body = JSON.parse(text);
   } catch {
     throw new UserError('request body is not valid JSON');
+  }
+  // Handlers read fields off the body, so null, arrays and bare values are refused here.
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new UserError('request body must be a JSON object');
+  return body;
+}
+
+/** decodeURIComponent that answers 400 instead of throwing a URIError on "%E0" and the like. */
+function decodePath(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new UserError('malformed %-escape in the URL');
   }
 }
 
@@ -114,7 +127,8 @@ function badWrite(req, route) {
 }
 
 function serveStatic(req, res, pathname) {
-  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  const rel = pathname === '/' ? 'index.html' : decodePath(pathname).replace(/^\/+/, '');
+  if (rel.includes('\0')) return send(res, 400, { error: 'bad path' });
   const file = path.resolve(PUBLIC_DIR, rel);
   if (!file.startsWith(PUBLIC_DIR)) return send(res, 403, { error: 'forbidden' });
   fs.readFile(file, (err, data) => {
@@ -133,25 +147,31 @@ function serveStatic(req, res, pathname) {
 
 export function createServer(db, port, { assistant = new Assistant(db) } = {}) {
   const server = http.createServer(async (req, res) => {
-    const blocked = allowed(req, port);
-    if (blocked) return send(res, 403, { error: blocked });
-    const url = new URL(req.url, `http://${req.headers.host}`);
-    if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
-
-    const fileMatch = req.method === 'GET' && /^\/api\/files\/(\d+)$/.exec(url.pathname);
-    const route = fileMatch ? null : matchRoute(req.method, url.pathname);
-    if (!route && !fileMatch) return send(res, 404, { error: `no route for ${req.method} ${url.pathname}` });
-    const bad = badWrite(req, route);
-    if (bad) return send(res, 403, { error: bad });
+    // Everything runs inside the try: an exception that escaped this async handler
+    // would be an unhandled rejection, which ends the whole process.
     try {
+      const blocked = allowed(req, port);
+      if (blocked) return send(res, 403, { error: blocked });
+      const url = new URL(req.url, `http://${req.headers.host}`);
+      if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
+
+      const fileMatch = req.method === 'GET' && /^\/api\/files\/(\d+)$/.exec(url.pathname);
+      const route = fileMatch ? null : matchRoute(req.method, url.pathname);
+      if (!route && !fileMatch) return send(res, 404, { error: `no route for ${req.method} ${url.pathname}` });
+      const bad = badWrite(req, route);
+      if (bad) return send(res, 403, { error: bad });
       if (fileMatch) return sendFile(res, db, fileMatch[1]);
       const writes = ['POST', 'PATCH', 'PUT'].includes(req.method);
       const raw = writes && route.raw ? await readBody(req, MAX_FILE_BYTES + 1) : null;
       const body = writes && !route.raw ? await readJson(req) : {};
       const query = Object.fromEntries(url.searchParams);
-      const result = await route.handler(db, { params: route.params, query, body, raw, headers: req.headers, assistant });
+      const run = () => route.handler(db, { params: route.params, query, body, raw, headers: req.headers, assistant });
+      // A change runs whole or not at all, and under the write lock, so Claude
+      // writing from another process cannot slip in between its read and write.
+      const result = await (req.method === 'GET' ? run() : transaction(db, run));
       send(res, 200, result ?? { ok: true });
     } catch (err) {
+      if (res.headersSent) return res.destroy();
       if (err instanceof TooLarge) return send(res, 413, { error: err.message }, { Connection: 'close' });
       if (err instanceof UserError) return send(res, err.name === 'NotFoundError' ? 404 : 400, { error: err.message, details: err.details });
       console.error(err);

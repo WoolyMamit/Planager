@@ -59,7 +59,15 @@ async function render() {
 }
 
 /** True while the user is typing or has a dialog open: don't yank the page. */
+// A pointer held down means a drag (or a text selection) is under way. Redrawing
+// the view under it would drop the drag, so a refresh from Claude waits.
+let pointerHeld = false;
+document.addEventListener('pointerdown', () => (pointerHeld = true), true);
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => (pointerHeld = false), true);
+window.addEventListener('blur', () => (pointerHeld = false));
+
 function busy() {
+  if (pointerHeld) return true;
   if (document.querySelector('dialog[open]')) return true;
   const a = document.activeElement;
   return !!a && main.contains(a) && a.matches('input:not([type=checkbox]):not([type=radio]), textarea, select') && !!a.value;

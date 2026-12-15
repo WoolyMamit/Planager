@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
-import { beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { openDb } from '../src/db.js';
 import {
-  addTransaction, budgetSummary, categorizeTransactions, createBill, listBills, listTransactions, payBill, setEstimates, spendingHistory, updateCategory,
+  addTransaction, budgetSummary, categorizeTransactions, createBill, createCategory, deleteCategory, listBills, listTransactions, payBill, setEstimates, spendingHistory, updateCategory,
 } from '../src/core/budget.js';
 import { UserError } from '../src/core/errors.js';
+import { cents, int } from '../src/core/validate.js';
 import { addCheckin, createGoal, getGoal, logGoalProgress, updateGoal } from '../src/core/goals.js';
-import { plannerContext } from '../src/core/overview.js';
+import { getCalendar, plannerContext } from '../src/core/overview.js';
 import { createRecurring, occurrences, skipOccurrence } from '../src/core/recurring.js';
 import { createBlock, findFreeSlots, removeBlocks, scheduleSessions, updateBlock } from '../src/core/schedule.js';
 import { getSettings, updateSettings } from '../src/core/settings.js';
 import { createTask, estimationHistory, getTask, listTasks, updateTask } from '../src/core/tasks.js';
-import { dayLabel, parseDateTime, spanLabel } from '../src/core/time.js';
+import { addMinutes, atMinute, dayLabel, minuteOfDay, minutesBetween, parseDateTime, spanLabel } from '../src/core/time.js';
 
 // Tuesday 2026-12-15 10:00 local.
 const clock = new Date(2026, 11, 15, 10, 0);
@@ -387,5 +388,93 @@ describe('appearance', () => {
       assert.equal(getSettings(db).appearance.theme, now);
     }
     assert.throws(() => updateSettings(db, { appearance: { theme: 'green' } }), UserError);
+  });
+});
+
+describe('daylight saving days', () => {
+  // Times are wall-clock. A US time zone must not shift them on the two change-over days.
+  let saved;
+  before(() => { saved = process.env.TZ; process.env.TZ = 'America/New_York'; });
+  after(() => { if (saved === undefined) delete process.env.TZ; else process.env.TZ = saved; });
+
+  it('keeps wall-clock arithmetic on change-over days', () => {
+    for (const day of ['2026-03-08', '2026-11-01']) {
+      assert.equal(minuteOfDay(`${day}T18:00`, day), 1080);
+      assert.equal(atMinute(day, 1080), `${day}T18:00`);
+      assert.equal(minutesBetween(`${day}T01:00`, `${day}T03:00`), 120);
+      assert.equal(addMinutes(`${day}T01:30`, 60), `${day}T02:30`);
+    }
+  });
+
+  it('offers free time inside availability and counts session length right', () => {
+    updateSettings(db, { availability: { sun: [['18:00', '21:00']] } });
+    const early = new Date(2026, 2, 1, 9, 0);
+    for (const day of ['2026-03-08', '2026-11-01']) {
+      const free = findFreeSlots(db, day, day, { clock: early }).days[0].free_slots;
+      assert.deepEqual(free.map((s) => [s.start, s.end, s.minutes]), [[`${day}T18:00`, `${day}T21:00`, 180]]);
+    }
+    const t = createTask(db, { title: 'Night shift' }, { clock: early });
+    const [s] = scheduleSessions(db, [{ task_id: t.id, start: '2026-11-01T01:00', end: '2026-11-01T03:00' }], { clock: early, allowOutsideAvailability: true }).created;
+    assert.equal(s.minutes, 120);
+  });
+});
+
+describe('hostile input', () => {
+  it('reads amounts in both decimal styles and refuses ambiguous ones', () => {
+    const ok = { '12,50': 1250, '1.234,56': 123456, '1,234': 123400, '$1,234.56': 123456, '€ 9,99': 999, '1 234,56': 123456, '.5': 50, ' 42 ': 4200 };
+    for (const [text, want] of Object.entries(ok)) assert.equal(cents(text), want, text);
+    assert.equal(cents(1.005), 101);
+    assert.equal(cents(0.29), 29);
+    for (const bad of ['1.234', '12.505', '1e3', '0x10', 'ten', '-5', '0']) assert.throws(() => cents(bad), UserError, bad);
+  });
+
+  it('takes only plain decimal whole numbers', () => {
+    assert.equal(int(' 42 ', 'n'), 42);
+    assert.equal(int('   ', 'n', { nullable: true }), null);
+    for (const bad of ['0x10', '1e3', '1.5', 'ten']) assert.throws(() => int(bad, 'n'), UserError, bad);
+  });
+
+  it('keeps text after a NUL character instead of losing it', () => {
+    const t = createTask(db, { title: 'Pay rent\u0000 and call', description: 'one\u0000two' }, { clock });
+    assert.equal(t.title, 'Pay rent and call');
+    assert.equal(t.description, 'onetwo');
+  });
+
+  it('refuses a rename onto another category name, in any case', () => {
+    const a = createCategory(db, { name: 'Snacks' });
+    createCategory(db, { name: 'Coffee' });
+    assert.throws(() => updateCategory(db, a.id, { name: 'COFFEE' }), /already exists/);
+    assert.equal(updateCategory(db, a.id, { name: 'SNACKS' }).name, 'SNACKS');
+  });
+
+  it('brings back an archived category when it is added again', () => {
+    const c = createCategory(db, { name: 'Pets' });
+    addTransaction(db, { date: '2026-12-10', description: 'Food', amount: 20, category_id: c.id }, { clock });
+    assert.deepEqual(deleteCategory(db, c.id), { archived: true });
+    const again = createCategory(db, { name: 'pets', monthly_estimate: 40 });
+    assert.equal(again.id, c.id);
+    assert.equal(again.archived, 0);
+    assert.equal(again.monthly_estimate_cents, 4000);
+  });
+
+  it('answers list items that are not objects with a clear error', () => {
+    assert.throws(() => categorizeTransactions(db, [null]), UserError);
+    assert.throws(() => setEstimates(db, [null]), UserError);
+    assert.throws(() => scheduleSessions(db, [null], { clock }), UserError);
+  });
+
+  it('does not let Claude restore a skipped session into a slot that is now taken', () => {
+    const t = createTask(db, { title: 'T' }, { clock });
+    const slot = { task_id: t.id, start: '2026-12-16T18:00', end: '2026-12-16T19:00' };
+    const [a] = scheduleSessions(db, [slot], { clock }).created;
+    updateBlock(db, a.id, { status: 'skipped' }, { clock });
+    scheduleSessions(db, [slot], { clock });
+    assert.throws(() => updateBlock(db, a.id, { status: 'planned' }, { clock, strict: true }), /overlaps/);
+  });
+
+  it('limits calendar reads to a sane range', () => {
+    assert.throws(() => getCalendar(db, '2026-01-01', '2036-01-01'), /limited/);
+    assert.throws(() => getCalendar(db, '2026-02-01', '2026-01-01'), /on or after/);
+    assert.equal(getCalendar(db, '2026-12-01', '2026-12-31', { clock }).start, '2026-12-01');
   });
 });

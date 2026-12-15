@@ -7,12 +7,14 @@ import { describeRule, listRecurring, occurrences } from './recurring.js';
 import { listBlocks, unconfirmedSessions } from './schedule.js';
 import { getSettings } from './settings.js';
 import { estimationHistory, listTasks } from './tasks.js';
-import { addDays, dayLabel, monthBounds, nowLocal, parseDate, parseMonth, timeZoneName, todayLocal, weekdayKey } from './time.js';
+import { addDays, checkRange, dayLabel, monthBounds, nowLocal, parseMonth, timeZoneName, todayLocal, weekdayKey } from './time.js';
+
+/** A year and a bit. The month view asks for six weeks. Longer ranges only make huge answers. */
+export const CALENDAR_MAX_DAYS = 400;
 
 /** Everything the calendar grid needs for the days [from, to]. */
 export function getCalendar(db, from, to, { clock } = {}) {
-  const f = parseDate(from, 'start');
-  const t = parseDate(to, 'end');
+  const [f, t] = checkRange(from, to, CALENDAR_MAX_DAYS, { fromField: 'start', toField: 'end' });
   const blocks = listBlocks(db, f, t);
   const tasksDue = db
     .prepare(

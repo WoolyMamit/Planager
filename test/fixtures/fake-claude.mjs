@@ -4,6 +4,7 @@
 //   FAIL_AUTH  result event with a sign-in error
 //   CRASH      exit 2 with stderr text and no result
 //   HANG       start answering, then never finish (for cancel tests)
+//   MALFORMED  junk and wrongly typed events around a good answer
 //   anything else: one tool call, then a short answer
 // FAKE_CLAUDE_LOG, if set, gets one JSON line per run: the args and whether an
 // API key reached the process.
@@ -59,6 +60,16 @@ if (prompt.includes('CRASH')) {
 if (prompt.includes('FAIL_AUTH')) {
   out({ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login', session_id: sessionId, num_turns: 1 });
   process.exit(1);
+}
+if (prompt.includes('MALFORMED')) {
+  out({ type: 'system', subtype: 'init', session_id: '" & calc & "', mcp_servers: [] });
+  process.stdout.write('not json\nnull\n[1]\n{"type":"assistant","message":{"content":"text"}}\n');
+  out({ type: 'assistant', message: { id: 'm0', content: [null, { type: 'tool_use' }, { type: 'text', text: { not: 'text' } }] } });
+  out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 42 } } });
+  out({ type: 'user', message: { content: [null, { type: 'tool_result', is_error: true, content: [null] }] } });
+  out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Still fine.' } } });
+  process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Still fine.', permission_denials: 'none' }));
+  process.exit(0);
 }
 if (prompt.includes('HANG')) {
   out({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } });

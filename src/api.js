@@ -2,6 +2,7 @@
 // and returns JSON-serializable data, or a promise of it.
 
 import * as budget from './core/budget.js';
+import { UserError } from './core/errors.js';
 import * as files from './core/files.js';
 import * as goals from './core/goals.js';
 import * as recurring from './core/recurring.js';
@@ -14,6 +15,14 @@ import { claudeSetupInfo } from './claude-config.js';
 import { dataVersion } from './db.js';
 
 const bool = (v) => v === 'true' || v === '1';
+
+function decodeParam(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new UserError('malformed %-escape in the URL');
+  }
+}
 
 export const routes = [
   ['GET', '/api/health', () => ({ ok: true, app: 'planager' })],
@@ -97,7 +106,7 @@ export function matchRoute(method, pathname) {
   for (const r of routes) {
     if (r.method !== method) continue;
     const m = r.re.exec(pathname);
-    if (m) return { handler: r.handler, raw: r.raw, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
+    if (m) return { handler: r.handler, raw: r.raw, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeParam(m[i + 1])])) };
   }
   return null;
 }

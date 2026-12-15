@@ -12,13 +12,13 @@ import * as budget from './core/budget.js';
 import { UserError } from './core/errors.js';
 import * as files from './core/files.js';
 import * as goals from './core/goals.js';
-import { plannerContext } from './core/overview.js';
+import { CALENDAR_MAX_DAYS, plannerContext } from './core/overview.js';
 import * as recurring from './core/recurring.js';
 import * as schedule from './core/schedule.js';
 import { updateSettings } from './core/settings.js';
 import * as tasks from './core/tasks.js';
-import { addDays, currentMonth, spanLabel, todayLocal } from './core/time.js';
-import { openDb } from './db.js';
+import { addDays, checkRange, currentMonth, spanLabel, todayLocal } from './core/time.js';
+import { openDb, transaction } from './db.js';
 import {
   estimateBudgetPrompt, goalStepsPrompt, planPrompt, planTaskPrompt, reschedulePrompt, reviewLedgerPrompt, weeklyReviewPrompt,
 } from './prompts.js';
@@ -30,11 +30,16 @@ const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, nul
 const userPrompt = (text) => ({ messages: [{ role: 'user', content: { type: 'text', text } }] });
 const fail = (message) => ({ isError: true, content: [{ type: 'text', text: message }] });
 
-/** fn returns data (sent as JSON) or, with raw, a ready MCP result. */
+/**
+ * fn returns data (sent as JSON) or, with raw, a ready MCP result. A tool that
+ * changes anything runs in one transaction: a call that fails partway leaves
+ * nothing half done, and the app or another Claude cannot write in between.
+ */
 function tool(name, config, fn, { raw = false } = {}) {
+  const readOnly = config.annotations?.readOnlyHint === true;
   server.registerTool(name, config, async (args) => {
     try {
-      const out = await fn(args ?? {});
+      const out = await (readOnly ? fn(args ?? {}) : transaction(db, () => fn(args ?? {})));
       return raw ? out : ok(out);
     } catch (err) {
       if (err instanceof UserError) return fail(err.message);
@@ -258,9 +263,11 @@ tool(
     inputSchema: { start_date: date('First day'), end_date: date('Last day') },
     annotations: { readOnlyHint: true },
   },
-  ({ start_date, end_date }) =>
-    [...schedule.listBlocks(db, start_date, end_date).map(compactBlock), ...recurring.occurrences(db, start_date, end_date).map(compactOccurrence)]
-      .sort((a, b) => a.start.localeCompare(b.start)),
+  ({ start_date, end_date }) => {
+    checkRange(start_date, end_date, CALENDAR_MAX_DAYS);
+    return [...schedule.listBlocks(db, start_date, end_date).map(compactBlock), ...recurring.occurrences(db, start_date, end_date).map(compactOccurrence)]
+      .sort((a, b) => a.start.localeCompare(b.start));
+  },
 );
 
 tool(

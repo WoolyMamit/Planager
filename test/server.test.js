@@ -89,6 +89,23 @@ describe('request checks', () => {
     assert.equal(r.status, 403);
   });
 
+  it('survives malformed URL escapes and NUL bytes instead of crashing', async () => {
+    // Any web page could send these with an <img> tag: Host is right and there is no Origin.
+    for (const p of ['/%E0%A4', '/%', '/api/tasks/%E0%A4', '/index.html%00.js']) {
+      const r = await request('GET', p);
+      assert.equal(r.status, 400, p);
+    }
+    assert.equal((await request('GET', '/api/health')).status, 200);
+  });
+
+  it('refuses JSON bodies that are not objects', async () => {
+    for (const body of ['null', '[]', '5', '"x"']) {
+      const r = await request('POST', '/api/goals', { headers: { 'content-type': 'application/json' }, body });
+      assert.equal(r.status, 400, body);
+      assert.match(r.json.error, /JSON object/);
+    }
+  });
+
   it('keeps static paths inside the public folder', async () => {
     const r = await request('GET', '/..%2fsrc%2fdb.js');
     assert.equal(r.status, 403);
@@ -112,6 +129,19 @@ describe('task files over HTTP', () => {
   let task;
   before(async () => {
     task = (await json('POST', '/api/tasks', { title: 'Write the report' })).json;
+  });
+
+  it('categorizes ledger entries over HTTP', async () => {
+    const tx = await json('POST', '/api/transactions', { date: '2026-12-10', amount: '9.50', description: 'Bus' });
+    assert.equal(tx.status, 200, JSON.stringify(tx.json));
+    const res = await json('POST', '/api/transactions/categorize', { items: [{ id: tx.json.id, category: 'Transportation' }] });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.deepEqual(res.json, { updated: 1 });
+    // All or nothing: one bad item leaves the good one alone.
+    const bad = await json('POST', '/api/transactions/categorize', { items: [{ id: tx.json.id, category: 'Groceries' }, { id: 999999, category: 'Groceries' }] });
+    assert.equal(bad.status, 404);
+    const list = await request('GET', '/api/transactions?month=2026-12');
+    assert.equal(list.json.find((t) => t.id === tx.json.id).category_name, 'Transportation');
   });
 
   it('only accepts uploads sent as raw bytes', async () => {
@@ -158,6 +188,26 @@ describe('task files over HTTP', () => {
     assert.equal(big.err, undefined, 'the client gets an answer, not a dropped connection');
     assert.equal(big.status, 413);
     assert.match(big.json.error, /too large/);
+  });
+
+  it('stores long non-Latin names that are over the disk byte limit', async () => {
+    const name = `${'日本語のファイル名'.repeat(16)}.pdf`;
+    const up = await upload(task.id, name, Buffer.from('%PDF-1.4'));
+    assert.equal(up.status, 200);
+    assert.equal(up.json.name, name);
+    assert.ok(Buffer.byteLength(path.basename(up.json.path)) <= 255);
+    assert.equal((await request('GET', `/api/files/${up.json.id}`)).buf.toString(), '%PDF-1.4');
+  });
+
+  it('keeps same-name uploads apart even in the same millisecond', async () => {
+    const t = (await json('POST', '/api/tasks', { title: 'Many copies' })).json;
+    const results = await Promise.all(Array.from({ length: 12 }, () => upload(t.id, 'same.txt', Buffer.from('x'))));
+    assert.deepEqual(results.map((r) => r.status), Array(12).fill(200));
+  });
+
+  it('strips direction-override characters that disguise a file type', async () => {
+    const up = await upload(task.id, '\u202Egnp.exe', Buffer.from('x'));
+    assert.equal(up.json.name, 'gnp.exe');
   });
 
   it('deletes a file from disk', async () => {
