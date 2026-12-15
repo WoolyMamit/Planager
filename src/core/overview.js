@@ -3,9 +3,10 @@
 
 import { budgetSummary, listBills } from './budget.js';
 import { listGoals } from './goals.js';
+import { describeRule, listRecurring, occurrences } from './recurring.js';
 import { listBlocks, unconfirmedSessions } from './schedule.js';
 import { getSettings } from './settings.js';
-import { listTasks } from './tasks.js';
+import { estimationHistory, listTasks } from './tasks.js';
 import { addDays, monthBounds, nowLocal, parseDate, parseMonth, timeZoneName, todayLocal, weekdayKey } from './time.js';
 
 /** Everything the calendar grid needs for the days [from, to]. */
@@ -30,7 +31,8 @@ export function getCalendar(db, from, to, { clock } = {}) {
     for (const b of listBills(db, m)) if (b.due_date >= f && b.due_date <= t) bills.push(b);
     Object.assign(spending, budgetSummary(db, m).daily);
   }
-  return { start: f, end: t, today: todayLocal(clock), now: nowLocal(clock), blocks, tasks_due: tasksDue, goals, bills, spending };
+  const recurring = occurrences(db, f, t);
+  return { start: f, end: t, today: todayLocal(clock), now: nowLocal(clock), blocks, recurring, tasks_due: tasksDue, goals, bills, spending };
 }
 
 /** Headline numbers for a month. */
@@ -69,14 +71,16 @@ export function monthSummary(db, month, { clock } = {}) {
     time: { planned_minutes: time.planned, done_minutes: time.done },
     budget: {
       currency: budget.currency,
-      income_cents: budget.income_cents,
-      expense_cents: budget.expense_cents,
-      budgeted_cents: budget.budgeted_cents,
+      planned_spending_cents: budget.plan.fixed_cents + budget.plan.estimated_cents,
+      actual_spending_cents: budget.actual.expense_cents,
+      planned_income_cents: budget.plan.income_cents,
+      leftover_planned_cents: budget.plan.leftover_cents,
       bills_unpaid_cents: budget.bills_unpaid_cents,
+      uncategorized_count: budget.actual.uncategorized_count,
     },
     goals: {
       active: goals.length,
-      average_progress: goals.length ? goals.reduce((s, g) => s + g.progress, 0) / goals.length : 0,
+      invested_minutes_this_month: goals.reduce((sum, g) => sum + (g.invested_minutes_this_month ?? 0), 0),
     },
   };
 }
@@ -96,10 +100,12 @@ export function plannerContext(db, { clock } = {}) {
     time_zone: timeZoneName(),
     availability: settings.availability,
     planning: settings.planning,
+    recurring_events: listRecurring(db).map((r) => ({ id: r.id, title: r.title, when: describeRule(r), until: r.end_date })),
+    estimation_track_record: estimationHistory(db, { limit: 30 }).summary,
     tasks: {
       open: open.length,
       needing_scheduling: open.filter((t) => t.needs_scheduling).length,
-      without_estimate: open.filter((t) => t.estimate_minutes == null).length,
+      without_estimate: open.filter((t) => t.effective_estimate_minutes == null).length,
       overdue: open.filter((t) => t.due_date && t.due_date < today).map((t) => ({ id: t.id, title: t.title, due_date: t.due_date })),
     },
     sessions_next_7_days: upcoming.length,
@@ -107,12 +113,15 @@ export function plannerContext(db, { clock } = {}) {
       id: b.id, title: b.title, task_id: b.task_id, start: b.start, end: b.end,
     })),
     active_goals: listGoals(db, { status: 'active' }).map((g) => ({
-      id: g.id, title: g.title, target_date: g.target_date, progress: g.progress,
+      id: g.id, title: g.title, target_date: g.target_date, progress: g.progress, invested_minutes: g.invested_minutes,
     })),
     notes_for_claude: [
       'All times are local wall-clock times in the format YYYY-MM-DDTHH:MM.',
       'Priority: 1 = high, 2 = medium, 3 = low, 4 = someday.',
       'Unconfirmed past sessions were planned but never marked done or skipped. Ask the user about them before replanning those tasks.',
+      'Recurring events already block their time: find_free_slots and schedule_sessions account for them.',
+      'Pinned sessions were placed by the user. Do not move or remove them without asking.',
+      "A task's effective estimate is Claude's estimate if set, else the user's. Never overwrite the user's estimate_minutes: set claude_estimate_minutes and estimate_note instead.",
     ],
   };
 }

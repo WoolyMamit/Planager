@@ -8,6 +8,11 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { addTaskFile } from '../src/core/files.js';
+import { openDb } from '../src/db.js';
+
+// A 1x1 PNG.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planager-mcp-'));
 const dbFile = path.join(dir, 'test.db');
@@ -43,14 +48,20 @@ describe('MCP server', () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
-      'add_event', 'add_transaction', 'create_goal', 'create_task', 'find_free_slots', 'get_budget_summary',
-      'get_planner_context', 'get_schedule', 'list_goals', 'list_tasks', 'remove_blocks', 'schedule_sessions',
-      'update_block', 'update_goal_progress', 'update_task',
+      'add_event', 'add_goal_checkin', 'add_recurring_event', 'add_transaction', 'categorize_transactions', 'create_goal',
+      'create_task', 'find_free_slots', 'get_budget_summary', 'get_estimation_history', 'get_goal', 'get_planner_context',
+      'get_schedule', 'get_spending_history', 'get_task', 'list_goals', 'list_recurring_events', 'list_tasks',
+      'list_transactions', 'read_task_file', 'remove_blocks', 'schedule_sessions', 'set_budget_estimates',
+      'skip_recurring_occurrence', 'update_block', 'update_budget_profile', 'update_goal', 'update_task',
     ]);
     const { prompts } = await client.listPrompts();
-    assert.deepEqual(prompts.map((p) => p.name).sort(), ['plan_my_tasks', 'reschedule_missed', 'weekly_review']);
+    assert.deepEqual(prompts.map((p) => p.name).sort(), [
+      'estimate_budget', 'goal_next_steps', 'plan_my_tasks', 'plan_task', 'reschedule_missed', 'review_ledger', 'weekly_review',
+    ]);
     const prompt = await client.getPrompt({ name: 'plan_my_tasks', arguments: { days: '5' } });
     assert.match(prompt.messages[0].content.text, /next 5 days/);
+    const one = await client.getPrompt({ name: 'plan_task', arguments: { task_id: '7' } });
+    assert.match(one.messages[0].content.text, /^Plan task 7 /);
   });
 
   it('runs a planning round trip', async () => {
@@ -83,11 +94,16 @@ describe('MCP server', () => {
 
     const updated = await call('update_task', { id: task.data.id, plan: '1. Outline\n2. Draft' });
     assert.equal(updated.data.remaining_minutes, 0);
-    assert.equal(updated.data.plan, '1. Outline\n2. Draft');
+    assert.equal(updated.data.has_plan, true);
 
+    const rec = await call('add_recurring_event', {
+      title: 'Choir', freq: 'weekly', weekdays: ['sat'], start_time: '19:00', end_time: '21:00',
+    });
+    assert.equal(rec.isError, false, rec.text);
     const sched = await call('get_schedule', { start_date: day, end_date: day });
-    assert.equal(sched.data.length, 2);
+    assert.equal(sched.data.length, 3);
     assert.equal(sched.data[0].source, 'claude');
+    assert.equal(sched.data.at(-1).kind, 'recurring');
 
     const cleared = await call('remove_blocks', { start_date: day, end_date: day });
     assert.equal(cleared.data.removed.length, 2);
@@ -98,7 +114,37 @@ describe('MCP server', () => {
     assert.equal(t.data.amount_cents, 1825);
     const unknown = await call('add_transaction', { amount: 5, category: 'Coffee' });
     assert.equal(unknown.isError, true);
+    await call('update_budget_profile', { location: 'Leeds, UK', monthly_income: 3000 });
+    const est = await call('set_budget_estimates', { estimates: [{ category: 'Groceries', amount: 250, note: 'One adult' }] });
+    assert.equal(est.isError, false, est.text);
     const s = await call('get_budget_summary');
-    assert.equal(s.data.expense_cents, 1825);
+    assert.equal(s.data.actual.expense_cents, 1825);
+    assert.equal(s.data.plan.income_cents, 300000);
+    assert.equal(s.data.plan.estimated_cents, 25000);
+    assert.equal(s.data.daily, undefined);
+  });
+
+  it('reads attached files back to Claude', async () => {
+    const task = await call('create_task', { title: 'Review brief', description: 'Read the attached notes' });
+    // Attach files the way the app does, through the same data file.
+    const db = openDb(dbFile);
+    try {
+      addTaskFile(db, task.data.id, { name: 'notes.md', data: Buffer.from('# Brief\nShip by Friday'), mime: 'text/markdown' });
+      addTaskFile(db, task.data.id, { name: 'dot.png', data: PNG, mime: 'image/png' });
+      addTaskFile(db, task.data.id, { name: 'spec.pdf', data: Buffer.from('%PDF-1.4'), mime: 'application/pdf' });
+    } finally {
+      db.close();
+    }
+    const full = await call('get_task', { id: task.data.id });
+    assert.deepEqual(full.data.files.map((f) => f.readable_as), ['text', 'image', 'pdf']);
+    const [md, png, pdf] = full.data.files;
+    const text = await client.callTool({ name: 'read_task_file', arguments: { file_id: md.id } });
+    assert.match(text.content[0].text, /Ship by Friday/);
+    const img = await client.callTool({ name: 'read_task_file', arguments: { file_id: png.id } });
+    assert.equal(img.content[1].type, 'image');
+    assert.equal(img.content[1].mimeType, 'image/png');
+    const doc = await client.callTool({ name: 'read_task_file', arguments: { file_id: pdf.id } });
+    assert.match(doc.content[0].text, /Read tool/);
+    assert.ok(doc.content[0].text.includes(pdf.path));
   });
 });

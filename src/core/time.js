@@ -148,3 +148,12 @@ export function eachDay(from, to) {
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
   return out;
 }
+
+/** Whole days from a to b (dates). DST-safe. */
+export function daysBetween(a, b) {
+  return Math.round(minutesBetween(`${a}T00:00`, `${b}T00:00`) / 1440);
+}
+
+export function daysInMonth(year, month) {
+  return new Date(year, month, 0).getDate();
+}

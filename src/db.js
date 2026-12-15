@@ -27,6 +27,13 @@ function loadSqlite() {
 
 const { DatabaseSync } = loadSqlite();
 
+/** Folder for task attachments: next to the database so one backup covers both. */
+export function filesDir(dbFile) {
+  const file = path.resolve(dbFile);
+  const base = path.basename(file).replace(/\.db$/i, '');
+  return path.join(path.dirname(file), base === 'planager' ? 'files' : `${base}-files`);
+}
+
 export function defaultDbPath() {
   if (process.env.PLANAGER_DB) return path.resolve(process.env.PLANAGER_DB);
   return path.join(os.homedir(), '.planager', 'planager.db');
@@ -118,20 +125,87 @@ const MIGRATIONS = [
   );
   CREATE INDEX transactions_date ON transactions(date);
   `,
+
+  // v2: task definitions with files and estimates, recurring events, pinned
+  // sessions, goal check-ins, and Claude's budget estimates.
+  `
+  ALTER TABLE tasks RENAME COLUMN notes TO description;
+  -- estimate_minutes stays yours. Claude adds its own estimate next to it.
+  ALTER TABLE tasks ADD COLUMN claude_estimate_minutes INTEGER;
+  ALTER TABLE tasks ADD COLUMN estimate_note TEXT NOT NULL DEFAULT '';
+  -- How long it really took, entered when you finish. Feeds future estimates.
+  ALTER TABLE tasks ADD COLUMN actual_minutes INTEGER;
+  ALTER TABLE tasks ADD COLUMN planned_at TEXT;
+
+  CREATE TABLE task_files (
+    id          INTEGER PRIMARY KEY,
+    task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    stored_name TEXT NOT NULL,
+    mime        TEXT NOT NULL DEFAULT '',
+    size        INTEGER NOT NULL,
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX task_files_task ON task_files(task_id);
+
+  -- A session you moved or resized yourself. Claude leaves it alone.
+  ALTER TABLE blocks ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+
+  -- Repeating blocked-out time. Occurrences are computed, not stored.
+  CREATE TABLE recurring_events (
+    id            INTEGER PRIMARY KEY,
+    title         TEXT NOT NULL,
+    freq          TEXT NOT NULL CHECK (freq IN ('daily', 'weekly', 'monthly')),
+    interval      INTEGER NOT NULL DEFAULT 1 CHECK (interval BETWEEN 1 AND 52),
+    weekdays      TEXT NOT NULL DEFAULT '',
+    month_day     INTEGER CHECK (month_day BETWEEN 1 AND 31),
+    month_week    INTEGER CHECK (month_week IN (1, 2, 3, 4, -1)),
+    month_weekday TEXT,
+    start_time    TEXT NOT NULL,
+    end_time      TEXT NOT NULL,
+    start_date    TEXT NOT NULL,
+    end_date      TEXT,
+    skip_dates    TEXT NOT NULL DEFAULT '',
+    notes         TEXT NOT NULL DEFAULT '',
+    created_at    TEXT NOT NULL,
+    CHECK (end_time > start_time)
+  );
+
+  CREATE TABLE goal_checkins (
+    id         INTEGER PRIMARY KEY,
+    goal_id    INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    date       TEXT NOT NULL,
+    note       TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX goal_checkins_goal ON goal_checkins(goal_id, date);
+
+  -- Expected monthly spending per category beyond fixed bills, and why.
+  ALTER TABLE budget_categories RENAME COLUMN monthly_limit_cents TO monthly_estimate_cents;
+  ALTER TABLE budget_categories ADD COLUMN estimate_note TEXT NOT NULL DEFAULT '';
+  ALTER TABLE budget_categories ADD COLUMN estimate_source TEXT NOT NULL DEFAULT 'user';
+  ALTER TABLE budget_categories ADD COLUMN estimated_at TEXT;
+  `,
 ];
 
 const DEFAULT_CATEGORIES = [
-  ['Income', 'income', 0],
-  ['Housing', 'expense', 0],
-  ['Utilities', 'expense', 0],
-  ['Groceries', 'expense', 0],
-  ['Dining out', 'expense', 0],
-  ['Transportation', 'expense', 0],
-  ['Health', 'expense', 0],
-  ['Entertainment', 'expense', 0],
-  ['Shopping', 'expense', 0],
-  ['Savings', 'expense', 0],
-  ['Other', 'expense', 0],
+  ['Income', 'income'],
+  ['Housing', 'expense'],
+  ['Utilities', 'expense'],
+  ['Phone and internet', 'expense'],
+  ['Groceries', 'expense'],
+  ['Dining out', 'expense'],
+  ['Transportation', 'expense'],
+  ['Insurance', 'expense'],
+  ['Health', 'expense'],
+  ['Personal care', 'expense'],
+  ['Subscriptions', 'expense'],
+  ['Entertainment', 'expense'],
+  ['Shopping', 'expense'],
+  ['Gifts and giving', 'expense'],
+  ['Debt payments', 'expense'],
+  ['Savings', 'expense'],
+  ['Other', 'expense'],
 ];
 
 function migrate(db) {
@@ -141,9 +215,7 @@ function migrate(db) {
     try {
       db.exec(MIGRATIONS[v]);
       if (v === 0) {
-        const insert = db.prepare(
-          'INSERT INTO budget_categories (name, kind, monthly_limit_cents) VALUES (?, ?, ?)',
-        );
+        const insert = db.prepare('INSERT INTO budget_categories (name, kind) VALUES (?, ?)');
         for (const c of DEFAULT_CATEGORIES) insert.run(...c);
       }
       db.exec(`PRAGMA user_version = ${v + 1}`);
@@ -164,6 +236,7 @@ export function openDb(file = defaultDbPath()) {
   db.exec('PRAGMA foreign_keys = ON');
   migrate(db);
   db.file = file;
+  db.filesDir = file === ':memory:' ? null : filesDir(file);
   return db;
 }
 

@@ -2,9 +2,10 @@
 // from inside Planager on your Claude subscription. Each message is one
 // `claude -p` process. Follow-up messages resume the same Claude Code session.
 //
-// Claude gets only the Planager tools: built-in tools (files, shell, web) are
-// switched off, other MCP servers are ignored, and anything not allowed is
-// denied without asking.
+// Claude gets the Planager tools plus Read, and Read only reaches the folder
+// that holds task attachments. Shell, web and edit tools are switched off,
+// other MCP servers are ignored, and anything not allowed is denied without
+// asking. One message runs at a time. Later ones wait in a queue.
 
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -14,13 +15,17 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { mcpServerEntry } from './claude-config.js';
 import { NotFoundError, UserError } from './core/errors.js';
+import { getGoal } from './core/goals.js';
 import { getSettings } from './core/settings.js';
+import { getTask } from './core/tasks.js';
+import { int } from './core/validate.js';
 import { ASSISTANT_ACTIONS, ASSISTANT_SYSTEM_PROMPT } from './prompts.js';
 
 const RUN_TIMEOUT_MS = 15 * 60_000;
 const STATUS_TTL_MS = 30_000;
 const KEEP_RUNS = 40;
 const MAX_PROMPT = 20_000;
+const MAX_QUEUE = 10;
 
 // Removed from Claude Code's environment so it signs in with your Claude
 // subscription instead of quietly billing an API key set for something else.
@@ -46,9 +51,23 @@ const TOOL_LABELS = {
   remove_blocks: () => 'Remove calendar blocks',
   list_goals: () => 'Read your goals',
   create_goal: (i) => `Create goal "${i.title ?? ''}"`,
-  update_goal_progress: () => 'Update goal progress',
   get_budget_summary: () => 'Read your budget',
   add_transaction: () => 'Log a transaction',
+  get_task: () => 'Read the task',
+  read_task_file: () => 'Read an attached file',
+  Read: (i) => `Read ${String(i.file_path ?? 'a file').split(/[\\/]/).pop().replace(/^[0-9a-z]+-/, '')}`,
+  get_estimation_history: () => 'Check your estimate track record',
+  list_recurring_events: () => 'Read your recurring events',
+  add_recurring_event: (i) => `Add recurring "${i.title ?? 'event'}"`,
+  skip_recurring_occurrence: () => 'Skip one occurrence',
+  get_goal: () => 'Read the goal',
+  update_goal: () => 'Update a goal',
+  add_goal_checkin: () => 'Add a goal check-in',
+  set_budget_estimates: (i) => `Save ${Array.isArray(i.estimates) ? i.estimates.length : ''} budget estimates`.replace('  ', ' '),
+  update_budget_profile: () => 'Update your budget profile',
+  get_spending_history: () => 'Read past spending',
+  list_transactions: () => 'Read the ledger',
+  categorize_transactions: (i) => `Categorize ${Array.isArray(i.items) ? i.items.length : ''} ledger entries`.replace('  ', ' '),
 };
 
 function toolLabel(fullName, input = {}) {
@@ -162,6 +181,7 @@ export class Assistant {
     this.runs = new Map();
     this.seq = 0;
     this.active = null;
+    this.queue = [];
     this.statusCache = null;
     this.conversation = { session_id: null, run_ids: [] };
   }
@@ -206,12 +226,14 @@ export class Assistant {
     return value;
   }
 
+  /**
+   * Claude Code's flags. Built-in tools are off except Read, which (with
+   * dontAsk) works only inside the working folder and the attachments
+   * folder: everything else is denied without a prompt.
+   */
   buildArgs({ model, resume }) {
-    fs.mkdirSync(this.workDir, { recursive: true });
     const mcpFile = path.join(this.workDir, 'mcp.json');
     const promptFile = path.join(this.workDir, 'system-prompt.md');
-    fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { planager: mcpServerEntry(path.resolve(this.db.file)) } }, null, 2));
-    fs.writeFileSync(promptFile, ASSISTANT_SYSTEM_PROMPT);
     const args = [
       '-p',
       '--output-format', 'stream-json',
@@ -219,7 +241,8 @@ export class Assistant {
       '--include-partial-messages',
       '--mcp-config', mcpFile,
       '--strict-mcp-config',
-      '--tools', '',
+      '--tools', this.db.filesDir ? 'Read' : '',
+      ...(this.db.filesDir ? ['--add-dir', this.db.filesDir] : []),
       '--allowedTools', 'mcp__planager',
       '--permission-mode', 'dontAsk',
       '--disable-slash-commands',
@@ -231,41 +254,54 @@ export class Assistant {
     return args;
   }
 
-  /** Starts one message. Returns the new run right away. Poll getRun for progress. */
-  start({ prompt, action, new_conversation: fresh = false } = {}) {
-    if (this.active) throw new UserError('Claude is still answering. Wait for it to finish or press Stop.');
-    let text;
-    let label = null;
+  /** Validates a request and builds the prompt. Throws UserError for bad input. */
+  prepare({ prompt, action, params = {} }) {
     if (action) {
       const a = ASSISTANT_ACTIONS[action];
       if (!a) throw new UserError(`unknown action "${action}"`);
-      text = a.prompt();
-      label = a.label;
-    } else {
-      text = String(prompt ?? '').trim();
-      if (!text) throw new UserError('Type a message first.');
-      if (text.length > MAX_PROMPT) throw new UserError(`Message is too long (limit ${MAX_PROMPT} characters).`);
+      const clean = {};
+      let label = a.label;
+      if (a.params?.includes('task_id')) {
+        const t = getTask(this.db, int(params.task_id, 'task_id'), { withSessions: false });
+        if (t.status !== 'open') throw new UserError(`"${t.title}" is ${t.status}, not open`);
+        clean.task_id = t.id;
+        label = `Plan: ${t.title}`;
+      }
+      if (a.params?.includes('goal_id')) {
+        const g = getGoal(this.db, int(params.goal_id, 'goal_id'));
+        clean.goal_id = g.id;
+        label = `Next steps: ${g.title}`;
+      }
+      if (params.month && /^\d{4}-\d{2}$/.test(params.month)) clean.month = params.month;
+      return { text: a.prompt(clean), label, meta: { action, ...clean } };
     }
-    const file = this.locate();
-    if (!file) throw new UserError('Claude Code was not found. Install it, or set its path in Settings.');
-    if (fresh) this.reset();
+    const text = String(prompt ?? '').trim();
+    if (!text) throw new UserError('Type a message first.');
+    if (text.length > MAX_PROMPT) throw new UserError(`Message is too long (limit ${MAX_PROMPT} characters).`);
+    return { text, label: null, meta: {} };
+  }
 
-    const { model } = this.settings();
-    const resume = this.conversation.session_id;
-    let command, args, shell;
-    try {
-      ({ command, args, shell } = commandFor(file, this.buildArgs({ model, resume })));
-    } catch (err) {
-      throw new UserError(`Could not prepare Claude Code's settings in ${this.workDir}: ${err.message}`);
-    }
+  /**
+   * Starts one message, or queues it behind the one Claude is answering.
+   * Returns the new run right away. Poll getRun for progress.
+   */
+  start({ prompt, action, params, new_conversation: fresh = false } = {}) {
+    const { text, label, meta } = this.prepare({ prompt, action, params });
+    if (!this.locate()) throw new UserError('Claude Code was not found. Install it, or set its path in Settings.');
+    if (this.active && this.queue.length >= MAX_QUEUE) throw new UserError(`${MAX_QUEUE} messages are already waiting. Let Claude catch up first.`);
+    if (fresh) this.reset();
+    // Fail fast (and leave no run behind) if Claude Code's files cannot be written.
+    if (!this.active) this.writeConfig();
+
     const run = {
       id: ++this.seq,
       label,
       prompt: label ? null : text,
-      status: 'running',
+      meta,
+      status: this.active ? 'queued' : 'running',
       events: [],
-      session_id: resume,
-      model: model || null,
+      session_id: null,
+      model: this.settings().model || null,
       result: null,
       started_at: new Date().toISOString(),
       finished_at: null,
@@ -273,13 +309,54 @@ export class Assistant {
     this.runs.set(run.id, run);
     this.conversation.run_ids.push(run.id);
     this.prune();
+    if (this.active) this.queue.push({ run, text });
+    else this.launch(run, text);
+    return this.publicRun(run);
+  }
 
+  writeConfig() {
+    try {
+      fs.mkdirSync(this.workDir, { recursive: true });
+      if (this.db.filesDir) fs.mkdirSync(this.db.filesDir, { recursive: true });
+      fs.writeFileSync(path.join(this.workDir, 'mcp.json'), JSON.stringify({ mcpServers: { planager: mcpServerEntry(path.resolve(this.db.file)) } }, null, 2));
+      fs.writeFileSync(path.join(this.workDir, 'system-prompt.md'), ASSISTANT_SYSTEM_PROMPT);
+    } catch (err) {
+      throw new UserError(`Could not prepare Claude Code's settings in ${this.workDir}: ${err.message}`);
+    }
+  }
+
+  /** Starts the next queued message, if any. */
+  next() {
+    while (!this.active && this.queue.length) {
+      const { run, text } = this.queue.shift();
+      if (run.status !== 'queued') continue;
+      run.status = 'running';
+      try {
+        this.writeConfig();
+      } catch (err) {
+        this.fail(run, err.message);
+        continue;
+      }
+      this.launch(run, text);
+    }
+  }
+
+  launch(run, text) {
+    const file = this.locate();
+    if (!file) {
+      this.fail(run, 'Claude Code was not found. Install it, or set its path in Settings.');
+      return;
+    }
+    const { model } = this.settings();
+    run.model = model || null;
+    run.session_id = this.conversation.session_id;
+    const { command, args, shell } = commandFor(file, this.buildArgs({ model, resume: run.session_id }));
     let child;
     try {
       child = spawn(command, args, { cwd: this.workDir, env: childEnv(this.env), shell, windowsHide: true });
     } catch (err) {
       this.fail(run, `Could not start Claude Code: ${err.message}`);
-      return this.publicRun(run);
+      return;
     }
     this.active = { run, child, cancelled: false, timedOut: false, stderr: '', timer: null };
     const active = this.active;
@@ -314,7 +391,6 @@ export class Assistant {
     child.on('close', (code, signal) => this.finish(active, { code, signal }));
     child.stdin.on('error', () => {}); // the process may exit before reading stdin
     child.stdin.end(text);
-    return this.publicRun(run);
   }
 
   handle(run, e, state) {
@@ -398,6 +474,13 @@ export class Assistant {
     run.finished_at = new Date().toISOString();
   }
 
+  dropQueued(run, note = 'Removed from the queue.') {
+    run.status = 'cancelled';
+    run.finished_at = new Date().toISOString();
+    this.push(run, { type: 'notice', text: note });
+    this.queue = this.queue.filter((q) => q.run !== run);
+  }
+
   finish(active, { code, signal, failure }) {
     if (this.active !== active) return; // already finished (error and close both fire)
     clearTimeout(active.timer);
@@ -421,6 +504,7 @@ export class Assistant {
     }
     run.finished_at = new Date().toISOString();
     if (run.status === 'error') this.statusCache = null; // sign-in may have changed
+    this.next();
   }
 
   kill(active) {
@@ -439,6 +523,10 @@ export class Assistant {
 
   cancel(id) {
     const run = this.getRunObject(id);
+    if (run.status === 'queued') {
+      this.dropQueued(run);
+      return this.publicRun(run);
+    }
     if (!this.active || this.active.run !== run) return this.publicRun(run);
     this.active.cancelled = true;
     this.kill(this.active);
@@ -447,6 +535,7 @@ export class Assistant {
 
   /** Forgets the conversation in the panel. Claude Code keeps its own copy of the session. */
   reset() {
+    for (const { run } of [...this.queue]) this.dropQueued(run);
     if (this.active) {
       this.active.cancelled = true;
       this.kill(this.active);
@@ -480,17 +569,26 @@ export class Assistant {
     return this.publicRun(this.getRunObject(id), after);
   }
 
+  /** Tasks Claude is planning or will plan next, so the app can show it. */
+  busyTasks() {
+    const runs = [this.active?.run, ...this.queue.map((q) => q.run)].filter(Boolean);
+    return runs.filter((r) => r.meta?.task_id).map((r) => ({ task_id: r.meta.task_id, run_id: r.id, status: r.status }));
+  }
+
   getConversation() {
     return {
       session_id: this.conversation.session_id,
       active_run_id: this.active?.run.id ?? null,
+      queued_run_ids: this.queue.map((q) => q.run.id),
+      busy_tasks: this.busyTasks(),
       runs: this.conversation.run_ids.map((id) => this.publicRun(this.runs.get(id))),
-      actions: Object.entries(ASSISTANT_ACTIONS).map(([id, a]) => ({ id, label: a.label })),
+      actions: Object.entries(ASSISTANT_ACTIONS).filter(([, a]) => a.quick).map(([id, a]) => ({ id, label: a.label })),
     };
   }
 
   /** Stops a running message when Planager shuts down. */
   shutdown() {
+    this.queue = [];
     if (this.active) {
       this.active.cancelled = true;
       this.kill(this.active);

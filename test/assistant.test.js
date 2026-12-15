@@ -32,7 +32,7 @@ function makeAssistant(extraEnv = {}) {
 async function waitFor(id, a = assistant) {
   for (let i = 0; i < 200; i++) {
     const run = a.getRun(id);
-    if (run.status !== 'running') return run;
+    if (run.status !== 'running' && run.status !== 'queued') return run;
     await new Promise((r) => setTimeout(r, 25));
   }
   throw new Error('run did not finish');
@@ -123,7 +123,8 @@ describe('runs', () => {
     assert.equal(call.sawApiKey, false);
     const a = call.args;
     for (const f of ['-p', '--strict-mcp-config', '--include-partial-messages', '--disable-slash-commands']) assert.ok(a.includes(f), f);
-    assert.equal(a[a.indexOf('--tools') + 1], '');
+    assert.equal(a[a.indexOf('--tools') + 1], 'Read');
+    assert.equal(a[a.indexOf('--add-dir') + 1], db.filesDir);
     assert.equal(a[a.indexOf('--allowedTools') + 1], 'mcp__planager');
     assert.equal(a[a.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.ok(!a.includes('--resume'));
@@ -178,15 +179,47 @@ describe('runs', () => {
     assert.throws(() => assistant.start({ action: 'nope' }), UserError);
   });
 
-  it('allows one message at a time, and Stop ends it', async () => {
+  it('queues messages sent while Claude is busy, and Stop ends the running one', async () => {
     const run = assistant.start({ prompt: 'HANG' });
-    assert.throws(() => assistant.start({ prompt: 'again' }), /still answering/);
-    await new Promise((r) => setTimeout(r, 300));
-    assistant.cancel(run.id);
-    const done = await waitFor(run.id);
-    assert.equal(done.status, 'cancelled');
-    assert.match(textOf(done), /Thinking/);
-    assert.equal(assistant.getConversation().active_run_id, null);
+    try {
+      const second = assistant.start({ prompt: 'again' });
+      const third = assistant.start({ prompt: 'and again' });
+      assert.equal(second.status, 'queued');
+      assert.deepEqual(assistant.getConversation().queued_run_ids, [second.id, third.id]);
+      assert.equal(assistant.cancel(third.id).status, 'cancelled');
+      await new Promise((r) => setTimeout(r, 300));
+      assistant.cancel(run.id);
+      const done = await waitFor(run.id);
+      assert.equal(done.status, 'cancelled');
+      assert.match(textOf(done), /Thinking/);
+      // The queued message starts once the first one stops, in the same conversation.
+      const after = await waitFor(second.id);
+      assert.equal(after.status, 'done');
+      assert.equal(readLog().length, 2);
+      assert.equal(assistant.getRun(third.id).status, 'cancelled');
+      assert.equal(assistant.getConversation().active_run_id, null);
+    } finally {
+      assistant.shutdown();
+    }
+  });
+
+  it('plans one task with its id and shows the task as busy', async () => {
+    const { createTask } = await import('../src/core/tasks.js');
+    const task = createTask(db, { title: 'Write report', due_date: '2030-01-10' });
+    const blocker = assistant.start({ prompt: 'HANG' });
+    try {
+      const run = assistant.start({ action: 'plan_task', params: { task_id: task.id } });
+      assert.equal(run.label, 'Plan: Write report');
+      assert.deepEqual(assistant.getConversation().busy_tasks.map((b) => [b.task_id, b.status]), [[task.id, 'queued']]);
+      assert.throws(() => assistant.start({ action: 'plan_task', params: { task_id: 9999 } }), /not found/i);
+      assert.throws(() => assistant.start({ action: 'plan_task', params: {} }), UserError);
+      assistant.cancel(blocker.id);
+      await waitFor(run.id);
+      assert.ok(readLog().at(-1).prompt.startsWith(`Plan task ${task.id} in Planager`));
+      assert.deepEqual(assistant.getConversation().busy_tasks, []);
+    } finally {
+      assistant.shutdown();
+    }
   });
 
   it('explains sign-in failures and crashes', async () => {

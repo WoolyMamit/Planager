@@ -30,16 +30,27 @@ export function resolveCategory(db, { category_id, category } = {}) {
   return row;
 }
 
-export function createCategory(db, input) {
+/** Zero, empty or missing means "no estimate". "monthly_limit" is the old name. */
+function estimateCents(input) {
+  const v = has(input, 'monthly_estimate') ? input.monthly_estimate : input.monthly_limit;
+  if (v === undefined) return undefined;
+  return v == null || v === '' || Number(v) === 0 ? 0 : cents(v, 'monthly_estimate');
+}
+
+export function createCategory(db, input, { source = 'user', clock } = {}) {
   const name = str(input.name, 'name', { max: 60, required: true });
   const kind = oneOf(input.kind ?? 'expense', 'kind', ['expense', 'income']);
-  const limit = input.monthly_limit == null || input.monthly_limit === '' || Number(input.monthly_limit) === 0 ? 0 : cents(input.monthly_limit, 'monthly_limit');
+  const estimate = estimateCents(input) ?? 0;
+  const note = str(input.estimate_note, 'estimate_note', { max: 2000 });
   if (db.prepare('SELECT 1 FROM budget_categories WHERE name = ? COLLATE NOCASE').get(name)) {
     throw new UserError(`a category named "${name}" already exists`);
   }
   const { lastInsertRowid } = db
-    .prepare('INSERT INTO budget_categories (name, kind, monthly_limit_cents) VALUES (?, ?, ?)')
-    .run(name, kind, limit);
+    .prepare(
+      `INSERT INTO budget_categories (name, kind, monthly_estimate_cents, estimate_note, estimate_source, estimated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(name, kind, estimate, note, source, estimate ? nowLocal(clock) : null);
   return getCategory(db, Number(lastInsertRowid));
 }
 
@@ -48,14 +59,52 @@ export function updateCategory(db, id, patch) {
   const fields = {};
   if (has(patch, 'name')) fields.name = str(patch.name, 'name', { max: 60, required: true });
   if (has(patch, 'kind')) fields.kind = oneOf(patch.kind, 'kind', ['expense', 'income']);
-  if (has(patch, 'monthly_limit')) {
-    fields.monthly_limit_cents = patch.monthly_limit === '' || Number(patch.monthly_limit) === 0 ? 0 : cents(patch.monthly_limit, 'monthly_limit');
+  const estimate = estimateCents(patch);
+  if (estimate !== undefined) {
+    fields.monthly_estimate_cents = estimate;
+    fields.estimate_source = 'user';
+    fields.estimated_at = nowLocal();
   }
+  if (has(patch, 'estimate_note')) fields.estimate_note = str(patch.estimate_note, 'estimate_note', { max: 2000 });
   if (has(patch, 'archived')) fields.archived = patch.archived ? 1 : 0;
   const keys = Object.keys(fields);
   if (!keys.length) throw new UserError('nothing to update');
   db.prepare(`UPDATE budget_categories SET ${keys.map((k) => `${k} = :${k}`).join(', ')} WHERE id = :id`).run({ ...fields, id: cat.id });
   return getCategory(db, cat.id);
+}
+
+/**
+ * Saves expected monthly spending per category (beyond fixed bills), with the
+ * reasoning. Used by Claude. Missing categories are created if asked.
+ */
+export function setEstimates(db, estimates, { source = 'claude', createMissing = true, clock } = {}) {
+  if (!Array.isArray(estimates) || !estimates.length) throw new UserError('estimates must be a non-empty list');
+  const now = nowLocal(clock);
+  const saved = [];
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const [i, e] of estimates.entries()) {
+      const name = str(e.category, `estimates[${i}].category`, { max: 60, required: true });
+      const amount = Number(e.amount) === 0 ? 0 : cents(e.amount, `estimates[${i}].amount`);
+      const note = str(e.note, `estimates[${i}].note`, { max: 2000 });
+      let cat = db.prepare('SELECT * FROM budget_categories WHERE name = ? COLLATE NOCASE').get(name);
+      if (!cat) {
+        if (!createMissing) throw new UserError(`no budget category named "${name}"`);
+        const { lastInsertRowid } = db.prepare("INSERT INTO budget_categories (name, kind) VALUES (?, 'expense')").run(name);
+        cat = getCategory(db, Number(lastInsertRowid));
+      }
+      if (cat.kind !== 'expense') throw new UserError(`"${cat.name}" is an income category. Set income in the budget profile instead.`);
+      db.prepare(
+        `UPDATE budget_categories SET monthly_estimate_cents = ?, estimate_note = ?, estimate_source = ?, estimated_at = ?, archived = 0 WHERE id = ?`,
+      ).run(amount, note, source, now, cat.id);
+      saved.push(getCategory(db, cat.id));
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return { saved };
 }
 
 /** Deletes an unused category; archives one that has history. */
@@ -81,9 +130,42 @@ const TX_SELECT = `
   LEFT JOIN bills b ON b.id = x.bill_id
 `;
 
-export function listTransactions(db, month) {
+/** The ledger for a month. Filters: uncategorized only, category name, text search. */
+export function listTransactions(db, month, { uncategorized = false, category, search, limit = 500 } = {}) {
   const { first, last } = monthBounds(parseMonth(month));
-  return db.prepare(`${TX_SELECT} WHERE x.date BETWEEN ? AND ? ORDER BY x.date DESC, x.id DESC`).all(first, last);
+  const where = ['x.date BETWEEN :first AND :last'];
+  const p = { first, last, limit: int(limit, 'limit', { min: 1, max: 2000 }) };
+  if (uncategorized) where.push('x.category_id IS NULL');
+  if (category) {
+    where.push('x.category_id = :cat');
+    p.cat = resolveCategory(db, { category }).id;
+  }
+  if (search) {
+    where.push("x.description LIKE :q ESCAPE '\\'");
+    p.q = `%${String(search).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  }
+  return db.prepare(`${TX_SELECT} WHERE ${where.join(' AND ')} ORDER BY x.date DESC, x.id DESC LIMIT :limit`).all(p);
+}
+
+/** Sets categories on many ledger entries at once. All-or-nothing. */
+export function categorizeTransactions(db, items) {
+  if (!Array.isArray(items) || !items.length) throw new UserError('items must be a non-empty list');
+  if (items.length > 500) throw new UserError('at most 500 items per call');
+  const plan = items.map((it, i) => {
+    const tx = getTransaction(db, it.id);
+    const cat = resolveCategory(db, { category: it.category, category_id: it.category_id });
+    if (!cat) throw new UserError(`items[${i}]: give a category`);
+    return [tx.id, cat.id];
+  });
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const [id, cat] of plan) db.prepare('UPDATE transactions SET category_id = ? WHERE id = ?').run(cat, id);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return { updated: plan.length };
 }
 
 function getTransaction(db, id) {
@@ -210,17 +292,23 @@ export function payBill(db, id, { month = currentMonth(), date, amount } = {}, {
 
 // ---------- summary ----------
 
+/**
+ * The month as planned (income from your profile, fixed bills, Claude's or
+ * your estimates) next to what actually happened in the ledger.
+ */
 export function budgetSummary(db, month = currentMonth()) {
   parseMonth(month);
   const { first, last } = monthBounds(month);
   const settings = getSettings(db);
+  const profile = settings.budget_profile;
   const categories = listCategories(db, { includeArchived: true });
   const totals = db
     .prepare(
-      `SELECT category_id, kind, SUM(amount_cents) AS total FROM transactions
+      `SELECT category_id, kind, SUM(amount_cents) AS total, COUNT(*) AS n FROM transactions
        WHERE date BETWEEN ? AND ? GROUP BY category_id, kind`,
     )
     .all(first, last);
+  const bills = listBills(db, month);
 
   let income = 0;
   let expense = 0;
@@ -229,29 +317,46 @@ export function budgetSummary(db, month = currentMonth()) {
     if (r.kind === 'income') income += r.total;
     else expense += r.total;
     const key = r.category_id ?? 'none';
-    const entry = byCat.get(key) ?? { expense: 0, income: 0 };
+    const entry = byCat.get(key) ?? { expense: 0, income: 0, count: 0 };
     entry[r.kind] += r.total;
+    entry.count += r.n;
     byCat.set(key, entry);
   }
+  const fixedByCat = new Map();
+  for (const b of bills) fixedByCat.set(b.category_id ?? 'none', (fixedByCat.get(b.category_id ?? 'none') ?? 0) + b.amount_cents);
 
+  const row = (c, key) => {
+    const t = byCat.get(key) ?? { expense: 0, income: 0, count: 0 };
+    const actual = c.kind === 'income' ? t.income : t.expense;
+    const fixed = fixedByCat.get(key) ?? 0;
+    const estimate = c.monthly_estimate_cents ?? 0;
+    const planned = c.kind === 'expense' ? fixed + estimate : null;
+    return {
+      id: c.id,
+      name: c.name,
+      kind: c.kind,
+      fixed_cents: fixed,
+      estimate_cents: estimate,
+      estimate_note: c.estimate_note ?? '',
+      estimate_source: c.estimate_source ?? 'user',
+      estimated_at: c.estimated_at ?? null,
+      planned_cents: planned,
+      actual_cents: actual,
+      transactions: t.count,
+      remaining_cents: planned ? planned - actual : null,
+      over: c.kind === 'expense' && planned > 0 && actual > planned,
+    };
+  };
   const rows = categories
-    .filter((c) => !c.archived || byCat.has(c.id))
-    .map((c) => {
-      const t = byCat.get(c.id) ?? { expense: 0, income: 0 };
-      const spent = c.kind === 'income' ? t.income : t.expense;
-      return {
-        id: c.id,
-        name: c.name,
-        kind: c.kind,
-        limit_cents: c.monthly_limit_cents,
-        amount_cents: spent,
-        remaining_cents: c.kind === 'expense' && c.monthly_limit_cents ? c.monthly_limit_cents - spent : null,
-        over_limit: c.kind === 'expense' && c.monthly_limit_cents > 0 && spent > c.monthly_limit_cents,
-      };
-    });
+    .filter((c) => !c.archived || byCat.has(c.id) || fixedByCat.has(c.id))
+    .map((c) => row(c, c.id));
+  if (byCat.has('none') || fixedByCat.has('none')) {
+    rows.push(row({ id: null, name: 'Uncategorized', kind: 'expense', monthly_estimate_cents: 0 }, 'none'));
+  }
 
-  const budgeted = categories.filter((c) => c.kind === 'expense' && !c.archived).reduce((s, c) => s + c.monthly_limit_cents, 0);
-  const bills = listBills(db, month);
+  const fixed = bills.reduce((sum, b) => sum + b.amount_cents, 0);
+  const estimated = categories.filter((c) => c.kind === 'expense' && !c.archived).reduce((sum, c) => sum + c.monthly_estimate_cents, 0);
+  const plannedIncome = profile.monthly_income_cents;
   const daily = {};
   for (const r of db
     .prepare('SELECT date, kind, SUM(amount_cents) AS total FROM transactions WHERE date BETWEEN ? AND ? GROUP BY date, kind')
@@ -259,20 +364,52 @@ export function budgetSummary(db, month = currentMonth()) {
     daily[r.date] ??= { expense_cents: 0, income_cents: 0 };
     daily[r.date][`${r.kind}_cents`] = r.total;
   }
+  const uncategorized = byCat.get('none') ?? { expense: 0, income: 0, count: 0 };
 
   return {
     month,
     currency: settings.currency,
-    income_cents: income,
-    expense_cents: expense,
-    net_cents: income - expense,
-    budgeted_cents: budgeted,
-    budget_remaining_cents: budgeted ? budgeted - expense : null,
-    uncategorized_expense_cents: byCat.get('none')?.expense ?? 0,
+    profile,
+    plan: {
+      income_cents: plannedIncome,
+      fixed_cents: fixed,
+      estimated_cents: estimated,
+      leftover_cents: plannedIncome ? plannedIncome - fixed - estimated : null,
+      has_estimates: estimated > 0,
+    },
+    actual: {
+      income_cents: income,
+      expense_cents: expense,
+      net_cents: income - expense,
+      uncategorized_count: uncategorized.count,
+      uncategorized_cents: uncategorized.expense + uncategorized.income,
+    },
+    // Planned spending minus actual spending so far (positive means room left).
+    remaining_cents: fixed + estimated ? fixed + estimated - expense : null,
     categories: rows,
     bills,
-    bills_unpaid_cents: bills.filter((b) => !b.paid).reduce((s, b) => s + b.amount_cents, 0),
+    bills_unpaid_cents: bills.filter((b) => !b.paid).reduce((sum, b) => sum + b.amount_cents, 0),
     daily,
   };
 }
 
+/** Spending per category for recent months, so estimates can follow reality. */
+export function spendingHistory(db, { months = 3, before = currentMonth() } = {}) {
+  const n = int(months, 'months', { min: 1, max: 24 });
+  const list = [];
+  let m = parseMonth(before);
+  for (let i = 0; i < n; i++) {
+    const [y, mo] = m.split('-').map(Number);
+    m = mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, '0')}`;
+    const { first, last } = monthBounds(m);
+    const rows = db
+      .prepare(
+        `SELECT COALESCE(c.name, 'Uncategorized') AS category, x.kind, SUM(x.amount_cents) AS total_cents, COUNT(*) AS transactions
+         FROM transactions x LEFT JOIN budget_categories c ON c.id = x.category_id
+         WHERE x.date BETWEEN ? AND ? GROUP BY category, x.kind ORDER BY total_cents DESC`,
+      )
+      .all(first, last);
+    list.push({ month: m, categories: rows, expense_cents: rows.filter((r) => r.kind === 'expense').reduce((s, r) => s + r.total_cents, 0) });
+  }
+  return { months: list };
+}

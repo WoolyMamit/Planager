@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { UserError } from './errors.js';
+import { cents, has } from './validate.js';
 import { WEEKDAYS, parseClock } from './time.js';
 
 export const DEFAULT_SETTINGS = {
@@ -28,6 +29,18 @@ export const DEFAULT_SETTINGS = {
   assistant: {
     claude_path: '',
     model: '',
+  },
+  // What Claude needs to estimate a monthly budget.
+  budget_profile: {
+    location: '',
+    monthly_income_cents: 0,
+    household: '',
+    notes: '',
+  },
+  // Look of the app: phosphor green, amber, or the light "enamel" variant.
+  appearance: {
+    theme: 'green',
+    effects: true,
   },
 };
 
@@ -99,6 +112,26 @@ function validateAssistant(a, current) {
   return { claude_path: claudePath, model };
 }
 
+function validateProfile(p, current) {
+  if (!p || typeof p !== 'object') throw new UserError('budget_profile must be an object');
+  const m = { ...current, ...p };
+  let income = m.monthly_income_cents;
+  if (has(p, 'monthly_income')) income = p.monthly_income === '' || p.monthly_income == null || Number(p.monthly_income) === 0 ? 0 : cents(p.monthly_income, 'monthly_income');
+  income = Number(income) || 0;
+  if (!Number.isInteger(income) || income < 0) throw new UserError('monthly_income must be zero or more');
+  const text = (v, field, max) => {
+    const s = String(v ?? '').trim();
+    if (s.length > max) throw new UserError(`${field} is too long (max ${max} characters)`);
+    return s;
+  };
+  return {
+    location: text(m.location, 'location', 200),
+    monthly_income_cents: income,
+    household: text(m.household, 'household', 1000),
+    notes: text(m.notes, 'notes', 4000),
+  };
+}
+
 /** Partially updates settings. Unknown keys are rejected. */
 export function updateSettings(db, patch) {
   if (!patch || typeof patch !== 'object') throw new UserError('settings update must be an object');
@@ -126,6 +159,15 @@ export function updateSettings(db, patch) {
       case 'assistant':
         next.assistant = validateAssistant(value, current.assistant);
         break;
+      case 'budget_profile':
+        next.budget_profile = validateProfile(value, current.budget_profile);
+        break;
+      case 'appearance': {
+        const a = { ...current.appearance, ...(value ?? {}) };
+        if (!['green', 'amber', 'enamel'].includes(a.theme)) throw new UserError('theme must be green, amber or enamel');
+        next.appearance = { theme: a.theme, effects: !!a.effects };
+        break;
+      }
       default:
         throw new UserError(`unknown setting "${key}"`);
     }

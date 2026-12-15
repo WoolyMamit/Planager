@@ -3,6 +3,7 @@
 
 import { transaction } from '../db.js';
 import { NotFoundError, UserError } from './errors.js';
+import { occurrences } from './recurring.js';
 import { getSettings } from './settings.js';
 import {
   addDays, atMinute, dateOf, eachDay, minuteOfDay, minutesBetween, nowLocal,
@@ -12,7 +13,7 @@ import { has, int, oneOf, str } from './validate.js';
 
 const BLOCK_SELECT = `
   SELECT b.id, b.kind, b.task_id, b.title, b.start_at AS start, b.end_at AS end, b.notes,
-         b.source, b.status, b.created_at,
+         b.source, b.status, b.pinned, b.created_at,
          t.title AS task_title, t.due_date AS task_due_date, t.status AS task_status, t.priority AS task_priority
   FROM blocks b LEFT JOIN tasks t ON t.id = b.task_id
 `;
@@ -40,14 +41,20 @@ export function getBlock(db, id) {
   return withDuration(row);
 }
 
+/** Everything that takes up time: blocks (except skipped ones) and recurring events. */
 function busyBlocks(db, fromDT, toDT, excludeIds = []) {
-  return db
+  const blocks = db
     .prepare(
       `SELECT id, kind, title, start_at AS start, end_at AS end FROM blocks
        WHERE status != 'skipped' AND end_at > ? AND start_at < ? ORDER BY start_at`,
     )
     .all(fromDT, toDT)
     .filter((b) => !excludeIds.includes(b.id));
+  const lastDay = toDT.slice(11) === '00:00' ? addDays(dateOf(toDT), -1) : dateOf(toDT);
+  const repeats = lastDay >= dateOf(fromDT)
+    ? occurrences(db, dateOf(fromDT), lastDay).filter((o) => o.end > fromDT && o.start < toDT)
+    : [];
+  return [...blocks, ...repeats].sort((a, b) => a.start.localeCompare(b.start));
 }
 
 /** Subtract sorted busy intervals from free intervals (all in minutes). */
@@ -150,7 +157,8 @@ function taskForBlock(db, taskId) {
 }
 
 const overlaps = (a, b) => a.start < b.end && b.start < a.end;
-const describe = (b) => `"${b.title}" ${b.start.replace('T', ' ')}-${b.end.slice(11)} (block ${b.id})`;
+const describe = (b) =>
+  `"${b.title}" ${b.start.replace('T', ' ')}-${b.end.slice(11)} (${b.kind === 'recurring' ? `recurring event ${b.recurring_id}` : `block ${b.id}`})`;
 
 /**
  * Creates work sessions with strict checks. Used by Claude. All-or-nothing:
@@ -264,9 +272,18 @@ export function createBlock(db, input, { source = 'user', clock } = {}) {
  * Updates a block. With `strict`, a time change is re-validated like
  * scheduleSessions (availability, overlaps, not in the past).
  */
-export function updateBlock(db, id, patch, { strict = false, allowOutsideAvailability = false, clock } = {}) {
+export function updateBlock(db, id, patch, { strict = false, allowOutsideAvailability = false, overridePin = false, clock } = {}) {
   const block = getBlock(db, id);
   const fields = {};
+  const timeChange = has(patch, 'start') || has(patch, 'end');
+  if (strict && timeChange && block.pinned && !overridePin) {
+    throw new UserError(
+      `block ${block.id} is pinned: the user placed it there themselves. Ask before moving it, then pass confirmed_by_user=true.`,
+    );
+  }
+  if (has(patch, 'pinned')) fields.pinned = patch.pinned ? 1 : 0;
+  // You moving or resizing a session pins it, so Claude's replanning leaves it be.
+  else if (!strict && timeChange && block.kind === 'task') fields.pinned = 1;
   if (has(patch, 'title')) fields.title = str(patch.title, 'title', { max: 200, required: true });
   if (has(patch, 'notes')) fields.notes = str(patch.notes, 'notes', { max: 4000 });
   if (has(patch, 'status')) fields.status = oneOf(patch.status, 'status', ['planned', 'done', 'skipped']);
@@ -304,20 +321,24 @@ export function deleteBlock(db, id) {
  * yet* in a date range (optionally only Claude's). Completed or past sessions
  * and events are never removed by a range clear.
  */
-export function removeBlocks(db, { ids, from, to, onlyClaude = true, clock } = {}) {
+export function removeBlocks(db, { ids, from, to, onlyClaude = true, allowPinned = false, clock } = {}) {
   if (Array.isArray(ids) && ids.length) {
     const clean = ids.map((v) => int(v, 'id'));
+    const pinned = allowPinned
+      ? []
+      : clean.filter((id) => db.prepare('SELECT pinned FROM blocks WHERE id = ?').get(id)?.pinned);
     const removed = transaction(db, () =>
-      clean.filter((id) => db.prepare('DELETE FROM blocks WHERE id = ?').run(id).changes > 0),
+      clean.filter((id) => !pinned.includes(id) && db.prepare('DELETE FROM blocks WHERE id = ?').run(id).changes > 0),
     );
-    return { removed, not_found: clean.filter((id) => !removed.includes(id)) };
+    return { removed, pinned_kept: pinned, not_found: clean.filter((id) => !removed.includes(id) && !pinned.includes(id)) };
   }
   if (!from || !to) throw new UserError('give either ids, or start_date and end_date');
   const f = parseDate(from, 'start_date');
   const t = parseDate(to, 'end_date');
   const rows = db
     .prepare(
-      `SELECT id FROM blocks WHERE kind = 'task' AND status = 'planned' AND start_at >= ? AND start_at >= ? AND start_at < ?
+      `SELECT id FROM blocks WHERE kind = 'task' AND status = 'planned' AND pinned = 0
+       AND start_at >= ? AND start_at >= ? AND start_at < ?
        ${onlyClaude ? "AND source = 'claude'" : ''}`,
     )
     .all(nowLocal(clock), `${f}T00:00`, `${addDays(t, 1)}T00:00`)
@@ -325,7 +346,7 @@ export function removeBlocks(db, { ids, from, to, onlyClaude = true, clock } = {
   transaction(db, () => {
     for (const id of rows) db.prepare('DELETE FROM blocks WHERE id = ?').run(id);
   });
-  return { removed: rows, not_found: [] };
+  return { removed: rows, pinned_kept: [], not_found: [] };
 }
 
 /** Past sessions still marked 'planned': you never said whether they happened. */

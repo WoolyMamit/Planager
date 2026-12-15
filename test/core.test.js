@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { openDb } from '../src/db.js';
-import { addTransaction, budgetSummary, createBill, listBills, payBill, updateCategory } from '../src/core/budget.js';
+import {
+  addTransaction, budgetSummary, categorizeTransactions, createBill, listBills, listTransactions, payBill, setEstimates, spendingHistory, updateCategory,
+} from '../src/core/budget.js';
 import { UserError } from '../src/core/errors.js';
-import { createGoal, getGoal, logGoalProgress } from '../src/core/goals.js';
+import { addCheckin, createGoal, getGoal, logGoalProgress, updateGoal } from '../src/core/goals.js';
 import { plannerContext } from '../src/core/overview.js';
+import { createRecurring, occurrences, skipOccurrence } from '../src/core/recurring.js';
 import { createBlock, findFreeSlots, removeBlocks, scheduleSessions, updateBlock } from '../src/core/schedule.js';
 import { updateSettings } from '../src/core/settings.js';
-import { createTask, getTask, listTasks, updateTask } from '../src/core/tasks.js';
+import { createTask, estimationHistory, getTask, listTasks, updateTask } from '../src/core/tasks.js';
 import { parseDateTime } from '../src/core/time.js';
 
 // Tuesday 2026-12-15 10:00 local.
@@ -177,51 +180,174 @@ describe('scheduling sessions', () => {
 });
 
 describe('goals', () => {
-  it('computes progress from linked tasks', () => {
+  it('computes progress from linked tasks and counts time invested', () => {
     const goal = createGoal(db, { title: 'Ship side project' }, { clock });
+    assert.equal(goal.measurable, false);
+    assert.equal(goal.progress, null);
     const a = createTask(db, { title: 'A', goal_id: goal.id }, { clock });
-    createTask(db, { title: 'B', goal_id: goal.id }, { clock });
+    const b = createTask(db, { title: 'B', goal_id: goal.id }, { clock });
+    const s = createBlock(db, { kind: 'task', task_id: a.id, start: '2026-12-14T18:00', end: '2026-12-14T19:30' });
+    updateBlock(db, s.id, { status: 'done' });
     updateTask(db, a.id, { status: 'done' }, { clock });
-    assert.equal(getGoal(db, goal.id).progress, 0.5);
+    // Done with no sessions, so the entered actual time counts instead.
+    updateTask(db, b.id, { status: 'done', actual_minutes: 45 }, { clock });
+    const c = createTask(db, { title: 'C', goal_id: goal.id }, { clock });
+    const g = getGoal(db, goal.id, { clock });
+    assert.equal(g.progress, 0.667);
+    assert.equal(g.invested_minutes, 135);
+    assert.equal(g.invested_minutes_this_month, 90);
+    assert.equal(g.tasks.length, 3);
+    assert.equal(g.tasks[0].id, c.id);
   });
 
-  it('logs numeric progress', () => {
-    const goal = createGoal(db, { title: 'Save', kind: 'numeric', target_value: 1000, unit: 'USD' }, { clock });
+  it('tracks goals without a finish line through check-ins', () => {
+    const goal = createGoal(db, { title: 'Get better at piano' }, { clock });
+    assert.throws(() => logGoalProgress(db, goal.id, { add: 1 }), /no measure/);
+    addCheckin(db, goal.id, { note: 'Learned the left hand of the nocturne' }, { clock });
+    const g = addCheckin(db, goal.id, { note: 'Played it through once', date: '2026-12-16' }, { clock });
+    assert.equal(g.checkin_count, 2);
+    assert.equal(g.last_checkin, '2026-12-16');
+    assert.equal(g.checkins[0].note, 'Played it through once');
+    assert.throws(() => addCheckin(db, goal.id, { note: '  ' }, { clock }), UserError);
+  });
+
+  it('logs progress on a measured goal', () => {
+    const goal = createGoal(db, { title: 'Save', target_value: 1000, unit: 'USD' }, { clock });
+    assert.equal(goal.measurable, true);
     logGoalProgress(db, goal.id, { add: 250 });
     assert.equal(getGoal(db, goal.id).progress, 0.25);
-    assert.throws(() => createGoal(db, { title: 'Bad', kind: 'numeric' }), /target_value/);
+    // Dropping the target turns it back into an open-ended goal.
+    assert.equal(updateGoal(db, goal.id, { target_value: null }).measurable, false);
   });
 });
 
 describe('budget', () => {
-  it('summarizes a month with limits and bills', () => {
-    const groceries = updateCategory(db, 1 + 3, { monthly_limit: 400 }); // Groceries (seeded 4th)
-    assert.equal(groceries.name, 'Groceries');
+  it('plans a month from income, bills and estimates, then compares the ledger', () => {
+    updateSettings(db, { budget_profile: { location: 'Columbus, OH', monthly_income: 5200, household: 'just me' } });
+    const rent = createBill(db, { name: 'Rent', amount: 1500, due_day: 31, category: 'Housing' }, { clock });
+    setEstimates(db, [
+      { category: 'Groceries', amount: 400, note: 'About $90 a week for one adult' },
+      { category: 'Dining out', amount: 120, note: 'A few meals out' },
+      { category: 'Pet care', amount: 60, note: 'New category' },
+    ], { clock });
+    assert.throws(() => setEstimates(db, [{ category: 'Income', amount: 1 }]), /income category/);
+
     addTransaction(db, { amount: '$120.50', category: 'groceries', date: '2026-12-03' }, { clock });
     addTransaction(db, { amount: 310, category: 'Groceries', date: '2026-12-10' }, { clock });
     addTransaction(db, { amount: 3000, category: 'Income', date: '2026-12-01' }, { clock });
-    addTransaction(db, { amount: 9.99, date: '2026-11-30' }, { clock }); // other month, uncategorized
-    const rent = createBill(db, { name: 'Rent', amount: 1500, due_day: 31, category: 'Housing' }, { clock });
+    const loose = addTransaction(db, { amount: 18, description: 'Coffee beans', date: '2026-12-11' }, { clock });
+    addTransaction(db, { amount: 9.99, date: '2026-11-30' }, { clock }); // other month
 
     let s = budgetSummary(db, '2026-12');
-    assert.equal(s.income_cents, 300000);
-    assert.equal(s.expense_cents, 43050);
+    assert.equal(s.profile.location, 'Columbus, OH');
+    assert.equal(s.plan.income_cents, 520000);
+    assert.equal(s.plan.fixed_cents, 150000);
+    assert.equal(s.plan.estimated_cents, 58000);
+    assert.equal(s.plan.leftover_cents, 520000 - 150000 - 58000);
+    assert.equal(s.actual.income_cents, 300000);
+    assert.equal(s.actual.expense_cents, 44850);
+    assert.equal(s.actual.uncategorized_count, 1);
     const g = s.categories.find((c) => c.name === 'Groceries');
-    assert.equal(g.over_limit, true);
+    assert.equal(g.estimate_source, 'claude');
+    assert.match(g.estimate_note, /\$90 a week/);
+    assert.equal(g.over, true);
     assert.equal(g.remaining_cents, -3050);
+    const housing = s.categories.find((c) => c.name === 'Housing');
+    assert.equal(housing.fixed_cents, 150000);
+    assert.equal(housing.planned_cents, 150000);
+    assert.ok(s.categories.some((c) => c.name === 'Pet care'));
+    assert.ok(s.categories.some((c) => c.id === null && c.name === 'Uncategorized'));
     assert.equal(s.bills_unpaid_cents, 150000);
+
+    // Sorting the ledger, all or nothing.
+    assert.deepEqual(listTransactions(db, '2026-12', { uncategorized: true }).map((t) => t.id), [loose.id]);
+    assert.throws(() => categorizeTransactions(db, [{ id: loose.id, category: 'Groceries' }, { id: 9999, category: 'Groceries' }]), /not found/);
+    assert.equal(listTransactions(db, '2026-12', { uncategorized: true }).length, 1);
+    categorizeTransactions(db, [{ id: loose.id, category: 'Groceries' }]);
+    assert.equal(listTransactions(db, '2026-12', { search: 'coffee' })[0].category_name, 'Groceries');
+
+    // A user edit marks the estimate as theirs.
+    assert.equal(updateCategory(db, g.id, { monthly_estimate: 450 }).estimate_source, 'user');
 
     payBill(db, rent.id, { month: '2026-12' }, { clock });
     assert.throws(() => payBill(db, rent.id, { month: '2026-12' }, { clock }), /already marked paid/);
     s = budgetSummary(db, '2026-12');
     assert.equal(s.bills_unpaid_cents, 0);
     assert.equal(s.daily['2026-12-31'].expense_cents, 150000);
-    // February clamps the due day.
     assert.equal(listBills(db, '2027-02')[0].due_date, '2027-02-28');
+
+    const hist = spendingHistory(db, { months: 2, before: '2027-01' });
+    assert.equal(hist.months[0].month, '2026-12');
+    assert.equal(hist.months[1].expense_cents, 999);
   });
 
   it('rejects unknown categories with a helpful message', () => {
     assert.throws(() => addTransaction(db, { amount: 5, category: 'Coffee' }, { clock }), /Existing categories: .*Groceries/);
+  });
+});
+
+describe('recurring events', () => {
+  it('expands daily, weekly and monthly rules and honors skips', () => {
+    createRecurring(db, { title: 'Gym', freq: 'weekly', interval: 2, weekdays: ['mon', 'wed'], start_time: '06:00', end_time: '07:00', start_date: '2026-12-14' });
+    const pay = createRecurring(db, { title: 'Pay review', freq: 'monthly', month_day: 31, start_time: '20:00', end_time: '20:30', start_date: '2026-12-01' });
+    createRecurring(db, { title: 'Team call', freq: 'monthly', month_week: -1, month_weekday: 'fri', start_time: '15:00', end_time: '16:00', start_date: '2026-12-01' });
+    const days = (title, from, to) => occurrences(db, from, to).filter((o) => o.title === title).map((o) => o.date);
+    assert.deepEqual(days('Gym', '2026-12-14', '2026-12-31'), ['2026-12-14', '2026-12-16', '2026-12-28', '2026-12-30']);
+    assert.deepEqual(days('Pay review', '2027-02-01', '2027-02-28'), ['2027-02-28']);
+    assert.deepEqual(days('Team call', '2026-12-01', '2027-01-31'), ['2026-12-25', '2027-01-29']);
+    skipOccurrence(db, pay.id, '2026-12-31');
+    assert.deepEqual(days('Pay review', '2026-12-01', '2026-12-31'), []);
+    skipOccurrence(db, pay.id, '2026-12-31', { restore: true });
+    assert.deepEqual(days('Pay review', '2026-12-01', '2026-12-31'), ['2026-12-31']);
+    assert.throws(() => createRecurring(db, { title: 'Night', freq: 'daily', start_time: '22:00', end_time: '02:00' }), /cross midnight/);
+  });
+
+  it('blocks out free time and rejects sessions that clash', () => {
+    createRecurring(db, { title: 'Class', freq: 'weekly', weekdays: ['tue'], start_time: '18:30', end_time: '20:00', start_date: '2026-12-01' });
+    const { days } = findFreeSlots(db, '2026-12-15', '2026-12-15', { clock });
+    assert.deepEqual(days[0].free_slots.map((x) => [x.start.slice(11), x.end.slice(11)]), [['10:00', '12:00'], ['18:00', '18:30'], ['20:00', '21:00']]);
+    const t = createTask(db, { title: 'Essay', estimate_minutes: 60 }, { clock });
+    assert.throws(
+      () => scheduleSessions(db, [{ task_id: t.id, start: '2026-12-15T19:00', end: '2026-12-15T20:00' }], { clock }),
+      /recurring event/,
+    );
+  });
+});
+
+describe('editing a plan', () => {
+  it('pins sessions you move, and Claude leaves them alone', () => {
+    const t = createTask(db, { title: 'Essay', estimate_minutes: 120 }, { clock });
+    const [a, b] = scheduleSessions(db, [
+      { task_id: t.id, start: '2026-12-15T10:00', end: '2026-12-15T11:00' },
+      { task_id: t.id, start: '2026-12-16T18:00', end: '2026-12-16T19:00' },
+    ], { clock }).created;
+    const moved = updateBlock(db, a.id, { start: '2026-12-15T10:30', end: '2026-12-15T11:30' });
+    assert.equal(moved.pinned, 1);
+    assert.throws(() => updateBlock(db, a.id, { start: '2026-12-15T11:00', end: '2026-12-15T12:00' }, { strict: true }), /pinned/);
+    updateBlock(db, a.id, { start: '2026-12-15T11:00', end: '2026-12-15T12:00' }, { strict: true, overridePin: true });
+    const res = removeBlocks(db, { ids: [a.id, b.id], onlyClaude: false });
+    assert.deepEqual(res.pinned_kept.map((x) => x.id ?? x), [a.id]);
+    assert.equal(getTask(db, t.id).sessions.length, 1);
+    removeBlocks(db, { ids: [a.id], allowPinned: true });
+    assert.equal(getTask(db, t.id).sessions.length, 0);
+  });
+});
+
+describe('estimates', () => {
+  it('keeps your estimate and Claude\'s apart and learns from real times', () => {
+    const t = createTask(db, { title: 'Essay', estimate_minutes: 60 }, { clock });
+    const u = updateTask(db, t.id, { claude_estimate_minutes: 90, estimate_note: 'Research takes longer than you think' }, { clock });
+    assert.equal(u.estimate_minutes, 60);
+    assert.equal(u.effective_estimate_minutes, 90);
+    for (const [mine, real] of [[60, 120], [30, 45], [100, 200]]) {
+      const x = createTask(db, { title: `Done ${mine}`, estimate_minutes: mine }, { clock });
+      updateTask(db, x.id, { status: 'done', actual_minutes: real }, { clock });
+    }
+    const h = estimationHistory(db);
+    assert.equal(h.summary.finished_with_actual_time, 3);
+    assert.equal(h.summary.median_actual_over_your_estimate, 2);
+    assert.match(h.summary.your_estimates, /about 2x your estimate/);
+    assert.match(h.summary.claude_estimates, /not enough to judge/);
   });
 });
 

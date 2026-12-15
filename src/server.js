@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { matchRoute } from './api.js';
 import { Assistant } from './assistant.js';
 import { UserError } from './core/errors.js';
+import { MAX_FILE_BYTES, getTaskFile } from './core/files.js';
 import { openDb } from './db.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
@@ -34,27 +35,49 @@ function send(res, status, data, headers = {}) {
   res.end(body);
 }
 
-function readJson(req) {
+function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) {
-        reject(new UserError('request body too large'));
+      if (size > limit) {
+        reject(new UserError(`request body too large (limit ${Math.round(limit / 1024 / 1024)} MB)`));
         req.destroy();
       } else chunks.push(c);
     });
-    req.on('end', () => {
-      const text = Buffer.concat(chunks).toString('utf8');
-      if (!text) return resolve({});
-      try {
-        resolve(JSON.parse(text));
-      } catch {
-        reject(new UserError('request body is not valid JSON'));
-      }
-    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
+  });
+}
+
+async function readJson(req) {
+  const text = (await readBody(req, MAX_BODY)).toString('utf8');
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new UserError('request body is not valid JSON');
+  }
+}
+
+/**
+ * Sends an attachment back as a download. Never rendered inline from our own
+ * origin: an uploaded HTML file could otherwise run script against the API.
+ */
+function sendFile(res, db, id) {
+  const f = getTaskFile(db, id);
+  fs.readFile(f.path, (err, data) => {
+    if (err) return send(res, 404, { error: `${f.name} is missing from disk` });
+    const image = /^image\/(png|jpeg|gif|webp)$/.test(f.mime);
+    res.writeHead(200, {
+      'Content-Type': image ? f.mime : 'application/octet-stream',
+      'Content-Disposition': `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    });
+    res.end(data);
   });
 }
 
@@ -68,10 +91,19 @@ function allowed(req, port) {
   if (!hosts.has(req.headers.host)) return 'bad host';
   const origin = req.headers.origin;
   if (origin && !hosts.has(origin.replace(/^https?:\/\//, ''))) return 'bad origin';
-  if (!['GET', 'HEAD'].includes(req.method) && !/^application\/json\b/.test(req.headers['content-type'] ?? '')) {
-    return 'writes must be application/json';
-  }
   return null;
+}
+
+/**
+ * Writes must use a content type a cross-site form cannot send without a
+ * CORS preflight (which this server never approves): JSON, or raw bytes for
+ * file uploads.
+ */
+function badWrite(req, route) {
+  if (['GET', 'HEAD'].includes(req.method)) return null;
+  const type = req.headers['content-type'] ?? '';
+  if (route?.raw) return /^application\/octet-stream\b/.test(type) ? null : 'uploads must be application/octet-stream';
+  return /^application\/json\b/.test(type) ? null : 'writes must be application/json';
 }
 
 function serveStatic(req, res, pathname) {
@@ -99,12 +131,18 @@ export function createServer(db, port, { assistant = new Assistant(db) } = {}) {
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
 
-    const route = matchRoute(req.method, url.pathname);
-    if (!route) return send(res, 404, { error: `no route for ${req.method} ${url.pathname}` });
+    const fileMatch = req.method === 'GET' && /^\/api\/files\/(\d+)$/.exec(url.pathname);
+    const route = fileMatch ? null : matchRoute(req.method, url.pathname);
+    if (!route && !fileMatch) return send(res, 404, { error: `no route for ${req.method} ${url.pathname}` });
+    const bad = badWrite(req, route);
+    if (bad) return send(res, 403, { error: bad });
     try {
-      const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readJson(req) : {};
+      if (fileMatch) return sendFile(res, db, fileMatch[1]);
+      const writes = ['POST', 'PATCH', 'PUT'].includes(req.method);
+      const raw = writes && route.raw ? await readBody(req, MAX_FILE_BYTES + 1) : null;
+      const body = writes && !route.raw ? await readJson(req) : {};
       const query = Object.fromEntries(url.searchParams);
-      const result = await route.handler(db, { params: route.params, query, body, assistant });
+      const result = await route.handler(db, { params: route.params, query, body, raw, headers: req.headers, assistant });
       send(res, 200, result ?? { ok: true });
     } catch (err) {
       if (err instanceof UserError) return send(res, err.name === 'NotFoundError' ? 404 : 400, { error: err.message, details: err.details });

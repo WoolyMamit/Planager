@@ -10,13 +10,18 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import * as budget from './core/budget.js';
 import { UserError } from './core/errors.js';
+import * as files from './core/files.js';
 import * as goals from './core/goals.js';
 import { plannerContext } from './core/overview.js';
+import * as recurring from './core/recurring.js';
 import * as schedule from './core/schedule.js';
+import { updateSettings } from './core/settings.js';
 import * as tasks from './core/tasks.js';
 import { addDays, currentMonth, todayLocal } from './core/time.js';
 import { openDb } from './db.js';
-import { planPrompt, reschedulePrompt, weeklyReviewPrompt } from './prompts.js';
+import {
+  estimateBudgetPrompt, goalStepsPrompt, planPrompt, planTaskPrompt, reschedulePrompt, reviewLedgerPrompt, weeklyReviewPrompt,
+} from './prompts.js';
 
 const db = openDb();
 const server = new McpServer({ name: 'planager', version: '0.1.0' });
@@ -25,10 +30,12 @@ const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, nul
 const userPrompt = (text) => ({ messages: [{ role: 'user', content: { type: 'text', text } }] });
 const fail = (message) => ({ isError: true, content: [{ type: 'text', text: message }] });
 
-function tool(name, config, fn) {
+/** fn returns data (sent as JSON) or, with raw, a ready MCP result. */
+function tool(name, config, fn, { raw = false } = {}) {
   server.registerTool(name, config, async (args) => {
     try {
-      return ok(await fn(args ?? {}));
+      const out = await fn(args ?? {});
+      return raw ? out : ok(out);
     } catch (err) {
       if (err instanceof UserError) return fail(err.message);
       console.error(`[planager] ${name} failed:`, err);
@@ -44,20 +51,24 @@ const money = z.union([z.number(), z.string()]).describe('Amount in the user\'s 
 const compactTask = (t) => ({
   id: t.id,
   title: t.title,
-  notes: t.notes || undefined,
+  description: t.description ? (t.description.length > 400 ? `${t.description.slice(0, 400)}… (get_task for all of it)` : t.description) : undefined,
   due_date: t.due_date,
   priority: t.priority,
   priority_label: t.priority_label,
   status: t.status,
-  estimate_minutes: t.estimate_minutes,
+  your_estimate_minutes: t.estimate_minutes,
+  claude_estimate_minutes: t.claude_estimate_minutes ?? undefined,
+  effective_estimate_minutes: t.effective_estimate_minutes,
+  actual_minutes: t.actual_minutes ?? undefined,
   scheduled_minutes: t.scheduled_minutes,
   done_minutes: t.done_minutes,
   remaining_minutes: t.remaining_minutes,
   needs_scheduling: t.needs_scheduling,
   next_session: t.next_session,
   unconfirmed_sessions: t.unconfirmed_sessions || undefined,
+  files: t.file_count || undefined,
   goal: t.goal_id ? { id: t.goal_id, title: t.goal_title } : undefined,
-  plan: t.plan || undefined,
+  has_plan: !!t.plan,
 });
 
 const compactBlock = (b) => ({
@@ -69,10 +80,23 @@ const compactBlock = (b) => ({
   minutes: b.minutes,
   status: b.status,
   source: b.source,
+  pinned: b.pinned ? true : undefined,
   task_id: b.task_id ?? undefined,
   task_due_date: b.task_due_date ?? undefined,
   notes: b.notes || undefined,
 });
+
+const compactOccurrence = (o) => ({
+  kind: 'recurring',
+  recurring_id: o.recurring_id,
+  title: o.title,
+  start: o.start,
+  end: o.end,
+  minutes: o.minutes,
+  rule: o.summary,
+});
+
+const fileInfo = (f) => ({ id: f.id, name: f.name, size_bytes: f.size, readable_as: f.readable_as, path: f.path });
 
 // ---------------- context ----------------
 
@@ -81,9 +105,9 @@ tool(
   {
     title: 'Get planner context',
     description:
-      "Start here. Returns the current local date/time, the user's weekly availability windows (when work sessions may be scheduled), " +
-      'planning preferences (max/min session length, buffer between blocks, daily cap, free-text preferences), task counts, overdue tasks, ' +
-      'past sessions that were never confirmed, and active goals.',
+      "Start here. Returns the current local date/time, the user's weekly availability (when work may be scheduled), planning preferences " +
+      '(session length limits, buffer, daily cap, free-text preferences), recurring events that block time, how accurate past estimates were, ' +
+      'task counts, overdue tasks, past sessions never confirmed, and active goals.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
   },
@@ -97,8 +121,8 @@ tool(
   {
     title: 'List tasks',
     description:
-      'Lists tasks with scheduling info: estimate_minutes, scheduled_minutes (planned + done sessions), remaining_minutes ' +
-      '(estimate minus scheduled), needs_scheduling, next_session, and any saved plan. Sorted by due date, then priority.',
+      'Lists tasks with scheduling info. effective_estimate_minutes is claude_estimate_minutes if set, else your_estimate_minutes. ' +
+      'remaining_minutes is the effective estimate minus time already scheduled. Use get_task for the full description, files and sessions.',
     inputSchema: {
       status: z.enum(['open', 'done', 'dropped', 'all']).optional().describe('Default "open"'),
       unscheduled_only: z.boolean().optional().describe('Only open tasks that still need time on the calendar'),
@@ -112,17 +136,79 @@ tool(
 );
 
 tool(
+  'get_task',
+  {
+    title: 'Get task',
+    description:
+      'One task in full: description, due date, both estimates and the reasoning, the saved work plan, every session (pinned ones were placed ' +
+      'by the user), and attached files. To read a file, use your own Read tool on its path if you have one (it handles PDFs and images), ' +
+      'otherwise call read_task_file.',
+    inputSchema: { id: z.number().int() },
+    annotations: { readOnlyHint: true },
+  },
+  ({ id }) => {
+    const t = tasks.getTask(db, id);
+    return {
+      ...compactTask(t),
+      description: t.description,
+      estimate_note: t.estimate_note || undefined,
+      plan: t.plan || undefined,
+      planned_at: t.planned_at ?? undefined,
+      sessions: t.sessions.map((b) => ({ ...b, pinned: b.pinned ? true : undefined })),
+      files: t.files.map(fileInfo),
+    };
+  },
+);
+
+tool(
+  'read_task_file',
+  {
+    title: 'Read a task file',
+    description:
+      'Returns an attached file: text files as text, images as an image. PDFs and office files cannot be passed through this tool: ' +
+      'read PDFs with your own Read tool on the path from get_task if you have one, otherwise tell the user you could not read it.',
+    inputSchema: { file_id: z.number().int() },
+    annotations: { readOnlyHint: true },
+  },
+  ({ file_id }) => {
+    const r = files.readTaskFile(db, file_id);
+    const header = `${r.file.name} (${r.file.size} bytes, task ${r.file.task_id})`;
+    if (r.kind === 'text') return { content: [{ type: 'text', text: `${header}${r.truncated ? ', truncated to the first 200,000 characters' : ''}\n\n${r.text}` }] };
+    if (r.kind === 'image') return { content: [{ type: 'text', text: header }, { type: 'image', data: r.base64, mimeType: r.file.mime }] };
+    const how = r.kind === 'pdf'
+      ? `This is a PDF. Read it with your Read tool at ${r.file.path} if you have one. Otherwise ask the user to attach it to this chat.`
+      : 'Planager cannot extract text from this file type. Ask the user what it contains, or to save it as PDF or text.';
+    return { content: [{ type: 'text', text: `${header}\n${how}` }] };
+  },
+  { raw: true },
+);
+
+tool(
+  'get_estimation_history',
+  {
+    title: 'Get estimation history',
+    description:
+      "Finished tasks with the user's estimate, Claude's estimate and how long they really took, newest first, plus medians. " +
+      'Use it to calibrate new estimates: look for similar past tasks.',
+    inputSchema: { limit: z.number().int().min(1).max(200).optional().describe('Default 30') },
+    annotations: { readOnlyHint: true },
+  },
+  ({ limit }) => tasks.estimationHistory(db, { limit: limit ?? 30 }),
+);
+
+tool(
   'create_task',
   {
     title: 'Create task',
     description:
-      'Adds a task. Use when the user mentions something they need to do, or to split a large task into concrete subtasks ' +
-      '(link them to the same goal, and mark the original dropped or keep it as the umbrella, whichever the user prefers).',
+      'Adds a task. Use when the user mentions something they need to do, or to split a large task or a goal into concrete steps (link them to the goal).',
     inputSchema: {
       title: z.string(),
-      notes: z.string().optional(),
+      description: z.string().optional(),
       due_date: date('Due date').optional(),
-      estimate_minutes: z.number().int().min(5).optional().describe('Total effort in minutes'),
+      estimate_minutes: z.number().int().min(5).optional().describe("The user's own estimate, only if they gave one"),
+      claude_estimate_minutes: z.number().int().min(5).optional().describe('Your estimate'),
+      estimate_note: z.string().optional().describe('Why you estimated that'),
       priority: z.number().int().min(1).max(4).optional().describe('1 high, 2 medium (default), 3 low, 4 someday'),
       goal_id: z.number().int().optional(),
     },
@@ -135,19 +221,22 @@ tool(
   {
     title: 'Update task',
     description:
-      'Changes a task. Use `plan` to save the plan of attack: concrete steps and what each scheduled session should cover. ' +
-      'Set estimate_minutes when a task has none (estimate it yourself and say so). Setting status "done" or "dropped" removes its future sessions. ' +
-      'Pass due_date null to clear it.',
+      'Changes a task. Save your estimate in claude_estimate_minutes with a short estimate_note. Never change estimate_minutes (the user\'s own) ' +
+      'unless they ask. Save the work plan in `plan`: numbered steps, each tagged with the session that covers it. ' +
+      'Setting status "done" or "dropped" removes its future sessions. Pass due_date null to clear it.',
     inputSchema: {
       id: z.number().int(),
       title: z.string().optional(),
-      notes: z.string().optional(),
+      description: z.string().optional(),
       due_date: z.string().nullable().optional().describe('YYYY-MM-DD, or null to clear'),
-      estimate_minutes: z.number().int().min(5).nullable().optional(),
+      estimate_minutes: z.number().int().min(5).nullable().optional().describe("The user's estimate. Only when they ask"),
+      claude_estimate_minutes: z.number().int().min(5).nullable().optional(),
+      estimate_note: z.string().optional(),
+      actual_minutes: z.number().int().min(1).nullable().optional().describe('How long it really took, when the user tells you'),
       priority: z.number().int().min(1).max(4).optional(),
       status: z.enum(['open', 'done', 'dropped']).optional(),
       goal_id: z.number().int().nullable().optional(),
-      plan: z.string().optional().describe('Plan of attack, plain text or simple markdown'),
+      plan: z.string().optional().describe('The work plan, simple markdown'),
     },
   },
   ({ id, ...patch }) => compactTask(tasks.updateTask(db, id, patch)),
@@ -160,12 +249,15 @@ tool(
   {
     title: 'Get schedule',
     description:
-      'Returns everything on the calendar between two dates (inclusive): work sessions (kind "task") and fixed events (kind "event"). ' +
-      'source "claude" means you scheduled it. status is planned, done or skipped.',
+      'Everything on the calendar between two dates (inclusive): work sessions (kind "task"), one-off events (kind "event") and occurrences ' +
+      'of recurring events (kind "recurring"). source "claude" means you scheduled it. pinned means the user placed or moved it: leave it alone. ' +
+      'status is planned, done or skipped.',
     inputSchema: { start_date: date('First day'), end_date: date('Last day') },
     annotations: { readOnlyHint: true },
   },
-  ({ start_date, end_date }) => schedule.listBlocks(db, start_date, end_date).map(compactBlock),
+  ({ start_date, end_date }) =>
+    [...schedule.listBlocks(db, start_date, end_date).map(compactBlock), ...recurring.occurrences(db, start_date, end_date).map(compactOccurrence)]
+      .sort((a, b) => a.start.localeCompare(b.start)),
 );
 
 tool(
@@ -173,8 +265,8 @@ tool(
   {
     title: 'Find free slots',
     description:
-      'Computes open time per day: the availability windows minus existing blocks (padded by the buffer) minus time already past. ' +
-      'Also returns each day\'s planned work minutes and remaining daily capacity. Use these slots when scheduling. Do not invent times.',
+      'Open time per day: availability windows minus blocks and recurring events (padded by the buffer) minus time already past, ' +
+      "plus each day's planned work minutes and remaining daily capacity. Schedule only inside these slots. Do not invent times.",
     inputSchema: {
       start_date: date('First day').optional().describe('Default today'),
       end_date: date('Last day').optional().describe('Default 6 days after start'),
@@ -193,10 +285,10 @@ tool(
   {
     title: 'Schedule work sessions',
     description:
-      'Puts work sessions on the calendar. All-or-nothing: if any session is in the past, outside availability, overlaps an existing ' +
-      'block or another session in the same call, or names a missing/closed task, nothing is written and every problem is listed so you can fix them and retry. ' +
-      'Returns warnings (not errors) for sessions longer than max_session_minutes, past a task\'s due date, or over the daily cap. ' +
-      'Put what the session should accomplish in `notes`.',
+      'Puts work sessions on the calendar. All-or-nothing: if any session is in the past, outside availability, overlaps a block, a recurring ' +
+      'event or another session in the same call, or names a missing/closed task, nothing is written and every problem is listed so you can fix ' +
+      "and retry. Warnings (not errors) for sessions longer than max_session_minutes, past a task's due date, or over the daily cap. " +
+      'Put what the session should accomplish in `notes`. The user can drag sessions around afterwards.',
     inputSchema: {
       sessions: z
         .array(
@@ -210,10 +302,7 @@ tool(
         )
         .min(1)
         .max(100),
-      allow_outside_availability: z
-        .boolean()
-        .optional()
-        .describe('Only when the user explicitly asked for a time outside their availability'),
+      allow_outside_availability: z.boolean().optional().describe('Only when the user explicitly asked for a time outside their availability'),
     },
   },
   ({ sessions, allow_outside_availability }) => {
@@ -225,16 +314,10 @@ tool(
 tool(
   'add_event',
   {
-    title: 'Add event',
+    title: 'Add one-off event',
     description:
-      'Adds a fixed commitment (appointment, class, travel) that blocks time so nothing gets scheduled over it. ' +
-      "If you can see the user's calendar through another connector, use this to copy in conflicts before planning.",
-    inputSchema: {
-      title: z.string(),
-      start: dateTime('Start'),
-      end: dateTime('End'),
-      notes: z.string().optional(),
-    },
+      'Adds a one-time fixed commitment (appointment, trip) that blocks time. For anything that repeats, use add_recurring_event instead.',
+    inputSchema: { title: z.string(), start: dateTime('Start'), end: dateTime('End'), notes: z.string().optional() },
   },
   (args) => compactBlock(schedule.createBlock(db, { ...args, kind: 'event' }, { source: 'claude' })),
 );
@@ -244,8 +327,9 @@ tool(
   {
     title: 'Update or move a block',
     description:
-      'Moves a session/event (new start/end, re-checked against availability and overlaps), edits its notes, ' +
-      'or records what happened: status "done" or "skipped". Skipping frees that time back to the task so it can be rescheduled.',
+      'Moves a session or event (re-checked against availability, overlaps and recurring events), edits its notes, or records what happened: ' +
+      'status "done" or "skipped". Skipping frees that time back to the task. Pinned blocks were placed by the user: moving one needs ' +
+      'confirmed_by_user=true, only after the user agreed.',
     inputSchema: {
       id: z.number().int(),
       start: dateTime('New start').optional(),
@@ -254,10 +338,13 @@ tool(
       notes: z.string().optional(),
       status: z.enum(['planned', 'done', 'skipped']).optional(),
       allow_outside_availability: z.boolean().optional(),
+      confirmed_by_user: z.boolean().optional(),
     },
   },
-  ({ id, allow_outside_availability, ...patch }) =>
-    compactBlock(schedule.updateBlock(db, id, patch, { strict: true, allowOutsideAvailability: allow_outside_availability })),
+  ({ id, allow_outside_availability, confirmed_by_user, ...patch }) =>
+    compactBlock(
+      schedule.updateBlock(db, id, patch, { strict: true, allowOutsideAvailability: allow_outside_availability, overridePin: !!confirmed_by_user }),
+    ),
 );
 
 tool(
@@ -266,17 +353,65 @@ tool(
     title: 'Remove blocks',
     description:
       'Deletes calendar blocks. Either pass `ids`, or a date range to clear planned work sessions that have not started yet, so you can replan. ' +
-      'A range clear only touches sessions you (Claude) created unless only_claude is false. Events are never removed by a range clear.',
+      'A range clear only touches sessions you created unless only_claude is false, and never touches events, done sessions or pinned sessions. ' +
+      'Pinned ids are kept unless confirmed_by_user is true.',
     inputSchema: {
       ids: z.array(z.number().int()).optional(),
       start_date: date('Range start').optional(),
       end_date: date('Range end').optional(),
       only_claude: z.boolean().optional().describe('Default true'),
+      confirmed_by_user: z.boolean().optional(),
     },
     annotations: { destructiveHint: true },
   },
-  ({ ids, start_date, end_date, only_claude }) =>
-    schedule.removeBlocks(db, { ids, from: start_date, to: end_date, onlyClaude: only_claude !== false }),
+  ({ ids, start_date, end_date, only_claude, confirmed_by_user }) =>
+    schedule.removeBlocks(db, { ids, from: start_date, to: end_date, onlyClaude: only_claude !== false, allowPinned: !!confirmed_by_user }),
+);
+
+tool(
+  'list_recurring_events',
+  {
+    title: 'List recurring events',
+    description: 'Repeating blocked-out time (work, classes, gym) with their rules in plain English.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  },
+  () => recurring.listRecurring(db),
+);
+
+tool(
+  'add_recurring_event',
+  {
+    title: 'Add recurring event',
+    description:
+      'Blocks out time that repeats, when the user asks. freq daily, weekly (give weekdays) or monthly (give month_day, or month_week 1-4/-1 ' +
+      'plus month_weekday for "the last Friday"). interval 2 means every other day/week/month. Times are HH:MM on the same day.',
+    inputSchema: {
+      title: z.string(),
+      freq: z.enum(['daily', 'weekly', 'monthly']),
+      start_time: z.string().describe('HH:MM'),
+      end_time: z.string().describe('HH:MM'),
+      weekdays: z.array(z.enum(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'])).optional(),
+      month_day: z.number().int().min(1).max(31).optional(),
+      month_week: z.number().int().optional().describe('1-4, or -1 for the last one'),
+      month_weekday: z.enum(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']).optional(),
+      interval: z.number().int().min(1).max(52).optional(),
+      start_date: date('First day it applies').optional().describe('Default today'),
+      end_date: date('Last day it applies').optional(),
+      notes: z.string().optional(),
+    },
+  },
+  (args) => recurring.createRecurring(db, args),
+);
+
+tool(
+  'skip_recurring_occurrence',
+  {
+    title: 'Skip one occurrence',
+    description: 'Frees a single date of a recurring event (a holiday, a cancelled class) without changing the rule.',
+    inputSchema: { recurring_id: z.number().int(), date: date('The date to skip'), restore: z.boolean().optional() },
+  },
+  ({ recurring_id, date: day, restore }) => recurring.skipOccurrence(db, recurring_id, day, { restore }),
 );
 
 // ---------------- goals ----------------
@@ -285,7 +420,9 @@ tool(
   'list_goals',
   {
     title: 'List goals',
-    description: 'Goals with progress (0 to 1). "tasks" goals progress as linked tasks are done; "numeric" goals track a number toward a target.',
+    description:
+      'Goals are directions the user is working toward, often without a clear finish line. Each has a description, linked task counts, ' +
+      'time invested through linked tasks, check-in count and the last check-in date. progress is set only when there is a measure or linked tasks.',
     inputSchema: { status: z.enum(['active', 'completed', 'archived', 'all']).optional().describe('Default "active"') },
     annotations: { readOnlyHint: true },
   },
@@ -293,14 +430,24 @@ tool(
 );
 
 tool(
+  'get_goal',
+  {
+    title: 'Get goal',
+    description: 'One goal with its linked tasks and recent check-in notes (how the user says it is going).',
+    inputSchema: { id: z.number().int() },
+    annotations: { readOnlyHint: true },
+  },
+  ({ id }) => goals.getGoal(db, id),
+);
+
+tool(
   'create_goal',
   {
     title: 'Create goal',
-    description: 'Adds a goal. Use kind "numeric" with target_value and unit for measurable goals (e.g. save 2000 USD, run 100 miles).',
+    description: 'Adds a goal. A measure (target_value and unit) is optional: only for goals with a natural number, like saving 2000 USD.',
     inputSchema: {
       title: z.string(),
-      description: z.string().optional(),
-      kind: z.enum(['tasks', 'numeric']).optional(),
+      description: z.string().optional().describe('What it means and what progress looks like'),
       target_value: z.number().optional(),
       unit: z.string().optional(),
       target_date: date('Target date').optional(),
@@ -310,42 +457,134 @@ tool(
 );
 
 tool(
-  'update_goal_progress',
+  'update_goal',
   {
-    title: 'Update goal progress',
-    description: 'For a numeric goal: add to its current value or set it. Set status to mark a goal completed or archived.',
+    title: 'Update goal',
+    description: 'Edits a goal, logs a measure (add or set), or changes its status (completed when the user says it is achieved).',
     inputSchema: {
       goal_id: z.number().int(),
-      add: z.number().optional(),
-      set: z.number().optional(),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      target_date: z.string().nullable().optional(),
+      add: z.number().optional().describe('Add to the measured value'),
+      set: z.number().optional().describe('Set the measured value'),
       status: z.enum(['active', 'completed', 'archived']).optional(),
     },
   },
-  ({ goal_id, add, set, status }) => {
+  ({ goal_id, add, set, ...patch }) => {
     let goal = null;
     if (add !== undefined || set !== undefined) goal = goals.logGoalProgress(db, goal_id, { add, set });
-    if (status) goal = goals.updateGoal(db, goal_id, { status });
-    if (!goal) throw new UserError('give add, set, or status');
+    if (Object.values(patch).some((v) => v !== undefined)) goal = goals.updateGoal(db, goal_id, patch);
+    if (!goal) throw new UserError('nothing to update');
     return goal;
   },
 );
 
+tool(
+  'add_goal_checkin',
+  {
+    title: 'Add goal check-in',
+    description: 'Records a dated note on how a goal is going, in the user\'s words. Use it when the user reflects on a goal.',
+    inputSchema: { goal_id: z.number().int(), note: z.string(), date: date('Date').optional().describe('Default today') },
+  },
+  ({ goal_id, note, date: day }) => goals.addCheckin(db, goal_id, { note, date: day }),
+);
+
 // ---------------- budget ----------------
+
+const budgetView = (month) => {
+  const { daily, ...summary } = budget.budgetSummary(db, month ?? currentMonth());
+  return summary;
+};
 
 tool(
   'get_budget_summary',
   {
     title: 'Get budget summary',
     description:
-      'Income, spending, per-category limits and remaining amounts, and recurring bills (paid or not) for a month. ' +
-      'Amounts are in cents (divide by 100).',
+      "One month: the user's budget profile (location, monthly income, household, notes), the plan (income, fixed bills, estimated variable " +
+      'spending, leftover), and per category: fixed bills, the estimate and its reasoning, actual ledger spending and what remains. ' +
+      'Category estimates cover spending beyond fixed bills. Amounts are in cents (divide by 100).',
     inputSchema: { month: z.string().optional().describe('YYYY-MM, default this month') },
     annotations: { readOnlyHint: true },
   },
-  ({ month }) => {
-    const { daily, ...summary } = budget.budgetSummary(db, month ?? currentMonth());
-    return summary;
+  ({ month }) => budgetView(month),
+);
+
+tool(
+  'set_budget_estimates',
+  {
+    title: 'Save budget estimates',
+    description:
+      'Saves expected monthly spending per category, beyond fixed bills, each with a short note saying what it assumes. ' +
+      'Missing categories are created. Use 0 for a category that does not apply. Amounts are in the user\'s currency (not cents).',
+    inputSchema: {
+      estimates: z
+        .array(z.object({ category: z.string(), amount: z.union([z.number(), z.string()]), note: z.string().optional() }))
+        .min(1)
+        .max(60),
+    },
   },
+  ({ estimates }) => {
+    budget.setEstimates(db, estimates, { source: 'claude' });
+    return budgetView();
+  },
+);
+
+tool(
+  'update_budget_profile',
+  {
+    title: 'Update budget profile',
+    description: 'Changes the inputs for budget estimates when the user tells you: location, monthly take-home income, household, notes.',
+    inputSchema: {
+      location: z.string().optional(),
+      monthly_income: z.union([z.number(), z.string()]).optional().describe("Take-home pay per month, in the user's currency"),
+      household: z.string().optional(),
+      notes: z.string().optional(),
+    },
+  },
+  (args) => updateSettings(db, { budget_profile: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)) }).budget_profile,
+);
+
+tool(
+  'get_spending_history',
+  {
+    title: 'Get spending history',
+    description: 'Actual spending per category for the months before a given month (default: the 3 months before this one).',
+    inputSchema: { months: z.number().int().min(1).max(24).optional(), before: z.string().optional().describe('YYYY-MM') },
+    annotations: { readOnlyHint: true },
+  },
+  ({ months, before }) => budget.spendingHistory(db, { months: months ?? 3, before: before ?? currentMonth() }),
+);
+
+tool(
+  'list_transactions',
+  {
+    title: 'List ledger entries',
+    description: 'The ledger of actual income and spending for a month. Filter to uncategorized entries, one category, or a text search.',
+    inputSchema: {
+      month: z.string().optional().describe('YYYY-MM, default this month'),
+      uncategorized: z.boolean().optional(),
+      category: z.string().optional(),
+      search: z.string().optional(),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  ({ month, uncategorized, category, search }) =>
+    budget.listTransactions(db, month ?? currentMonth(), { uncategorized, category, search }).map((x) => ({
+      id: x.id, date: x.date, kind: x.kind, amount_cents: x.amount_cents, description: x.description,
+      category: x.category_name ?? null, bill: x.bill_name ?? undefined,
+    })),
+);
+
+tool(
+  'categorize_transactions',
+  {
+    title: 'Categorize ledger entries',
+    description: 'Sets the category on many ledger entries at once (all-or-nothing). Categories are matched by name.',
+    inputSchema: { items: z.array(z.object({ id: z.number().int(), category: z.string() })).min(1).max(500) },
+  },
+  ({ items }) => budget.categorizeTransactions(db, items),
 );
 
 tool(
@@ -353,7 +592,7 @@ tool(
   {
     title: 'Log a transaction',
     description:
-      'Records money spent or received. Category is matched by name (case-insensitive). An unknown name returns the list of valid ones.',
+      'Records money spent or received in the ledger. Category is matched by name (case-insensitive) and may be left out.',
     inputSchema: {
       amount: money,
       kind: z.enum(['expense', 'income']).optional().describe("Default: the category's kind, else expense"),
@@ -367,37 +606,60 @@ tool(
 
 // ---------------- prompts ----------------
 
+const promptArg = (desc) => z.string().optional().describe(desc);
+
+server.registerPrompt(
+  'plan_task',
+  {
+    title: 'Plan one task',
+    description: 'Read a task (description, files, due date), estimate it, build a work plan and put the sessions on the calendar.',
+    argsSchema: { task_id: z.string().describe('The task id') },
+  },
+  ({ task_id }) => userPrompt(planTaskPrompt(task_id)),
+);
+
 server.registerPrompt(
   'plan_my_tasks',
   {
-    title: 'Plan my tasks',
-    description: 'Build a plan of attack for open tasks and schedule work sessions into free time.',
-    argsSchema: {
-      days: z.string().optional().describe('How many days ahead to plan (default 7)'),
-      focus: z.string().optional().describe('Anything to emphasize, e.g. "finish the grant application first"'),
-    },
+    title: 'Plan all my tasks',
+    description: 'Plan every task that still needs time, across the next days.',
+    argsSchema: { days: promptArg('How many days ahead to plan (default 7)'), focus: promptArg('Anything to emphasize') },
   },
   ({ days, focus }) => userPrompt(planPrompt({ days, focus })),
 );
 
 server.registerPrompt(
   'weekly_review',
-  {
-    title: 'Weekly review',
-    description: 'Review the past week (sessions, tasks, goals, budget) and set up the next one.',
-    argsSchema: {},
-  },
+  { title: 'Weekly review', description: 'Review the past week (sessions, estimates, goals, budget) and set up the next one.', argsSchema: {} },
   () => userPrompt(weeklyReviewPrompt()),
 );
 
 server.registerPrompt(
   'reschedule_missed',
-  {
-    title: 'Reschedule missed sessions',
-    description: 'Confirm which past sessions happened and reschedule the work that was missed.',
-    argsSchema: {},
-  },
+  { title: 'Reschedule missed sessions', description: 'Confirm which past sessions happened and reschedule the rest.', argsSchema: {} },
   () => userPrompt(reschedulePrompt()),
+);
+
+server.registerPrompt(
+  'estimate_budget',
+  { title: 'Estimate my budget', description: 'Estimate monthly variable expenses from your profile, fixed bills and past spending.', argsSchema: {} },
+  () => userPrompt(estimateBudgetPrompt()),
+);
+
+server.registerPrompt(
+  'review_ledger',
+  {
+    title: 'Sort my ledger',
+    description: 'Categorize ledger entries and compare actual spending to the estimates.',
+    argsSchema: { month: promptArg('YYYY-MM, default this month') },
+  },
+  ({ month }) => userPrompt(reviewLedgerPrompt({ month })),
+);
+
+server.registerPrompt(
+  'goal_next_steps',
+  { title: 'Next steps for a goal', description: 'Suggest concrete tasks that move a goal forward.', argsSchema: { goal_id: z.string() } },
+  ({ goal_id }) => userPrompt(goalStepsPrompt(goal_id)),
 );
 
 await server.connect(new StdioServerTransport());
