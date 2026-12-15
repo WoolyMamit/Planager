@@ -56,6 +56,30 @@ npm start
 
 Your browser opens at http://localhost:4747. Leave the terminal open while you use the app. Press Ctrl+C to stop it.
 
+## Update
+
+Stop Planager (Ctrl+C), then from the Planager folder run:
+
+```bash
+npm run update
+```
+
+Type it exactly. `npm update` without `run` is a different npm command that upgrades dependencies and does not fetch Planager.
+
+What it does, in order:
+
+1. Refuses to run while Planager is open, so nothing writes to the database mid-update.
+2. Checks GitHub. If nothing is new it says so and stops.
+3. Refuses if you have edited Planager's files or made commits of your own, and lists what it found, so it never overwrites your changes. A `package-lock.json` that npm rewrote on its own is put back without asking.
+4. Copies your database to `~/.planager/backups/` (the newest 10 are kept).
+5. Updates the code. It only fast-forwards to what is on GitHub, so it never creates a merge.
+6. Runs `npm ci`, but only when the dependencies changed.
+7. Lists what changed. If Claude Desktop is connected, it reminds you to fully quit and reopen it, because Claude Desktop keeps running the old MCP server until then.
+
+Then start Planager again with `npm start`. A new version that changes the database layout upgrades it on first start, after taking its own backup.
+
+This needs a copy made with `git clone`. A folder downloaded as a ZIP cannot update itself: clone once as shown above. Your data lives in `~/.planager`, not in the code folder, so nothing is lost.
+
 ## Use Claude inside Planager (Claude Code)
 
 1. Install Claude Code if you have not already, using the installer from the Claude Code docs.
@@ -126,7 +150,7 @@ If you move the Planager folder or switch Node versions (for example with nvm), 
 
 1. **When can work be scheduled?** The hours Claude may book work into, per weekday. Add planning preferences in plain English ("deep work on weekend mornings only").
 2. **Fixed schedule.** Work hours, classes, the gym, a standing call. Repeats daily, every N days, on chosen weekdays every N weeks, or monthly (on day 15, or on the last Friday). Claude subtracts these from your free time. To skip one day (a holiday), click that occurrence in the Week view.
-3. **Appearance.** Green or amber phosphor, or Enamel (light). Screen effects (scanlines, glow) can be turned off, and they turn off automatically if your system asks for reduced motion.
+3. **Appearance.** Three looks for a 1920s city at night: **Verdigris** (dark teal and brass, Claude in red neon), **Red neon** (oxblood dark, Claude in gold) and **Parchment** (light paper and ink, best in daylight). The atmosphere layer (film grain, vignette and neon glow) can be turned off. Animations stop if your system asks for reduced motion, and the grain and vignette hide if it asks for more contrast.
 
 **Tasks:**
 
@@ -165,6 +189,7 @@ Planning one task at a time books the best free time first come, first served. W
 ## Your data
 
 - Everything lives in `~/.planager/` (on Windows, `C:\Users\<you>\.planager\`): the database `planager.db` and task attachments in `files/`. Back up by copying the folder while Planager is stopped.
+- Planager also copies the database into `~/.planager/backups/` before every `npm run update` and before upgrading the database layout, keeping the newest 10. These copies hold the database only, not attachments. To restore one, stop Planager and fully quit Claude Desktop, delete `planager.db-wal` and `planager.db-shm` if they exist, then copy the backup over `planager.db`.
 - The web server listens on 127.0.0.1 only. It rejects requests addressed to other host names and cross-site writes, so web pages you visit cannot read or change your planner.
 - Attachments are served back as downloads (images inline) with a sandbox policy, so an uploaded HTML or SVG file cannot run script against the app.
 - **When Claude uses a tool, the tool's result becomes part of your Claude conversation.** Planning a task sends its description and the files Claude reads to Anthropic. Budget estimates send your location, income and bills, and ledger sorting sends your transactions. Web searches send your city and the item searched for to Anthropic's search provider. In Claude Desktop you can deny individual tools at their permission prompts. The in-app panel has no prompts, so do not attach or ask about anything you want kept local.
@@ -204,8 +229,8 @@ src/server.js   web server and JSON API (src/api.js)
 src/mcp.js      MCP server (used by Claude Desktop and by Claude Code)
 src/assistant.js  runs Claude Code headless for the Ask Claude panel
 src/prompts.js  planning prompts shared by both routes
-public/        the UI (plain ES modules, no build step). Fonts are VT323 and IBM Plex Mono under the SIL Open Font License, see public/fonts/
-scripts/       setup-claude, demo data
+public/        the UI (plain ES modules, no build step). Fonts are Marcellus SC, Alegreya Sans and Alegreya under the SIL Open Font License, see public/fonts/
+scripts/       setup-claude, demo data, update
 ```
 
 ## Known limits

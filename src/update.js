@@ -1,0 +1,122 @@
+// `npm run update`: brings this copy of Planager up to date from GitHub.
+// It refuses while Planager is running, backs up the database, only ever
+// fast-forwards (never merges or overwrites your own commits), and reinstalls
+// dependencies only when they changed.
+
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { backupDatabase } from './backup.js';
+import { claudeConfigPath } from './claude-config.js';
+import { defaultDbPath, openDb } from './db.js';
+
+/** A reason to stop that the person can act on. Printed without a stack trace. */
+export class UpdateStop extends Error {}
+
+function run(cmd, args, cwd, { inherit = false, shell = false } = {}) {
+  const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', stdio: inherit ? 'inherit' : 'pipe', shell, windowsHide: true });
+  if (r.error) {
+    throw new UpdateStop(r.error.code === 'ENOENT' ? `${cmd} was not found. Install it, or add it to your PATH.` : `Could not run ${cmd}: ${r.error.message}`);
+  }
+  return { ok: r.status === 0, out: (r.stdout ?? '').trimEnd(), err: (r.stderr ?? '').trim() };
+}
+
+async function planagerRunning(port) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) });
+    return (await r.json()).app === 'planager';
+  } catch {
+    return false;
+  }
+}
+
+function claudeDesktopUsesPlanager() {
+  try {
+    return 'planager' in (JSON.parse(fs.readFileSync(claudeConfigPath(), 'utf8')).mcpServers ?? {});
+  } catch {
+    return false;
+  }
+}
+
+export async function runUpdate({
+  repoDir,
+  dbFile = defaultDbPath(),
+  port = Number(process.env.PLANAGER_PORT) || 4747,
+  npm = 'npm',
+  log = console.log,
+} = {}) {
+  const git = (...args) => run('git', args, repoDir);
+
+  if (!git('rev-parse', '--is-inside-work-tree').ok) {
+    throw new UpdateStop(
+      'This Planager folder is not a git clone (it was probably downloaded as a ZIP), so it cannot update itself.\n' +
+        'Clone it once with the git clone command in the README. Your data lives in ~/.planager, not in this folder, so nothing is lost.',
+    );
+  }
+  if (await planagerRunning(port)) {
+    throw new UpdateStop('Planager is running. Stop it first (Ctrl+C in the terminal running it), then run npm run update again.');
+  }
+
+  log('Checking GitHub for a newer version.');
+  const fetched = git('fetch', '--quiet');
+  if (!fetched.ok) throw new UpdateStop(`Could not reach GitHub:\n${fetched.err}`);
+  if (!git('rev-parse', '--abbrev-ref', '@{u}').ok) {
+    throw new UpdateStop('This copy does not follow a branch on GitHub, so there is nothing to update from. Run: git branch -u origin/<branch name>');
+  }
+  const from = git('rev-parse', 'HEAD').out;
+  const to = git('rev-parse', '@{u}').out;
+  if (from === to) {
+    log('Already up to date.');
+    return { updated: false };
+  }
+  if (!git('merge-base', '--is-ancestor', 'HEAD', '@{u}').ok) {
+    throw new UpdateStop(
+      'This copy has commits that are not on GitHub, so updating would mean merging them. Nothing was changed.\n' +
+        'If you made those changes on purpose, update with git yourself. If not, ask for help before deleting anything.',
+    );
+  }
+
+  // `npm install` (or `npm update` typed by mistake) rewrites package-lock.json. That edit is safe to drop.
+  const changed = git('status', '--porcelain', '--untracked-files=no').out.split('\n').filter(Boolean).map((l) => l.slice(3));
+  let restoredLock = false;
+  if (changed.length === 1 && changed[0] === 'package-lock.json') {
+    git('checkout', '--', 'package-lock.json');
+    restoredLock = true;
+    log('Reset package-lock.json, which npm had changed.');
+  } else if (changed.length) {
+    throw new UpdateStop(
+      `These files were changed in this folder, and updating could overwrite them:\n  ${changed.join('\n  ')}\n` +
+        'Nothing was changed. To set your edits aside and update anyway, run git stash, then npm run update again.',
+    );
+  }
+
+  let backup = null;
+  if (fs.existsSync(dbFile)) {
+    const db = openDb(dbFile);
+    try {
+      backup = backupDatabase(db, { reason: 'before-update' });
+    } finally {
+      db.close();
+    }
+    log(`Backed up your data to ${backup}`);
+  }
+
+  const merged = git('merge', '--ff-only', '--quiet', '@{u}');
+  if (!merged.ok) throw new UpdateStop(`git could not update the files:\n${merged.err}`);
+
+  const depsChanged = !!git('diff', '--name-only', from, to, '--', 'package.json', 'package-lock.json').out;
+  const needInstall = depsChanged || restoredLock || !fs.existsSync(path.join(repoDir, 'node_modules'));
+  if (needInstall) {
+    log('Installing dependencies (npm ci).');
+    const installed = run(npm, ['ci'], repoDir, { inherit: true, shell: process.platform === 'win32' });
+    if (!installed.ok) {
+      throw new UpdateStop(`The code is updated, but npm ci failed. Run npm ci yourself and read its error.${backup ? `\nYour data backup is at ${backup}` : ''}`);
+    }
+  }
+
+  const commits = git('log', '--oneline', '--no-decorate', '-n', '20', `${from}..${to}`).out;
+  log(`\nUpdated. What changed:\n${commits.split('\n').map((l) => `  ${l.slice(l.indexOf(' ') + 1)}`).join('\n')}`);
+  log('\nStart Planager with: npm start');
+  if (claudeDesktopUsesPlanager()) log('Claude Desktop uses Planager: fully quit it (not just the window) and reopen it so it picks up the new version.');
+  return { updated: true, from, to, backup, installed: needInstall };
+}

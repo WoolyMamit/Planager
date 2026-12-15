@@ -9,7 +9,7 @@ import { addCheckin, createGoal, getGoal, logGoalProgress, updateGoal } from '..
 import { plannerContext } from '../src/core/overview.js';
 import { createRecurring, occurrences, skipOccurrence } from '../src/core/recurring.js';
 import { createBlock, findFreeSlots, removeBlocks, scheduleSessions, updateBlock } from '../src/core/schedule.js';
-import { updateSettings } from '../src/core/settings.js';
+import { getSettings, updateSettings } from '../src/core/settings.js';
 import { createTask, estimationHistory, getTask, listTasks, updateTask } from '../src/core/tasks.js';
 import { dayLabel, parseDateTime, spanLabel } from '../src/core/time.js';
 
@@ -323,8 +323,8 @@ describe('editing a plan', () => {
     ], { clock }).created;
     const moved = updateBlock(db, a.id, { start: '2026-12-15T10:30', end: '2026-12-15T11:30' });
     assert.equal(moved.pinned, 1);
-    assert.throws(() => updateBlock(db, a.id, { start: '2026-12-15T11:00', end: '2026-12-15T12:00' }, { strict: true }), /pinned/);
-    updateBlock(db, a.id, { start: '2026-12-15T11:00', end: '2026-12-15T12:00' }, { strict: true, overridePin: true });
+    assert.throws(() => updateBlock(db, a.id, { start: '2026-12-15T11:00', end: '2026-12-15T12:00' }, { strict: true, clock }), /pinned/);
+    updateBlock(db, a.id, { start: '2026-12-15T11:00', end: '2026-12-15T12:00' }, { strict: true, overridePin: true, clock });
     const res = removeBlocks(db, { ids: [a.id, b.id], onlyClaude: false });
     assert.deepEqual(res.pinned_kept.map((x) => x.id ?? x), [a.id]);
     assert.equal(getTask(db, t.id).sessions.length, 1);
@@ -370,5 +370,22 @@ describe('day labels for Claude', () => {
     assert.equal(dayLabel('2024-02-29'), 'Thu 29 Feb');
     assert.equal(spanLabel('2026-12-16T18:00', '2026-12-16T19:30'), 'Wed 16 Dec 18:00-19:30');
     assert.equal(spanLabel('2026-12-18T23:00', '2026-12-19T01:00'), 'Fri 18 Dec 23:00-Sat 19 Dec 01:00');
+  });
+});
+
+describe('appearance', () => {
+  it('defaults to verdigris and accepts the three themes', () => {
+    assert.equal(getSettings(db).appearance.theme, 'verdigris');
+    assert.equal(updateSettings(db, { appearance: { theme: 'neon' } }).appearance.theme, 'neon');
+    assert.equal(updateSettings(db, { appearance: { theme: 'parchment', effects: false } }).appearance.effects, false);
+  });
+
+  it('maps themes saved before the redesign and rejects unknown ones', () => {
+    const save = db.prepare("INSERT INTO settings (key, value) VALUES ('appearance', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+    for (const [old, now] of [['green', 'verdigris'], ['amber', 'neon'], ['enamel', 'parchment'], ['nonsense', 'verdigris']]) {
+      save.run(JSON.stringify({ theme: old, effects: true }));
+      assert.equal(getSettings(db).appearance.theme, now);
+    }
+    assert.throws(() => updateSettings(db, { appearance: { theme: 'green' } }), UserError);
   });
 });

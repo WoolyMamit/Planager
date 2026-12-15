@@ -4,9 +4,9 @@ import { openRecurringDialog } from '../dialogs.js';
 import { applyAppearance, copyText, html, onActions, option, raw, todayISO, toast } from '../ui.js';
 
 const THEMES = [
-  ['green', 'Green phosphor', 'Dark terminal, green glow'],
-  ['amber', 'Amber phosphor', 'Dark terminal, warm amber'],
-  ['enamel', 'Enamel', 'Light cream and teal, easiest to read in daylight'],
+  ['verdigris', 'Verdigris', 'Night teal, brass and lamplight. Claude in red neon.'],
+  ['neon', 'Red neon', 'Oxblood dark with neon signs. Claude in gold.'],
+  ['parchment', 'Parchment', 'Light paper and ink, easiest to read in daylight'],
 ];
 
 const DAYS = [
@@ -64,7 +64,7 @@ export async function render(root, { rerender, reloadSettings }) {
           </label>`)}
       </div>
       <label class="check"><input type="checkbox" name="effects" ${look.effects ? raw('checked') : ''} />
-        Screen effects <small class="muted">(scanlines and glow. Turned off automatically if your system asks for reduced motion.)</small></label>
+        Atmosphere <small class="muted">(film grain, vignette and neon glow. Animation stops if your system asks for reduced motion.)</small></label>
     </section>
 
     <section class="card">

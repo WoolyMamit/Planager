@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { backupDatabase } from './backup.js';
 
 const require = createRequire(import.meta.url);
 
@@ -39,7 +40,7 @@ export function defaultDbPath() {
   return path.join(os.homedir(), '.planager', 'planager.db');
 }
 
-const MIGRATIONS = [
+export const MIGRATIONS = [
   // v1
   `
   CREATE TABLE settings (
@@ -210,6 +211,8 @@ const DEFAULT_CATEGORIES = [
 
 function migrate(db) {
   const { user_version: version } = db.prepare('PRAGMA user_version').get();
+  // An existing database about to be upgraded: copy it first. There is no way back otherwise.
+  if (version > 0 && version < MIGRATIONS.length) backupDatabase(db, { reason: `before-v${MIGRATIONS.length}` });
   for (let v = version; v < MIGRATIONS.length; v++) {
     db.exec('BEGIN');
     try {
@@ -234,9 +237,9 @@ export function openDb(file = defaultDbPath()) {
   db.exec('PRAGMA busy_timeout = 5000');
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA foreign_keys = ON');
-  migrate(db);
   db.file = file;
   db.filesDir = file === ':memory:' ? null : filesDir(file);
+  migrate(db);
   return db;
 }
 

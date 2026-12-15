@@ -1,0 +1,193 @@
+// npm run update and database backups, against real git repositories in a temp folder.
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { after, before, describe, it } from 'node:test';
+import { backupDatabase, pruneBackups } from '../src/backup.js';
+import { createTask, listTasks } from '../src/core/tasks.js';
+import { MIGRATIONS, openDb } from '../src/db.js';
+import { runUpdate, UpdateStop } from '../src/update.js';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'planager-update-'));
+after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+const git = (cwd, ...args) =>
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+
+function freePort() {
+  return new Promise((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+describe('database backups', () => {
+  it('copies the database with its data and version, and keeps only the newest', () => {
+    const dir = fs.mkdtempSync(path.join(root, 'b-'));
+    const db = openDb(path.join(dir, 'planager.db'));
+    createTask(db, { title: 'Keep me' });
+    const copy = backupDatabase(db, { reason: 'test' });
+    db.close();
+    assert.match(path.basename(copy), /^planager-\d{8}-\d{6}-test\.db$/);
+    const restored = openDb(copy);
+    assert.deepEqual(listTasks(restored).map((t) => t.title), ['Keep me']);
+    assert.equal(restored.prepare('PRAGMA user_version').get().user_version, MIGRATIONS.length);
+    restored.close();
+
+    const folder = path.dirname(copy);
+    for (const s of ['20240101-000000', '20240102-000000', '20240103-000000']) fs.writeFileSync(path.join(folder, `planager-${s}-old.db`), '');
+    fs.writeFileSync(path.join(folder, 'notes.txt'), 'not a backup');
+    pruneBackups(folder, 'planager', 2);
+    assert.deepEqual(fs.readdirSync(folder).sort(), ['notes.txt', 'planager-20240103-000000-old.db', path.basename(copy)].sort());
+  });
+
+  it('backs up an existing database before upgrading it', () => {
+    const dir = fs.mkdtempSync(path.join(root, 'm-'));
+    const file = path.join(dir, 'planager.db');
+    const old = new DatabaseSync(file);
+    old.exec(MIGRATIONS[0]);
+    old.exec("INSERT INTO tasks (title, created_at) VALUES ('From v1', '2026-01-01T09:00')");
+    old.exec('PRAGMA user_version = 1');
+    old.close();
+
+    const db = openDb(file);
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, MIGRATIONS.length);
+    db.close();
+    const [backup] = fs.readdirSync(path.join(dir, 'backups'));
+    assert.match(backup, new RegExp(`-before-v${MIGRATIONS.length}\\.db$`));
+    const copy = new DatabaseSync(path.join(dir, 'backups', backup));
+    assert.equal(copy.prepare('PRAGMA user_version').get().user_version, 1);
+    assert.equal(copy.prepare('SELECT title FROM tasks').get().title, 'From v1');
+    copy.close();
+  });
+
+  it('does not back up a brand new database', () => {
+    const dir = fs.mkdtempSync(path.join(root, 'n-'));
+    openDb(path.join(dir, 'planager.db')).close();
+    assert.equal(fs.existsSync(path.join(dir, 'backups')), false);
+  });
+});
+
+describe('npm run update', () => {
+  let author;
+  let user;
+  let dbFile;
+  let port;
+  let fakeNpm;
+  const npmMarker = () => path.join(root, 'npm-ran');
+  const update = (opts = {}) => {
+    const lines = [];
+    return runUpdate({ repoDir: user, dbFile, port, npm: fakeNpm, log: (l) => lines.push(l), ...opts }).then((r) => ({ ...r, lines }));
+  };
+  const publish = (file, text) => {
+    fs.writeFileSync(path.join(author, file), text);
+    git(author, 'commit', '-qam', `Change ${file}`);
+    git(author, 'push', '-q');
+  };
+
+  before(async () => {
+    const remote = path.join(root, 'remote.git');
+    git(root, 'init', '-q', '--bare', '-b', 'main', remote);
+    author = path.join(root, 'author');
+    git(root, 'clone', '-q', remote, author);
+    fs.writeFileSync(path.join(author, 'package.json'), '{"name":"x","version":"1.0.0"}\n');
+    fs.writeFileSync(path.join(author, 'package-lock.json'), '{"name":"x","lockfileVersion":3}\n');
+    fs.writeFileSync(path.join(author, 'README.md'), 'v1\n');
+    git(author, 'add', '.');
+    git(author, 'commit', '-qm', 'First');
+    git(author, 'push', '-q', '-u', 'origin', 'main');
+    user = path.join(root, 'user');
+    git(root, 'clone', '-q', remote, user);
+    fs.mkdirSync(path.join(user, 'node_modules'));
+
+    dbFile = path.join(root, 'data', 'planager.db');
+    const db = openDb(dbFile);
+    createTask(db, { title: 'Real work' });
+    db.close();
+    port = await freePort();
+    fakeNpm = path.join(root, 'fake-npm.sh');
+    fs.writeFileSync(fakeNpm, `#!/bin/sh\necho "$@" > "${npmMarker()}"\n`, { mode: 0o755 });
+  });
+
+  it('says so when there is nothing new', async () => {
+    const r = await update();
+    assert.equal(r.updated, false);
+    assert.deepEqual(r.lines.at(-1), 'Already up to date.');
+  });
+
+  it('backs up the data, fast-forwards, and skips npm when dependencies did not change', async () => {
+    publish('README.md', 'v2\n');
+    const r = await update();
+    assert.equal(r.updated, true);
+    assert.equal(fs.readFileSync(path.join(user, 'README.md'), 'utf8'), 'v2\n');
+    assert.equal(r.installed, false);
+    assert.equal(fs.existsSync(npmMarker()), false);
+    const copy = openDb(r.backup);
+    assert.deepEqual(listTasks(copy).map((t) => t.title), ['Real work']);
+    copy.close();
+    assert.ok(r.lines.some((l) => l.includes('Change README.md')));
+  });
+
+  it('runs npm ci when the dependencies changed', async () => {
+    publish('package-lock.json', '{"name":"x","lockfileVersion":3,"packages":{}}\n');
+    const r = await update();
+    assert.equal(r.installed, true);
+    assert.equal(fs.readFileSync(npmMarker(), 'utf8').trim(), 'ci');
+    fs.rmSync(npmMarker());
+  });
+
+  it('drops a package-lock.json that npm rewrote, then reinstalls', async () => {
+    fs.writeFileSync(path.join(user, 'package-lock.json'), '{"rewritten":true}\n');
+    publish('README.md', 'v3\n');
+    const r = await update();
+    assert.equal(r.updated, true);
+    assert.equal(r.installed, true);
+    assert.match(fs.readFileSync(path.join(user, 'package-lock.json'), 'utf8'), /"packages":\{\}/);
+    fs.rmSync(npmMarker());
+  });
+
+  it('refuses to overwrite files you edited', async () => {
+    fs.writeFileSync(path.join(user, 'README.md'), 'my notes\n');
+    publish('README.md', 'v4\n');
+    const head = git(user, 'rev-parse', 'HEAD');
+    await assert.rejects(update(), (err) => err instanceof UpdateStop && /README\.md/.test(err.message) && /git stash/.test(err.message));
+    assert.equal(git(user, 'rev-parse', 'HEAD'), head);
+    assert.equal(fs.readFileSync(path.join(user, 'README.md'), 'utf8'), 'my notes\n');
+    git(user, 'checkout', '--', 'README.md');
+  });
+
+  it('refuses to merge commits that are only on this computer', async () => {
+    fs.writeFileSync(path.join(user, 'local.txt'), 'mine\n');
+    git(user, 'add', 'local.txt');
+    git(user, 'commit', '-qm', 'Local only');
+    await assert.rejects(update(), (err) => err instanceof UpdateStop && /not on GitHub/.test(err.message));
+    git(user, 'reset', '-q', '--hard', 'HEAD~1');
+  });
+
+  it('refuses while Planager is running', async () => {
+    const fake = http.createServer((req, res) => res.end(JSON.stringify({ ok: true, app: 'planager' })));
+    await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
+    try {
+      await assert.rejects(update({ port: fake.address().port }), (err) => err instanceof UpdateStop && /Planager is running/.test(err.message));
+    } finally {
+      await new Promise((resolve) => fake.close(resolve));
+    }
+  });
+
+  it('explains what to do in a folder that is not a git clone', async () => {
+    const plain = fs.mkdtempSync(path.join(root, 'zip-'));
+    await assert.rejects(update({ repoDir: plain }), (err) => err instanceof UpdateStop && /not a git clone/.test(err.message));
+  });
+});

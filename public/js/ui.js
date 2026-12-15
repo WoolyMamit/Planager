@@ -287,7 +287,7 @@ export function onActions(root, handlers) {
 /** Applies the theme and screen effects from settings.appearance. */
 export function applyAppearance(appearance = {}) {
   const root = document.documentElement;
-  root.dataset.theme = appearance.theme || 'green';
+  root.dataset.theme = appearance.theme || 'verdigris';
   root.dataset.effects = appearance.effects === false ? 'off' : 'on';
 }
 

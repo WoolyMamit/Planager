@@ -98,9 +98,13 @@ describe('request checks', () => {
     const css = await request('GET', '/fonts/fonts.css');
     assert.equal(css.status, 200);
     assert.match(css.headers['content-type'], /^text\/css/);
-    const woff = await request('GET', '/fonts/vt323-latin-400-normal.woff2');
-    assert.equal(woff.status, 200);
-    assert.equal(woff.headers['content-type'], 'font/woff2');
+    const files = [...css.buf.toString().matchAll(/url\('?(?:\.\/)?([^')]+\.woff2)'?\)/g)].map((m) => m[1]);
+    assert.ok(files.length >= 8, 'fonts.css should reference every vendored face');
+    for (const file of files) {
+      const woff = await request('GET', `/fonts/${file}`);
+      assert.equal(woff.status, 200, file);
+      assert.equal(woff.headers['content-type'], 'font/woff2');
+    }
   });
 });
 

@@ -40,14 +40,17 @@ export const DEFAULT_SETTINGS = {
     household: '',
     notes: '',
   },
-  // Look of the app: phosphor green, amber, or the light "enamel" variant.
+  // Look of the app: night teal ("verdigris"), red neon, or light parchment.
   appearance: {
-    theme: 'green',
+    theme: 'verdigris',
     effects: true,
   },
 };
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
+
+export const THEMES = ['verdigris', 'neon', 'parchment'];
+const LEGACY_THEMES = { green: 'verdigris', amber: 'neon', enamel: 'parchment' };
 
 export function getSettings(db) {
   const settings = clone(DEFAULT_SETTINGS);
@@ -59,6 +62,9 @@ export function getSettings(db) {
         ? { ...settings[key], ...parsed }
         : parsed;
   }
+  // Themes from before the fantasy-noir redesign map to their nearest match.
+  const theme = LEGACY_THEMES[settings.appearance.theme] ?? settings.appearance.theme;
+  settings.appearance.theme = THEMES.includes(theme) ? theme : DEFAULT_SETTINGS.appearance.theme;
   return settings;
 }
 
@@ -171,7 +177,7 @@ export function updateSettings(db, patch) {
         break;
       case 'appearance': {
         const a = { ...current.appearance, ...(value ?? {}) };
-        if (!['green', 'amber', 'enamel'].includes(a.theme)) throw new UserError('theme must be green, amber or enamel');
+        if (!THEMES.includes(a.theme)) throw new UserError(`theme must be one of ${THEMES.join(', ')}`);
         next.appearance = { theme: a.theme, effects: !!a.effects };
         break;
       }

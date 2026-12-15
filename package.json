@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
+    "update": "node scripts/update.js",
     "mcp": "node src/mcp.js",
     "setup-claude": "node scripts/setup-claude.js",
     "test": "node --test \"test/**/*.test.js\"",

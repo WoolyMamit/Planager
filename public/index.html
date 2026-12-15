@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="green" data-effects="on">
+<html lang="en" data-theme="verdigris" data-effects="on">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -13,12 +13,14 @@
       <nav class="sidebar" aria-label="Main">
         <div class="brand">
           <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-            <g fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="16" cy="16" rx="12" ry="4.6" transform="rotate(-28 16 16)" /><ellipse cx="16" cy="16" rx="12" ry="4.6" transform="rotate(32 16 16)" /></g>
-            <circle cx="16" cy="16" r="3.6" fill="currentColor" /><circle class="brand-spark" cx="26.4" cy="10.3" r="1.7" />
+            <mask id="brand-crescent"><rect width="32" height="32" fill="#fff" /><circle cx="19.8" cy="13.4" r="6.6" fill="#000" /></mask>
+            <g fill="none" stroke="currentColor"><circle cx="16" cy="16" r="14" stroke-width="1.3" /><circle cx="16" cy="16" r="11.6" stroke-width="1.9" stroke-dasharray="0.9 5.17" /></g>
+            <circle cx="16" cy="16.6" r="7.6" fill="currentColor" mask="url(#brand-crescent)" />
+            <path class="brand-spark" d="M16 1.6 16.8 3.6 18.8 4.4 16.8 5.2 16 7.2 15.2 5.2 13.2 4.4 15.2 3.6Z" />
           </svg>
           <div>
             <span class="brand-name">Planager</span>
-            <span class="brand-sub">Model 26 planning unit</span>
+            <span class="brand-sub">Almanac of hours</span>
           </div>
         </div>
         <ul class="nav">
@@ -38,6 +40,21 @@
           <div class="clock" aria-hidden="true"><span class="clock-time"></span><span class="clock-date"></span></div>
           <p class="link-status"><span class="lamp"></span><span class="online-note">Linked</span><span class="offline-note">Server not reachable</span></p>
           <p class="shortcut-note">N new task · C Claude · letters switch pages</p>
+        </div>
+        <div class="skyline" aria-hidden="true">
+          <svg viewBox="0 0 236 118" preserveAspectRatio="xMidYMax slice">
+            <defs>
+              <radialGradient id="sky-glow"><stop offset="0" class="sky-glow-in" /><stop offset="1" class="sky-glow-out" /></radialGradient>
+              <mask id="sky-crescent"><rect width="236" height="118" fill="#fff" /><circle cx="194" cy="27" r="7.4" fill="#000" /></mask>
+            </defs>
+            <circle cx="190" cy="31" r="30" fill="url(#sky-glow)" />
+            <circle class="sky-moon" cx="190" cy="31" r="8" mask="url(#sky-crescent)" />
+            <path class="sky-far" d="M0 118V70h14V58h8v6h8V48l5-12 5 12v14h12v-8h8l4-10 4 10h6v12h12V40h4V30l3-12 3 12v10h4v20h12v-8h12v-6l6-6 6 6v18h14v-8h8V34l3-8 3 8v22h8v12h14V58h12v-8h8l6-8 6 8v12h10v10h8v46Z" />
+            <path class="sky-near" d="M0 118V92h10v-8l8-8 8 8v12h12V80h8v-6h8v6h8v20h10V88l8-8 8 8v10h12V84h8V70l5-10 5 10v14h8v18h12V90h10l8-8 8 8v10h12V86h10v-8l6-6 6 6v8h8v10h12v-8l8-6 10 6v30Z" />
+            <rect class="sky-near" x="131" y="93" width="1.4" height="25" />
+            <circle class="sky-win" cx="131.7" cy="92.2" r="2" />
+            <g class="sky-win"><rect x="16" y="90" width="3" height="4" /><rect x="49" y="79" width="3" height="4" /><rect x="41" y="88" width="3" height="4" /><rect x="77" y="91" width="3" height="4" /><rect x="111.5" y="75" width="3" height="5" /><rect x="153" y="92" width="3" height="4" /><rect x="190.5" y="83" width="3" height="4" /><rect x="223" y="94" width="3" height="4" /></g>
+          </svg>
         </div>
       </nav>
       <main id="main" tabindex="-1"></main>
