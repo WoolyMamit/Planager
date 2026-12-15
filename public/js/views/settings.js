@@ -17,6 +17,7 @@ const DAYS = [
 let draft = null; // availability being edited, so add/remove doesn't need a save each time
 
 const MODELS = [['', 'Claude Code default'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku (fastest, lightest on limits)']];
+const WEB_MODES = [['budget', 'Budget estimates only'], ['always', 'Every message'], ['off', 'Never']];
 
 const AUTH_LABEL = { oauth_token: 'with your Claude account', 'claude.ai': 'with your Claude account', api_key: 'with an API key (billed per use)' };
 
@@ -141,7 +142,7 @@ export async function render(root, { rerender, reloadSettings }) {
       <header class="card-head">
         <div>
           <h2>Claude in Planager (Claude Code)</h2>
-          <p class="muted small">The <strong>Ask Claude</strong> panel runs Claude Code in the background on this computer, signed in with your Claude subscription. Claude gets Planager's tools and can read the files you attach to tasks. It has no shell, no web and no access to anything else on your computer. Each message counts toward your plan's usage limits.</p>
+          <p class="muted small">The <strong>Ask Claude</strong> panel runs Claude Code in the background on this computer, signed in with your Claude subscription. Claude gets Planager's tools and can read the files you attach to tasks. It has no shell, cannot open web pages and has no access to anything else on your computer. Each message counts toward your plan's usage limits.</p>
         </div>
       </header>
       <div class="cc-status-slot">${claudeCodeStatus(null)}</div>
@@ -156,6 +157,8 @@ export async function render(root, { rerender, reloadSettings }) {
           settings.assistant.model && !MODELS.some(([v]) => v === settings.assistant.model) ? option(settings.assistant.model, settings.assistant.model, settings.assistant.model) : ''}</select></label>
         <label class="span-2"><span>Path to claude <small>(leave empty to find it automatically)</small></span>
           <input name="claude_path" value="${settings.assistant.claude_path}" placeholder="Found automatically" spellcheck="false" /></label>
+        <label>Web search<select name="web_search">${WEB_MODES.map(([v, l]) => option(v, l, settings.assistant.web_search))}</select></label>
+        <p class="muted small span-2 web-note">Search runs on Anthropic's servers and Claude sees only the results, so nothing is downloaded to this computer. For budget estimates Claude averages at least three sources per category and lists them in each note. Searches contain your city and the item, never your income or files. Each search uses more of your limits, and with "Budget estimates only" a follow-up you type gets no search. Claude can never open a web page itself.</p>
       </div>
       <div class="row gap-s end">
         <button class="btn" type="button" data-action="cc-recheck">Check again</button>
@@ -225,7 +228,7 @@ export async function render(root, { rerender, reloadSettings }) {
     e.preventDefault();
     const f = new FormData(e.target);
     try {
-      await api.patch('/api/settings', { assistant: { model: f.get('model'), claude_path: String(f.get('claude_path')).trim() } });
+      await api.patch('/api/settings', { assistant: { model: f.get('model'), claude_path: String(f.get('claude_path')).trim(), web_search: f.get('web_search') } });
       toast('Saved');
       await rerender();
     } catch (err) {

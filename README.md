@@ -78,9 +78,10 @@ Your browser opens at http://localhost:4747. Leave the terminal open while you u
 
 What Claude can and cannot do from the panel:
 
-- It gets **Planager's tools plus Claude Code's Read tool**, and Read only reaches the folder that holds task attachments (`~/.planager/files`). Shell, web, editing and your other MCP servers are switched off, and anything else it tries is denied without asking. There are no per-tool permission prompts in the panel, so every Planager tool, the budget ones included, is available to it.
+- It gets **Planager's tools plus Claude Code's Read tool**, and Read only reaches the folder that holds task attachments (`~/.planager/files`). Shell, editing, web page fetching and your other MCP servers are switched off, and anything else it tries is denied without asking. There are no per-tool permission prompts in the panel, so every Planager tool, the budget ones included, is available to it.
 - It cannot stop and wait for you in the middle of a reply. When it needs a decision ("did you do Tuesday's session?"), it asks and ends its reply, and you answer in the next message.
 - Quick actions: **Plan my week**, **Weekly review**, **Reschedule missed sessions**, **Estimate my budget**, **Sort my ledger**. Pages add their own: **Plan with Claude** on a task, **Next steps with Claude** on a goal.
+- **Web search** (Settings, Claude in Planager) is on for **budget estimates only** by default. You can also pick **Every message** or **Never**. Search runs on Anthropic's servers and Claude sees only the results. Claude can never open a web page itself, because Claude Code's page fetcher downloads from your computer and a hostile page could then get Claude to send your planner data anywhere. Searches count toward your usage limits.
 - One reply runs at a time. Messages you send while Claude is busy wait in line (up to 10), and a task being planned shows as busy on the Tasks page.
 - **Stop** ends the current reply. **New chat** starts a fresh conversation.
 
@@ -142,7 +143,7 @@ Planning one task at a time books the best free time first come, first served. W
 
 1. Fill in **Your situation**: location, monthly take-home income, household, and anything else that matters ("I bike to work", "saving for a trip in June").
 2. Add **fixed bills** (rent, insurance, subscriptions) with their due day. They appear on the calendar and can be marked paid.
-3. **Estimate with Claude** fills in the variable categories (groceries, transport, utilities) from that information. Its numbers carry a Claude tag and a short note. Type over any of them and yours wins.
+3. **Estimate with Claude** fills in the variable categories from that information. For the ones driven by local prices (groceries, utilities, transport, phone and internet, insurance, dining out, health), it searches the web, finds at least three sources per category, converts them to a monthly figure for your household, and averages them. Each note lists the sources, their figures and the data month, then any adjustment for your situation. Categories that depend on you rather than on prices (shopping, gifts, savings) are not searched. Every estimate carries a Claude tag. Type over any of them and yours wins.
 4. Record what you actually spend in the **ledger**, or tell Claude ("I spent $42 on groceries"). Entries can stay uncategorized. **Sort my ledger with Claude** categorizes them and points out where the month differs from the plan.
 
 ### What Claude can do (MCP tools)
@@ -166,7 +167,7 @@ Planning one task at a time books the best free time first come, first served. W
 - Everything lives in `~/.planager/` (on Windows, `C:\Users\<you>\.planager\`): the database `planager.db` and task attachments in `files/`. Back up by copying the folder while Planager is stopped.
 - The web server listens on 127.0.0.1 only. It rejects requests addressed to other host names and cross-site writes, so web pages you visit cannot read or change your planner.
 - Attachments are served back as downloads (images inline) with a sandbox policy, so an uploaded HTML or SVG file cannot run script against the app.
-- **When Claude uses a tool, the tool's result becomes part of your Claude conversation.** Planning a task sends its description and the files Claude reads to Anthropic. Budget estimates send your location, income and bills, and ledger sorting sends your transactions. In Claude Desktop you can deny individual tools at their permission prompts. The in-app panel has no prompts, so do not attach or ask about anything you want kept local.
+- **When Claude uses a tool, the tool's result becomes part of your Claude conversation.** Planning a task sends its description and the files Claude reads to Anthropic. Budget estimates send your location, income and bills, and ledger sorting sends your transactions. Web searches send your city and the item searched for to Anthropic's search provider. In Claude Desktop you can deny individual tools at their permission prompts. The in-app panel has no prompts, so do not attach or ask about anything you want kept local.
 - Claude Code saves its conversations on your computer like any other Claude Code session, including tool results. Panel conversations run from `~/.planager/assistant`, so their transcripts land in Claude Code's projects folder for that path (`~/.claude/projects/`). From that folder, `claude --resume` lists them under the name "Planager".
 
 Environment variables:
@@ -209,7 +210,7 @@ scripts/       setup-claude, demo data
 
 ## Known limits
 
-- Claude's budget estimates come from its general knowledge, with no web access and no live price data. Treat the first month as a rough guess. The ledger is what corrects it, and after a month or two Claude can compare plan against actual spending.
+- Web averages are only as good as the sources. Price sites measure different things (median rent versus average listing, a single adult versus a family), and a plain average of three does not fix that. Read the sources in each note. With web search off, Claude's estimates come from general knowledge. Either way the ledger is what corrects them after a month or two.
 - Estimate corrections need history. With fewer than about three finished tasks that have both an estimate and a real time, Claude says it is guessing.
 - Claude reads text, images and PDFs. Word, Excel and other office files are stored but cannot be read, so export them to PDF first. PDFs are read in the in-app panel through Claude Code. In Claude Desktop, attach the PDF to the chat when Claude asks.
 - A repeating event cannot cross midnight. Split an overnight shift into two events.

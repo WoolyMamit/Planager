@@ -179,6 +179,7 @@ h3 .count { margin-right: auto; }
 .w-small { width: 110px; }
 .narrow { width: 64px !important; }
 .span-2 { grid-column: span 2; }
+.web-note { margin: 0; align-self: center; }
 .is-done { text-decoration: line-through; opacity: 0.6; }
 .is-closed { opacity: 0.6; }
 

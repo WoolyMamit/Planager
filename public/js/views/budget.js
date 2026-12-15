@@ -85,7 +85,9 @@ export async function render(root, { params, settings, rerender, reloadSettings 
         ${month !== thisMonth ? html`<a class="btn btn-small" href="#/budget/${thisMonth}">This month</a>` : ''}
       </div>
       <div class="row gap-s wrap">
-        <button class="btn btn-claude" data-action="estimate" ${missingProfile ? raw('title="Fill in your location and income first"') : ''}>Estimate with Claude</button>
+        <button class="btn btn-claude" data-action="estimate" title="${missingProfile ? 'Fill in your location and income first'
+          : settings.assistant.web_search === 'off' ? 'Claude estimates from what it knows. Web search is off in Settings.'
+          : 'Claude searches the web for local prices and averages at least three sources per category'}">Estimate with Claude</button>
         <button class="btn" data-action="sort-ledger">Sort my ledger with Claude</button>
       </div>
     </header>

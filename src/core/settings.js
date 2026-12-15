@@ -25,10 +25,13 @@ export const DEFAULT_SETTINGS = {
   week_start: 'sun',
   currency: 'USD',
   // The in-app assistant runs Claude Code. Empty values mean "find it" and
-  // "use Claude Code's default model".
+  // "use Claude Code's default model". web_search: when Claude may use Claude
+  // Code's WebSearch tool (it runs on Anthropic's servers): never, only for
+  // budget estimates, or for every message.
   assistant: {
     claude_path: '',
     model: '',
+    web_search: 'budget',
   },
   // What Claude needs to estimate a monthly budget.
   budget_profile: {
@@ -98,6 +101,8 @@ function validatePlanning(p, current) {
   };
 }
 
+export const WEB_SEARCH_MODES = ['off', 'budget', 'always'];
+
 function validateAssistant(a, current) {
   if (!a || typeof a !== 'object') throw new UserError('assistant must be an object');
   const merged = { ...current, ...a };
@@ -109,7 +114,9 @@ function validateAssistant(a, current) {
   }
   const model = String(merged.model ?? '').trim();
   if (!/^[\w.\-[\]]{0,100}$/.test(model)) throw new UserError('model must be an alias like sonnet or opus, or a model ID');
-  return { claude_path: claudePath, model };
+  const webSearch = merged.web_search ?? 'budget';
+  if (!WEB_SEARCH_MODES.includes(webSearch)) throw new UserError(`web_search must be one of ${WEB_SEARCH_MODES.join(', ')}`);
+  return { claude_path: claudePath, model, web_search: webSearch };
 }
 
 function validateProfile(p, current) {

@@ -3,9 +3,10 @@
 // `claude -p` process. Follow-up messages resume the same Claude Code session.
 //
 // Claude gets the Planager tools plus Read, and Read only reaches the folder
-// that holds task attachments. Shell, web and edit tools are switched off,
-// other MCP servers are ignored, and anything not allowed is denied without
-// asking. One message runs at a time. Later ones wait in a queue.
+// that holds task attachments. WebSearch is added when the settings allow it
+// for the message (by default only budget estimates). Shell, edit and WebFetch
+// are switched off, other MCP servers are ignored, and anything not allowed is
+// denied without asking. One message runs at a time. Later ones wait in a queue.
 
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -55,6 +56,7 @@ const TOOL_LABELS = {
   add_transaction: () => 'Log a transaction',
   get_task: () => 'Read the task',
   read_task_file: () => 'Read an attached file',
+  WebSearch: (i) => `Search the web: ${String(i.query ?? '').slice(0, 120)}`,
   Read: (i) => `Read ${String(i.file_path ?? 'a file').split(/[\\/]/).pop().replace(/^[0-9a-z]+-/, '')}`,
   get_estimation_history: () => 'Check your estimate track record',
   list_recurring_events: () => 'Read your recurring events',
@@ -231,9 +233,22 @@ export class Assistant {
    * dontAsk) works only inside the working folder and the attachments
    * folder: everything else is denied without a prompt.
    */
-  buildArgs({ model, resume }) {
+  /** Should this run get web search? Decided once, when the message is prepared. */
+  webSearchFor(action) {
+    const mode = this.settings().web_search;
+    return mode === 'always' || (mode === 'budget' && !!ASSISTANT_ACTIONS[action]?.web);
+  }
+
+  /**
+   * Built-in tools: Read (confined to the attachments folder) and, when the
+   * settings allow it for this run, WebSearch. WebSearch runs on Anthropic's
+   * servers. WebFetch is never offered: it downloads pages from this computer,
+   * so a page could get Claude to send planner data to any address.
+   */
+  buildArgs({ model, resume, web = false }) {
     const mcpFile = path.join(this.workDir, 'mcp.json');
     const promptFile = path.join(this.workDir, 'system-prompt.md');
+    const tools = [this.db.filesDir ? 'Read' : null, web ? 'WebSearch' : null].filter(Boolean);
     const args = [
       '-p',
       '--output-format', 'stream-json',
@@ -241,9 +256,10 @@ export class Assistant {
       '--include-partial-messages',
       '--mcp-config', mcpFile,
       '--strict-mcp-config',
-      '--tools', this.db.filesDir ? 'Read' : '',
+      '--tools', tools.join(','),
       ...(this.db.filesDir ? ['--add-dir', this.db.filesDir] : []),
-      '--allowedTools', 'mcp__planager',
+      '--allowedTools', 'mcp__planager', ...(web ? ['WebSearch'] : []),
+      '--disallowedTools', 'WebFetch',
       '--permission-mode', 'dontAsk',
       '--disable-slash-commands',
       '--append-system-prompt-file', promptFile,
@@ -273,12 +289,13 @@ export class Assistant {
         label = `Next steps: ${g.title}`;
       }
       if (params.month && /^\d{4}-\d{2}$/.test(params.month)) clean.month = params.month;
-      return { text: a.prompt(clean), label, meta: { action, ...clean } };
+      const web = this.webSearchFor(action);
+      return { text: a.prompt({ ...clean, web }), label, meta: { action, ...clean, web } };
     }
     const text = String(prompt ?? '').trim();
     if (!text) throw new UserError('Type a message first.');
     if (text.length > MAX_PROMPT) throw new UserError(`Message is too long (limit ${MAX_PROMPT} characters).`);
-    return { text, label: null, meta: {} };
+    return { text, label: null, meta: { web: this.webSearchFor(null) } };
   }
 
   /**
@@ -350,7 +367,7 @@ export class Assistant {
     const { model } = this.settings();
     run.model = model || null;
     run.session_id = this.conversation.session_id;
-    const { command, args, shell } = commandFor(file, this.buildArgs({ model, resume: run.session_id }));
+    const { command, args, shell } = commandFor(file, this.buildArgs({ model, resume: run.session_id, web: !!run.meta?.web }));
     let child;
     try {
       child = spawn(command, args, { cwd: this.workDir, env: childEnv(this.env), shell, windowsHide: true });

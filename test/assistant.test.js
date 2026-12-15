@@ -126,6 +126,8 @@ describe('runs', () => {
     assert.equal(a[a.indexOf('--tools') + 1], 'Read');
     assert.equal(a[a.indexOf('--add-dir') + 1], db.filesDir);
     assert.equal(a[a.indexOf('--allowedTools') + 1], 'mcp__planager');
+    assert.ok(!a.includes('WebSearch'), 'a typed message gets no web search by default');
+    assert.equal(a[a.indexOf('--disallowedTools') + 1], 'WebFetch');
     assert.equal(a[a.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.ok(!a.includes('--resume'));
     const mcp = JSON.parse(fs.readFileSync(a[a.indexOf('--mcp-config') + 1], 'utf8'));
@@ -220,6 +222,35 @@ describe('runs', () => {
     } finally {
       assistant.shutdown();
     }
+  });
+
+  it('gives web search to budget estimates by default, and follows the setting', async () => {
+    const webArgs = (args) => ({
+      tools: args[args.indexOf('--tools') + 1],
+      allowed: args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--disallowedTools')),
+    });
+    const est = await waitFor(assistant.start({ action: 'estimate_budget' }).id);
+    assert.equal(est.meta.web, true);
+    let call = readLog().at(-1);
+    assert.deepEqual(webArgs(call.args), { tools: 'Read,WebSearch', allowed: ['mcp__planager', 'WebSearch'] });
+    assert.match(call.prompt, /at least three different sources/);
+    assert.match(call.prompt, /plain average/);
+
+    await waitFor(assistant.start({ action: 'plan_week' }).id);
+    assert.deepEqual(webArgs(readLog().at(-1).args), { tools: 'Read', allowed: ['mcp__planager'] });
+
+    updateSettings(db, { assistant: { web_search: 'off' } });
+    await waitFor(assistant.start({ action: 'estimate_budget' }).id);
+    call = readLog().at(-1);
+    assert.deepEqual(webArgs(call.args), { tools: 'Read', allowed: ['mcp__planager'] });
+    assert.match(call.prompt, /no web access/);
+
+    updateSettings(db, { assistant: { web_search: 'always' } });
+    await waitFor(assistant.start({ prompt: 'what does a bus pass cost here?' }).id);
+    assert.deepEqual(webArgs(readLog().at(-1).args), { tools: 'Read,WebSearch', allowed: ['mcp__planager', 'WebSearch'] });
+
+    assert.throws(() => updateSettings(db, { assistant: { web_search: 'sometimes' } }), UserError);
+    assert.ok(readLog().every((c) => !c.args.includes('WebFetch') || c.args[c.args.indexOf('WebFetch') - 1] === '--disallowedTools'));
   });
 
   it('explains sign-in failures and crashes', async () => {

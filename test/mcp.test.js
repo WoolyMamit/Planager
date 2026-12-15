@@ -62,6 +62,10 @@ describe('MCP server', () => {
     assert.match(prompt.messages[0].content.text, /next 5 days/);
     const one = await client.getPrompt({ name: 'plan_task', arguments: { task_id: '7' } });
     assert.match(one.messages[0].content.text, /^Plan task 7 /);
+    // Claude Desktop may or may not have web search in a given chat.
+    const est = await client.getPrompt({ name: 'estimate_budget', arguments: {} });
+    assert.match(est.messages[0].content.text, /If you have a web search tool, use it\./);
+    assert.match(est.messages[0].content.text, /If you cannot search/);
   });
 
   it('runs a planning round trip', async () => {
