@@ -4,7 +4,7 @@
 
 import { api } from './api.js';
 import { renderMarkdown } from './markdown.js';
-import { html, raw, toastError } from './ui.js';
+import { confirmDialog, html, raw, toast, toastError } from './ui.js';
 
 const POLL_MS = 400;
 let panel;
@@ -14,7 +14,7 @@ let actionsEl;
 let input;
 let sendBtn;
 let stopBtn;
-let convo = { runs: [], actions: [], active_run_id: null };
+let convo = { runs: [], actions: [] };
 let status = null;
 let loaded = null;
 let polling = false;
@@ -27,7 +27,7 @@ export function initAssistant() {
     <header class="assistant-head">
       <div>
         <h2>Claude</h2>
-        <p class="assistant-status small muted">Checking Claude Code…</p>
+        <p class="assistant-status small muted">Checking Claude Code...</p>
       </div>
       <div class="row gap-s">
         <button class="btn btn-small btn-ghost" data-act="new" title="Start a new conversation">New chat</button>
@@ -37,7 +37,7 @@ export function initAssistant() {
     <div class="assistant-log" aria-live="polite"></div>
     <div class="assistant-actions"></div>
     <form class="assistant-compose" autocomplete="off">
-      <textarea name="prompt" rows="3" maxlength="20000" placeholder="Ask Claude to plan, reschedule, or log something…" aria-label="Message to Claude"></textarea>
+      <textarea name="prompt" rows="3" maxlength="20000" placeholder="Ask Claude to plan, reschedule or log something" aria-label="Message to Claude"></textarea>
       <div class="row gap-s">
         <span class="muted small grow">Enter to send, Shift+Enter for a new line</span>
         <button type="button" class="btn btn-small" data-act="stop" hidden>Stop</button>
@@ -58,7 +58,8 @@ export function initAssistant() {
     try {
       if (act === 'close') closeAssistant();
       else if (act === 'new') await newConversation();
-      else if (act === 'stop') await api.post(`/api/assistant/runs/${convo.active_run_id}/cancel`);
+      else if (act === 'stop') await cancelRun(el.dataset.id);
+      else if (act === 'cancel') await cancelRun(el.dataset.id);
       else if (act === 'action') await send({ action: el.dataset.id });
       else if (act === 'recheck') await refreshStatus(true);
     } catch (err) {
@@ -82,7 +83,7 @@ export function initAssistant() {
 
   // If Claude is mid-answer (say, after a page reload), reopen and keep following it.
   load().then(() => {
-    if (convo.active_run_id) openAssistant();
+    if (unfinished().length) openAssistant();
   });
 }
 
@@ -94,21 +95,36 @@ function load() {
       toastError(err);
     }
     renderAll();
-    if (convo.active_run_id) follow(convo.active_run_id);
+    changed();
+    if (unfinished().length) follow();
   })();
   return loaded;
 }
 
-export async function openAssistant({ action, prompt } = {}) {
+const unfinished = () => convo.runs.filter((r) => r.status === 'running' || r.status === 'queued');
+
+/** Task ids Claude is planning now or will plan next. */
+export function busyTaskIds() {
+  return new Map(unfinished().filter((r) => r.meta?.task_id).map((r) => [r.meta.task_id, r.status]));
+}
+
+// Lets views show "Claude is planning" and refresh when a run ends.
+function changed() {
+  window.dispatchEvent(new CustomEvent('planager:assistant'));
+}
+
+export async function openAssistant({ action, params, prompt } = {}) {
   document.body.classList.add('assistant-open');
   panel.hidden = false;
   await load();
   if (!status || status.problem) refreshStatus(!!status);
-  if (action || prompt) {
-    if (convo.active_run_id) return toastError(new Error('Claude is still answering. Wait for it or press Stop.'));
-    await send(action ? { action } : { prompt });
-  } else input.focus();
+  if (action || prompt) return send(action ? { action, params } : { prompt });
+  input.focus();
+  return true;
 }
+
+/** Hands one task to Claude to plan. Queues behind anything Claude is already doing. */
+export const planTask = (taskId) => openAssistant({ action: 'plan_task', params: { task_id: taskId } });
 
 export function closeAssistant() {
   document.body.classList.remove('assistant-open');
@@ -122,7 +138,7 @@ export function toggleAssistant() {
 }
 
 async function refreshStatus(refresh = false) {
-  statusEl.textContent = 'Checking Claude Code…';
+  statusEl.textContent = 'Checking Claude Code...';
   try {
     status = await api.get('/api/assistant/status', { refresh: refresh ? 1 : undefined });
   } catch (err) {
@@ -137,19 +153,21 @@ function renderStatus() {
     statusEl.innerHTML = String(html`<span class="text-danger">${status.problem}</span>
       <a href="#/settings" class="link">Set up</a> · <button class="link" data-act="recheck">Check again</button>`);
   } else {
-    statusEl.textContent = `Claude Code ${status.version} · ${status.model ? `model: ${status.model}` : 'default model'}`;
+    statusEl.textContent = `Claude Code ${status.version} · ${status.model ? `model ${status.model}` : 'default model'}`;
   }
 }
 
 async function newConversation() {
+  if (unfinished().length && !(await confirmDialog('Stop what Claude is doing and clear the waiting messages?', { confirmLabel: 'Stop and clear' }))) return;
   convo = await api.post('/api/assistant/conversation/reset');
   renderAll();
+  changed();
   input.focus();
 }
 
 function submitInput() {
   const text = input.value.trim();
-  if (!text || convo.active_run_id) return;
+  if (!text) return;
   send({ prompt: text }).then((ok) => {
     if (ok) input.value = '';
   });
@@ -159,9 +177,10 @@ async function send(body) {
   try {
     const run = await api.post('/api/assistant/runs', body);
     convo.runs.push(run);
-    convo.active_run_id = run.id;
     renderAll();
-    follow(run.id);
+    changed();
+    if (run.status === 'queued') toast('Claude is busy. Your message is next in line.');
+    follow();
     return true;
   } catch (err) {
     toastError(err);
@@ -170,34 +189,55 @@ async function send(body) {
   }
 }
 
-async function follow(id) {
+async function cancelRun(id) {
+  const run = await api.post(`/api/assistant/runs/${id}/cancel`);
+  const mine = convo.runs.find((r) => r.id === run.id);
+  if (mine && run.status === 'cancelled') {
+    Object.assign(mine, { status: run.status });
+    mine.events = [];
+    await refreshRun(mine);
+    renderControls();
+    changed();
+  }
+}
+
+async function refreshRun(run) {
+  const page = await api.get(`/api/assistant/runs/${run.id}`, { after: run.events.length });
+  const { events, ...rest } = page;
+  const before = run.status;
+  Object.assign(run, rest);
+  run.events.push(...events);
+  if (events.length || run.status !== before) renderRun(run);
+  return run.status !== before;
+}
+
+// One loop follows every unfinished run: the running one closely, the queued ones now and then.
+async function follow() {
   if (polling) return;
   polling = true;
+  let tick = 0;
   try {
-    for (;;) {
-      const run = convo.runs.find((r) => r.id === id);
-      if (!run) break;
-      let page;
-      try {
-        page = await api.get(`/api/assistant/runs/${id}`, { after: run.events.length });
-      } catch {
-        await sleep(2000); // server restarting or busy: keep trying
-        continue;
+    while (unfinished().length) {
+      let statusChanged = false;
+      for (const run of unfinished()) {
+        if (run.status === 'queued' && tick % 4 !== 0) continue;
+        try {
+          if (await refreshRun(run)) statusChanged = true;
+        } catch {
+          await sleep(2000); // server restarting or busy: keep trying
+        }
       }
-      const { events, ...rest } = page;
-      Object.assign(run, rest);
-      run.events.push(...events);
-      if (events.length || run.status !== 'running') renderRun(run);
-      if (run.status !== 'running') {
-        convo.active_run_id = null;
+      if (statusChanged) {
         renderControls();
-        if (run.status === 'error') refreshStatus(true);
-        break;
+        changed();
+        if (convo.runs.some((r) => r.status === 'error')) refreshStatus(true);
       }
+      tick += 1;
       await sleep(POLL_MS);
     }
   } finally {
     polling = false;
+    renderControls();
   }
 }
 
@@ -209,8 +249,8 @@ function renderAll() {
   if (!convo.runs.length) {
     logEl.innerHTML = String(html`
       <div class="assistant-empty">
-        <p>Claude can read and change your tasks, calendar, goals and budget here. It works only through Planager's tools: it cannot see your files or browse the web.</p>
-        <p class="muted small">Messages run on your Claude subscription through Claude Code and count toward its usage limits.</p>
+        <p>Claude can read and change your tasks, calendar, goals and budget here. It reads files you attach to tasks and nothing else on your computer, and it cannot browse the web.</p>
+        <p class="muted small">Messages run on your Claude subscription through Claude Code and count toward its usage limits. Send more while Claude works and they wait their turn.</p>
       </div>`);
   } else {
     logEl.innerHTML = convo.runs.map(runHtml).join('');
@@ -228,15 +268,17 @@ function renderRun(run) {
 }
 
 function renderControls() {
-  const running = !!convo.active_run_id;
+  const running = convo.runs.find((r) => r.status === 'running');
+  const waiting = convo.runs.filter((r) => r.status === 'queued').length;
   stopBtn.hidden = !running;
-  sendBtn.disabled = running;
-  actionsEl.innerHTML = running
-    ? ''
-    : String(html`${(convo.actions ?? []).map((a) => html`<button class="btn btn-small chip-btn" data-act="action" data-id="${a.id}">${a.label}</button>`)}`);
+  stopBtn.dataset.id = running?.id ?? '';
+  sendBtn.textContent = running ? 'Queue' : 'Send';
+  actionsEl.innerHTML = String(html`
+    ${waiting ? html`<span class="muted small">${waiting} waiting</span>` : ''}
+    ${(convo.actions ?? []).map((a) => html`<button class="btn btn-small chip-btn" data-act="action" data-id="${a.id}">${a.label}</button>`)}`);
 }
 
-const TOOL_ICON = { ok: '✓', err: '✕', run: '•', stopped: '–' };
+const TOOL_ICON = { ok: '✓', err: '✕', run: '•', stopped: '-' };
 
 function toolLine(t) {
   return String(html`<li class="tool tool-${t.state}"><span class="tool-icon" aria-hidden="true">${TOOL_ICON[t.state]}</span>${t.label}${
@@ -283,8 +325,12 @@ function runHtml(run) {
   flushText();
   flushTools();
   if (running) parts.push('<div class="typing" aria-label="Claude is working"><span></span><span></span><span></span></div>');
+  if (run.status === 'queued') {
+    parts.push(String(html`<div class="msg msg-notice">Waiting for Claude to finish the message above.
+      <button class="link" data-act="cancel" data-id="${run.id}">Remove</button></div>`));
+  }
   const you = run.label
-    ? html`<div class="msg msg-user"><span class="badge badge-claude">Quick action</span> ${run.label}</div>`
+    ? html`<div class="msg msg-user"><span class="tag tag-claude">Action</span> ${run.label}</div>`
     : html`<div class="msg msg-user">${run.prompt}</div>`;
-  return `<div class="turn" data-run="${run.id}">${you}${parts.join('')}</div>`;
+  return `<div class="turn turn-${run.status}" data-run="${run.id}">${you}${parts.join('')}</div>`;
 }

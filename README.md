@@ -1,6 +1,11 @@
 # Planager
 
-A monthly planner that runs on your own computer: tasks, goals, and a budget on one calendar. Claude reads your open tasks and free time, writes a plan of attack for each task, and schedules work sessions onto your calendar.
+A monthly planner that runs on your own computer: tasks, goals and a budget on one calendar.
+
+- **Tasks.** You describe a task, attach any helpful files, and give a due date and your own time estimate if you have one. Claude reads all of it along with your other tasks and calendar, writes a work plan, sets its own estimate when yours looks off, and books work sessions across one or more days. Every session stays editable: drag it, resize it, or change it by hand.
+- **Fixed schedule.** Repeating blocks (daily, weekly or monthly at set times) that Claude never plans over.
+- **Goals.** Open-ended aims with no clear finish line. Tasks link to them, and you log check-ins as you go.
+- **Budget.** Built around one month. You give your location, income and fixed bills, Claude estimates everything else, and a ledger records what you actually spend so Claude can sort it and compare it against the plan.
 
 There are two ways to work with Claude, and you can use either or both:
 
@@ -69,13 +74,14 @@ Your browser opens at http://localhost:4747. Leave the terminal open while you u
    ```
 
 4. In Planager, open **Settings → Claude in Planager** and press **Check again**. It should say **Ready**.
-5. Click **✦ Ask Claude** in the sidebar (or press **C**), or use **Plan my week with Claude** on the Tasks page.
+5. Click **Ask Claude** in the sidebar (or press **C**), or use **Plan with Claude** on any task.
 
 What Claude can and cannot do from the panel:
 
-- It gets **only Planager's tools**. Claude Code's built-in tools (files, shell, web) are switched off, your other MCP servers are not loaded, and anything else it tries is denied without asking. There are no per-tool permission prompts in the panel, so every Planager tool, the budget ones included, is available to it.
+- It gets **Planager's tools plus Claude Code's Read tool**, and Read only reaches the folder that holds task attachments (`~/.planager/files`). Shell, web, editing and your other MCP servers are switched off, and anything else it tries is denied without asking. There are no per-tool permission prompts in the panel, so every Planager tool, the budget ones included, is available to it.
 - It cannot stop and wait for you in the middle of a reply. When it needs a decision ("did you do Tuesday's session?"), it asks and ends its reply, and you answer in the next message.
-- Quick actions: **Plan my week**, **Plan the next two weeks**, **Weekly review**, **Reschedule missed sessions**.
+- Quick actions: **Plan my week**, **Weekly review**, **Reschedule missed sessions**, **Estimate my budget**, **Sort my ledger**. Pages add their own: **Plan with Claude** on a task, **Next steps with Claude** on a goal.
+- One reply runs at a time. Messages you send while Claude is busy wait in line (up to 10), and a task being planned shows as busy on the Tasks page.
 - **Stop** ends the current reply. **New chat** starts a fresh conversation.
 
 Billing and limits:
@@ -109,37 +115,58 @@ Troubleshooting:
 
 2. **Fully quit** Claude Desktop (menu bar or system tray, not just the window) and open it again.
 
-3. In a new chat, ask: "Use Planager to plan my week." Planager also ships three prompts, `plan_my_tasks`, `weekly_review` and `reschedule_missed`, which appear in Claude Desktop's **+** menu under Planager (the exact spot varies by Claude Desktop version). Claude asks permission the first time it uses each tool.
+3. In a new chat, ask: "Use Planager to plan my week." Planager also ships prompts that appear in Claude Desktop's **+** menu under Planager (the exact spot varies by Claude Desktop version): `plan_task`, `plan_my_tasks`, `weekly_review`, `reschedule_missed`, `goal_next_steps`, `estimate_budget` and `review_ledger`. Claude asks permission the first time it uses each tool. Claude Desktop reads task attachments through the `read_task_file` tool. Text and images come through directly. For a PDF, Claude asks you to attach it to the chat, because Claude Desktop cannot open files on your disk by itself.
 
 If you move the Planager folder or switch Node versions (for example with nvm), run `npm run setup-claude` again.
 
 ## Day-to-day use
 
-1. **Capture tasks** on the Tasks page. A due date and an estimate are optional. Without an estimate, Claude proposes one and tells you.
-2. **Set your availability** in Settings: the hours when work may be scheduled. Claude will not schedule outside them unless you ask it to. Add planning preferences in plain English ("deep work on weekend mornings only").
-3. **Ask Claude to plan**, in the panel or in Claude Desktop. It reads your tasks, free slots, and goals, saves a plan of attack on each task, and schedules sessions. Sessions it creates are orange on the calendar and marked "Claude".
-4. **Close the loop.** On the calendar's day panel, mark each session ✓ done or ↷ skipped. Skipping frees the time so the task shows up as needing scheduling again. Claude asks about past sessions you never marked before it replans.
-5. **Log money** on the Budget page, or tell Claude ("I spent $42 on groceries"). Recurring bills appear on the calendar on their due day.
+**Set up once**, in Settings:
 
-If Claude's plan is bad, **Undo Claude's upcoming sessions** on the Tasks page removes every future session it scheduled. Your own sessions, completed sessions, and events are not touched.
+1. **When can work be scheduled?** The hours Claude may book work into, per weekday. Add planning preferences in plain English ("deep work on weekend mornings only").
+2. **Fixed schedule.** Work hours, classes, the gym, a standing call. Repeats daily, every N days, on chosen weekdays every N weeks, or monthly (on day 15, or on the last Friday). Claude subtracts these from your free time. To skip one day (a holiday), click that occurrence in the Week view.
+3. **Appearance.** Green or amber phosphor, or Enamel (light). Screen effects (scanlines, glow) can be turned off, and they turn off automatically if your system asks for reduced motion.
+
+**Tasks:**
+
+1. **Define the task.** Press **N** or **+ New task**. Describe what done looks like, drop in files (text, Markdown, CSV, code, images or PDFs, up to 25 MB each), and add a due date and your estimate if you have them ("3h", "90", "1h 30m").
+2. **Save and plan with Claude.** Claude reads the description and files, looks at your other tasks and the calendar, and writes a work plan. If your estimate looks low or high for what the files show, or compared with how long similar tasks really took you, it records its own estimate with a one-line reason. Your number is kept next to it. Then it books sessions across one or more days before the due date.
+3. **Adjust it.** In the **Week** view (**W**), drag a session to move it, drag its bottom edge to resize it, or click it to edit. A session you change by hand is **pinned**: Claude will not move or remove it when it replans. The work plan text on the task is yours to edit too.
+4. **Close the loop.** Mark each session ✓ done or ↷ skipped, from the task, the Week view or the Month day panel. Skipping frees the time so the task needs scheduling again. When you mark the task done, enter how long it really took. After about three finished tasks with both an estimate and a real time, Claude starts correcting for how your estimates run.
+
+Planning one task at a time books the best free time first come, first served. When several tasks compete for the same days, use **Plan my week** on the Tasks page so Claude plans them together. **Remove Claude's upcoming sessions** clears every future session Claude booked that you have not pinned or finished.
+
+**Goals** are for aims without a clear finish line ("get comfortable speaking Spanish"). Link tasks to a goal and the time you spend on them counts toward it. Log check-ins with a short note. If the goal does have a number (save $5,000), add it as an optional measure. **Next steps with Claude** suggests a few small tasks and waits for your go-ahead before creating them.
+
+**Budget**, one month at a time:
+
+1. Fill in **Your situation**: location, monthly take-home income, household, and anything else that matters ("I bike to work", "saving for a trip in June").
+2. Add **fixed bills** (rent, insurance, subscriptions) with their due day. They appear on the calendar and can be marked paid.
+3. **Estimate with Claude** fills in the variable categories (groceries, transport, utilities) from that information. Its numbers carry a Claude tag and a short note. Type over any of them and yours wins.
+4. Record what you actually spend in the **ledger**, or tell Claude ("I spent $42 on groceries"). Entries can stay uncategorized. **Sort my ledger with Claude** categorizes them and points out where the month differs from the plan.
 
 ### What Claude can do (MCP tools)
 
 | Tool | Purpose |
 | --- | --- |
-| `get_planner_context` | Current time, availability, planning preferences, overdue tasks, unconfirmed sessions, goals |
-| `list_tasks`, `create_task`, `update_task` | Read and manage tasks, including saving the plan of attack |
-| `get_schedule`, `find_free_slots` | Read the calendar and compute open time |
+| `get_planner_context` | Current time, availability, fixed schedule, planning preferences, overdue tasks, unconfirmed sessions, goals |
+| `list_tasks`, `get_task`, `create_task`, `update_task` | Read and manage tasks, including the work plan and Claude's estimate |
+| `read_task_file` | Read a task's attachment. Text and images directly. PDFs through Claude Code's Read tool in the panel |
+| `get_estimation_history` | How your real times compared with your estimates on finished tasks |
+| `get_schedule`, `find_free_slots` | Read the calendar and compute open time, with the fixed schedule already taken out |
 | `schedule_sessions` | Add work sessions. All-or-nothing: any conflict, past time, or out-of-availability slot rejects the whole batch with a list of problems |
-| `update_block`, `remove_blocks`, `add_event` | Move, confirm, skip, or clear sessions, and block time for events |
-| `list_goals`, `create_goal`, `update_goal_progress` | Goals |
-| `get_budget_summary`, `add_transaction` | Budget |
+| `update_block`, `remove_blocks`, `add_event` | Move, confirm, skip, or clear sessions, and block time for events. Pinned sessions are left alone unless you confirm |
+| `list_recurring_events`, `add_recurring_event`, `skip_recurring_occurrence` | The fixed schedule |
+| `list_goals`, `get_goal`, `create_goal`, `update_goal`, `add_goal_checkin` | Goals |
+| `get_budget_summary`, `update_budget_profile`, `set_budget_estimates` | The monthly plan |
+| `list_transactions`, `add_transaction`, `categorize_transactions`, `get_spending_history` | The ledger |
 
 ## Your data
 
-- Everything lives in one file: `~/.planager/planager.db` (on Windows, `C:\Users\<you>\.planager\planager.db`). Back up by copying it while Planager is stopped.
+- Everything lives in `~/.planager/` (on Windows, `C:\Users\<you>\.planager\`): the database `planager.db` and task attachments in `files/`. Back up by copying the folder while Planager is stopped.
 - The web server listens on 127.0.0.1 only. It rejects requests addressed to other host names and cross-site writes, so web pages you visit cannot read or change your planner.
-- **When Claude uses a tool, the tool's result becomes part of your Claude conversation.** If you ask Claude about your budget, your spending figures are sent to Anthropic like anything else you type. In Claude Desktop you can deny `get_budget_summary` at its permission prompt. The in-app panel has no prompts, so do not ask it about money if you want your finances kept local.
+- Attachments are served back as downloads (images inline) with a sandbox policy, so an uploaded HTML or SVG file cannot run script against the app.
+- **When Claude uses a tool, the tool's result becomes part of your Claude conversation.** Planning a task sends its description and the files Claude reads to Anthropic. Budget estimates send your location, income and bills, and ledger sorting sends your transactions. In Claude Desktop you can deny individual tools at their permission prompts. The in-app panel has no prompts, so do not attach or ask about anything you want kept local.
 - Claude Code saves its conversations on your computer like any other Claude Code session, including tool results. Panel conversations run from `~/.planager/assistant`, so their transcripts land in Claude Code's projects folder for that path (`~/.claude/projects/`). From that folder, `claude --resume` lists them under the name "Planager".
 
 Environment variables:
@@ -167,24 +194,28 @@ PLANAGER_DB=./demo.db npm start
 npm test
 ```
 
-The tests cover the scheduling rules and budget math, start the real MCP server over stdio the way Claude Desktop does, and drive the in-app assistant against a fake `claude` command (`test/fixtures/fake-claude.mjs`), so they need no sign-in and use none of your limits.
+The tests cover the scheduling rules, recurring events, estimates and budget math, the HTTP server's request checks and file uploads, start the real MCP server over stdio the way Claude Desktop does, and drive the in-app assistant against a fake `claude` command (`test/fixtures/fake-claude.mjs`), so they need no sign-in and use none of your limits.
 
 ```
-src/core/       domain logic shared by both servers (tasks, schedule, goals, budget, settings)
+src/core/       domain logic shared by both servers (tasks, files, schedule, recurring, goals, budget, settings)
 src/db.js       SQLite schema and migrations
 src/server.js   web server and JSON API (src/api.js)
 src/mcp.js      MCP server (used by Claude Desktop and by Claude Code)
 src/assistant.js  runs Claude Code headless for the Ask Claude panel
 src/prompts.js  planning prompts shared by both routes
-public/        the web UI (plain ES modules, no build step)
+public/        the UI (plain ES modules, no build step). Fonts are VT323 and IBM Plex Mono under the SIL Open Font License, see public/fonts/
 scripts/       setup-claude, demo data
 ```
 
 ## Known limits
 
-- No recurring tasks or recurring events yet. Put fixed weekly commitments into your availability instead.
+- Claude's budget estimates come from its general knowledge, with no web access and no live price data. Treat the first month as a rough guess. The ledger is what corrects it, and after a month or two Claude can compare plan against actual spending.
+- Estimate corrections need history. With fewer than about three finished tasks that have both an estimate and a real time, Claude says it is guessing.
+- Claude reads text, images and PDFs. Word, Excel and other office files are stored but cannot be read, so export them to PDF first. PDFs are read in the in-app panel through Claude Code. In Claude Desktop, attach the PDF to the chat when Claude asks.
+- A repeating event cannot cross midnight. Split an overnight shift into two events.
+- Month cells do not show the fixed schedule, to keep them readable. The Week view and the day panel do.
 - No bank import. Transactions are entered by hand or through Claude. A CSV import is the obvious next step.
 - No two-way sync with Google or Outlook calendars. If Claude Desktop has a calendar connector enabled, `plan_my_tasks` tells Claude to copy conflicts into Planager as events before it plans.
 - Times are local wall-clock times on one machine. There is no multi-device sync.
-- The panel handles one message at a time. Its conversation lives in the server's memory: restarting Planager clears the panel, although Claude Code keeps the session on disk.
+- The panel's conversation lives in the server's memory: restarting Planager clears the panel, although Claude Code keeps the session on disk.
 - The panel cannot hold back individual tools. If you need that, use Claude Desktop with its permission prompts.

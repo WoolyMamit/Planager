@@ -1,6 +1,13 @@
 import { api } from '../api.js';
 import { openAssistant } from '../assistant.js';
-import { copyText, html, onActions, option, toast } from '../ui.js';
+import { openRecurringDialog } from '../dialogs.js';
+import { applyAppearance, copyText, html, onActions, option, raw, todayISO, toast } from '../ui.js';
+
+const THEMES = [
+  ['green', 'Green phosphor', 'Dark terminal, green glow'],
+  ['amber', 'Amber phosphor', 'Dark terminal, warm amber'],
+  ['enamel', 'Enamel', 'Light cream and teal, easiest to read in daylight'],
+];
 
 const DAYS = [
   ['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'],
@@ -14,7 +21,7 @@ const MODELS = [['', 'Claude Code default'], ['sonnet', 'Sonnet'], ['opus', 'Opu
 const AUTH_LABEL = { oauth_token: 'with your Claude account', 'claude.ai': 'with your Claude account', api_key: 'with an API key (billed per use)' };
 
 function claudeCodeStatus(st) {
-  if (!st) return html`<p class="muted small">Checking Claude Code…</p>`;
+  if (!st) return html`<p class="muted small">Checking Claude Code...</p>`;
   const badge = !st.installed ? ['badge-warn', 'Not found'] : !st.logged_in ? ['badge-warn', 'Not signed in'] : ['badge-ok', 'Ready'];
   return html`
     <p><span class="badge ${badge[0]}">${badge[1]}</span></p>
@@ -35,7 +42,8 @@ const totalHours = (av) =>
   }, 0) / 60;
 
 export async function render(root, { rerender, reloadSettings }) {
-  const [settings, claude] = await Promise.all([api.get('/api/settings'), api.get('/api/claude-setup')]);
+  const [settings, claude, repeats] = await Promise.all([api.get('/api/settings'), api.get('/api/claude-setup'), api.get('/api/recurring')]);
+  const look = settings.appearance;
   draft ??= structuredClone(settings.availability);
   const p = settings.planning;
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings.availability);
@@ -43,11 +51,45 @@ export async function render(root, { rerender, reloadSettings }) {
   root.innerHTML = String(html`
     <header class="page-head"><h1>Settings</h1></header>
 
+    <section class="card" data-section="appearance">
+      <header class="card-head"><h2>Appearance</h2></header>
+      <div class="theme-picks" role="radiogroup" aria-label="Theme">
+        ${THEMES.map(([id, name, note]) => html`
+          <label class="theme-pick theme-swatch-${id} ${look.theme === id ? 'selected' : ''}">
+            <input type="radio" name="theme" value="${id}" ${look.theme === id ? raw('checked') : ''} />
+            <span class="swatch" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span class="theme-name">${name}</span>
+            <span class="muted small">${note}</span>
+          </label>`)}
+      </div>
+      <label class="check"><input type="checkbox" name="effects" ${look.effects ? raw('checked') : ''} />
+        Screen effects <small class="muted">(scanlines and glow. Turned off automatically if your system asks for reduced motion.)</small></label>
+    </section>
+
+    <section class="card">
+      <header class="card-head">
+        <div>
+          <h2>Fixed schedule</h2>
+          <p class="muted small">Repeating time that is already spoken for: work, classes, the gym, a weekly call. Claude never plans over it. Skip a single day from the week view.</p>
+        </div>
+        <button class="btn" data-action="add-repeat">+ Repeating event</button>
+      </header>
+      ${repeats.length
+        ? html`<ul class="repeat-list">${repeats.map((r) => html`
+            <li>
+              <button class="repeat-main" data-action="edit-repeat" data-id="${r.id}">
+                <span class="repeat-title">${r.title}</span>
+                <span class="muted small">${r.summary}${r.end_date ? `, until ${r.end_date}` : ''}</span>
+              </button>
+            </li>`)}</ul>`
+        : html`<p class="empty">Nothing yet. Add your work hours, classes or anything else that repeats.</p>`}
+    </section>
+
     <section class="card">
       <header class="card-head">
         <div>
           <h2>When can work be scheduled?</h2>
-          <p class="muted small">Claude only schedules sessions inside these windows (unless you explicitly ask otherwise). Leave out work hours, commutes, and anything you never want planned over. ${totalHours(draft).toFixed(1)} hours per week.</p>
+          <p class="muted small">Claude only schedules work sessions inside these windows, minus your fixed schedule and anything already on the calendar. ${totalHours(draft).toFixed(1)} hours per week before those come out.</p>
         </div>
       </header>
       <div class="avail">
@@ -56,12 +98,12 @@ export async function render(root, { rerender, reloadSettings }) {
             <div class="avail-day">${label}</div>
             <div class="avail-ranges">
               ${(draft[key] ?? []).length
-                ? draft[key].map(([s, e], i) => html`<span class="chip chip-session">${s}–${e}<button class="chip-x" data-action="remove-range" data-day="${key}" data-i="${i}" aria-label="Remove">✕</button></span>`)
+                ? draft[key].map(([s, e], i) => html`<span class="chip chip-session">${s}-${e}<button class="chip-x" data-action="remove-range" data-day="${key}" data-i="${i}" aria-label="Remove">✕</button></span>`)
                 : html`<span class="muted small">Not available</span>`}
             </div>
             <form class="avail-add" data-form="range" data-day="${key}">
               <input type="time" name="start" required aria-label="${label} start" />
-              <span>–</span>
+              <span>to</span>
               <input type="time" name="end" required aria-label="${label} end" />
               <button class="btn btn-small" type="submit">Add</button>
             </form>
@@ -76,12 +118,12 @@ export async function render(root, { rerender, reloadSettings }) {
     <form class="card" data-form="planning">
       <header class="card-head"><h2>How Claude should plan</h2></header>
       <div class="grid-4">
-        <label>Longest session <small>(min)</small><input type="number" name="max_session_minutes" min="10" max="600" value="${p.max_session_minutes}" /></label>
-        <label>Shortest session <small>(min)</small><input type="number" name="min_session_minutes" min="5" max="600" value="${p.min_session_minutes}" /></label>
-        <label>Break between blocks <small>(min)</small><input type="number" name="buffer_minutes" min="0" max="120" value="${p.buffer_minutes}" /></label>
-        <label>Max planned per day <small>(min)</small><input type="number" name="max_planned_minutes_per_day" min="15" max="1440" value="${p.max_planned_minutes_per_day}" /></label>
+        <label><span>Longest session <small>(min)</small></span><input type="number" name="max_session_minutes" min="10" max="600" value="${p.max_session_minutes}" /></label>
+        <label><span>Shortest session <small>(min)</small></span><input type="number" name="min_session_minutes" min="5" max="600" value="${p.min_session_minutes}" /></label>
+        <label><span>Break between blocks <small>(min)</small></span><input type="number" name="buffer_minutes" min="0" max="120" value="${p.buffer_minutes}" /></label>
+        <label><span>Max planned per day <small>(min)</small></span><input type="number" name="max_planned_minutes_per_day" min="15" max="1440" value="${p.max_planned_minutes_per_day}" /></label>
       </div>
-      <label>Preferences for Claude <small>(plain English, included every time Claude plans)</small>
+      <label><span>Preferences for Claude <small>(plain English, included every time Claude plans)</small></span>
         <textarea name="preferences" rows="4" placeholder="e.g. I focus best on weekend mornings. Put admin tasks on weeknights. Never schedule more than one deep-work session on a weeknight.">${p.preferences}</textarea></label>
       <div class="row gap-s end"><button class="btn btn-primary" type="submit">Save planning preferences</button></div>
     </form>
@@ -99,7 +141,7 @@ export async function render(root, { rerender, reloadSettings }) {
       <header class="card-head">
         <div>
           <h2>Claude in Planager (Claude Code)</h2>
-          <p class="muted small">The <strong>Ask Claude</strong> panel runs Claude Code in the background on this computer, signed in with your Claude subscription. Claude gets only Planager's tools: no files, no shell, no web. Each message counts toward your plan's usage limits.</p>
+          <p class="muted small">The <strong>Ask Claude</strong> panel runs Claude Code in the background on this computer, signed in with your Claude subscription. Claude gets Planager's tools and can read the files you attach to tasks. It has no shell, no web and no access to anything else on your computer. Each message counts toward your plan's usage limits.</p>
         </div>
       </header>
       <div class="cc-status-slot">${claudeCodeStatus(null)}</div>
@@ -112,7 +154,7 @@ export async function render(root, { rerender, reloadSettings }) {
       <div class="grid-3">
         <label>Model<select name="model">${MODELS.map(([v, l]) => option(v, l, settings.assistant.model))}${
           settings.assistant.model && !MODELS.some(([v]) => v === settings.assistant.model) ? option(settings.assistant.model, settings.assistant.model, settings.assistant.model) : ''}</select></label>
-        <label class="span-2">Path to claude <small>(leave empty to find it automatically)</small>
+        <label class="span-2"><span>Path to claude <small>(leave empty to find it automatically)</small></span>
           <input name="claude_path" value="${settings.assistant.claude_path}" placeholder="Found automatically" spellcheck="false" /></label>
       </div>
       <div class="row gap-s end">
@@ -147,8 +189,9 @@ export async function render(root, { rerender, reloadSettings }) {
         <ul class="examples">
           <li>“Plan my unscheduled tasks for the next 10 days. The tax return is the priority.”</li>
           <li>“I missed yesterday's sessions. Mark them skipped and reschedule.”</li>
-          <li>“Break ‘Launch portfolio site’ into subtasks with estimates and link them to my portfolio goal.”</li>
+          <li>“Plan the ‘Launch portfolio site’ task. The brief is attached.”</li>
           <li>“I spent $64 on groceries and $18 on lunch today.”</li>
+          <li>“Estimate my monthly budget from my profile.”</li>
           <li>“Run my weekly review.”</li>
         </ul>
       </details>
@@ -164,6 +207,19 @@ export async function render(root, { rerender, reloadSettings }) {
     }
   };
   showStatus();
+
+  const appearance = root.querySelector('[data-section=appearance]');
+  appearance.addEventListener('change', async () => {
+    const next = { theme: appearance.querySelector('[name=theme]:checked').value, effects: appearance.querySelector('[name=effects]').checked };
+    applyAppearance(next);
+    appearance.querySelectorAll('.theme-pick').forEach((el) => el.classList.toggle('selected', el.querySelector('input').checked));
+    try {
+      await api.patch('/api/settings', { appearance: next });
+      await reloadSettings();
+    } catch (err) {
+      toast(err.message, { tone: 'danger' });
+    }
+  });
 
   root.querySelector('[data-form=assistant]').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -232,6 +288,8 @@ export async function render(root, { rerender, reloadSettings }) {
       rerender();
     },
     'copy-snippet': () => copyText(claude.snippet),
+    'add-repeat': () => openRecurringDialog({ date: todayISO(), onSaved: rerender }),
+    'edit-repeat': (el) => openRecurringDialog({ rule: repeats.find((r) => String(r.id) === el.dataset.id), onSaved: rerender }),
     'cc-recheck': () => showStatus(true),
     'cc-open': () => openAssistant(),
   });

@@ -21,6 +21,8 @@ const MIME = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.json': 'application/json',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
 };
 const MAX_BODY = 1024 * 1024;
 
@@ -35,14 +37,19 @@ function send(res, status, data, headers = {}) {
   res.end(body);
 }
 
+class TooLarge extends UserError {}
+
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
+    const tooLarge = () => new TooLarge(`request body too large (limit ${Math.round(limit / 1024 / 1024)} MB)`);
+    // Refuse on the declared size before reading, so the client still gets an answer.
+    if (Number(req.headers['content-length']) > limit) return reject(tooLarge());
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
       if (size > limit) {
-        reject(new UserError(`request body too large (limit ${Math.round(limit / 1024 / 1024)} MB)`));
+        reject(tooLarge());
         req.destroy();
       } else chunks.push(c);
     });
@@ -145,6 +152,7 @@ export function createServer(db, port, { assistant = new Assistant(db) } = {}) {
       const result = await route.handler(db, { params: route.params, query, body, raw, headers: req.headers, assistant });
       send(res, 200, result ?? { ok: true });
     } catch (err) {
+      if (err instanceof TooLarge) return send(res, 413, { error: err.message }, { Connection: 'close' });
       if (err instanceof UserError) return send(res, err.name === 'NotFoundError' ? 404 : 400, { error: err.message, details: err.details });
       console.error(err);
       send(res, 500, { error: 'internal error, see the terminal running Planager' });

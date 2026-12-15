@@ -1,64 +1,123 @@
-// Dialogs shared by several views: editing tasks and calendar blocks.
+// Dialogs shared by several views: tasks, the "how long did it take" prompt,
+// calendar blocks and recurring events.
 
 import { api } from './api.js';
-import { confirmDialog, fmtDate, fmtRange, html, openDialog, option, PRIORITY, raw, toast } from './ui.js';
+import { planTask } from './assistant.js';
+import {
+  bindDropZone, confirmDialog, duration, fileSize, fmtDate, fmtRange, html, openDialog, option, parseDuration,
+  PRIORITY, raw, toast, toastError,
+} from './ui.js';
 
 const blankToNull = (v) => (v === '' || v === undefined ? null : v);
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_FILES = 20;
+const READABLE = /\.(txt|md|markdown|csv|tsv|json|ya?ml|xml|html?|css|js|ts|py|rb|go|rs|java|c|cpp|h|sh|sql|log|ini|toml|png|jpe?g|gif|webp|pdf)$/i;
 
+function fileRow(f, { pending = false } = {}) {
+  const unreadable = !READABLE.test(f.name);
+  return html`
+    <li class="file ${unreadable ? 'file-unreadable' : ''}">
+      <span class="file-name">${pending ? f.name : html`<a href="${api.fileUrl(f.id)}" target="_blank" rel="noopener">${f.name}</a>`}</span>
+      <span class="file-meta">${fileSize(f.size)}${pending ? ' · not uploaded yet' : ''}${unreadable ? ' · Claude cannot read this type' : ''}</span>
+      <button type="button" class="icon-btn" data-remove-file="${pending ? `p${f.key}` : f.id}" aria-label="Remove ${f.name}">✕</button>
+    </li>`;
+}
+
+/**
+ * New or existing task. A new task can be saved on its own, or saved and
+ * handed to Claude to plan. Files picked for a new task upload after it saves.
+ */
 export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {}) {
   const [task, goals] = await Promise.all([
     id ? api.get(`/api/tasks/${id}`) : Promise.resolve({ priority: 2, ...defaults }),
     api.get('/api/goals', { status: 'active' }),
   ]);
-  const sessions = task.sessions ?? [];
+  let files = task.files ?? [];
+  const pending = [];
+  let seq = 0;
+  const open = !id || task.status === 'open';
+
   const body = html`
-    <label>Title<input name="title" required maxlength="200" value="${task.title ?? ''}" /></label>
+    <label>Title<input name="title" required maxlength="200" value="${task.title ?? ''}" autofocus /></label>
+    <label>What needs doing
+      <textarea name="description" rows="5" maxlength="20000" placeholder="What does done look like? Constraints, steps you already know, anything Claude should take into account.">${task.description ?? ''}</textarea></label>
+    <div class="field-label">Files <small>(Claude reads text, images and PDFs)</small></div>
+    <div class="drop-zone" tabindex="0" role="button" aria-label="Attach files">
+      <span>Drop files here, or click to attach</span>
+    </div>
+    <ul class="file-list"></ul>
     <div class="grid-3">
-      <label>Due date <small>(optional)</small><input type="date" name="due_date" value="${task.due_date ?? ''}" /></label>
-      <label>Estimate <small>(minutes)</small><input type="number" name="estimate_minutes" min="5" step="5" value="${task.estimate_minutes ?? ''}" placeholder="Unknown" /></label>
+      <label><span>Due date <small>(optional)</small></span><input type="date" name="due_date" value="${task.due_date ?? ''}" /></label>
+      <label><span>Your estimate <small>(optional)</small></span>
+        <input name="estimate" value="${task.estimate_minutes ? duration(task.estimate_minutes) : ''}" placeholder="e.g. 3h or 90" inputmode="text" /></label>
       <label>Priority<select name="priority">${[1, 2, 3, 4].map((p) => option(p, PRIORITY[p], task.priority))}</select></label>
     </div>
-    <div class="grid-2">
+    <div class="grid-3">
       <label>Goal<select name="goal_id">${option('', 'None', task.goal_id)}${goals.map((g) => option(g.id, g.title, task.goal_id))}</select></label>
       ${id ? html`<label>Status<select name="status">${['open', 'done', 'dropped'].map((s) => option(s, s[0].toUpperCase() + s.slice(1), task.status))}</select></label>` : ''}
+      ${id ? html`<label><span>Actual time <small>(when finished)</small></span>
+        <input name="actual" value="${task.actual_minutes ? duration(task.actual_minutes) : ''}" placeholder="e.g. 4h 15m" /></label>` : ''}
     </div>
-    <label>Notes<textarea name="notes" rows="3">${task.notes ?? ''}</textarea></label>
-    <label>Plan of attack <small>(Claude fills this in when it plans. Edit freely.)</small>
-      <textarea name="plan" rows="${task.plan ? 7 : 3}" class="mono">${task.plan ?? ''}</textarea></label>
-    ${sessions.length
-      ? html`<div class="field-label">Sessions</div>
-          <ul class="session-list">${sessions.map(
-            (s) => html`<li class="status-${s.status}">
-              <span>${fmtDate(s.start.slice(0, 10))} · ${fmtRange(s)}</span>
-              <span class="muted">${s.notes}</span>
-              <span class="badge ${s.source === 'claude' ? 'badge-claude' : ''}">${s.status}${s.source === 'claude' ? ' · Claude' : ''}</span>
-            </li>`,
-          )}</ul>`
+    ${id && task.claude_estimate_minutes
+      ? html`<p class="estimate-note"><span class="tag tag-claude">Claude's estimate ${duration(task.claude_estimate_minutes)}</span> ${task.estimate_note}</p>`
+      : ''}
+    ${id
+      ? html`<label><span>Work plan <small>(Claude writes this when it plans. Edit freely.)</small></span>
+          <textarea name="plan" rows="${task.plan ? 8 : 3}" class="mono">${task.plan ?? ''}</textarea></label>`
       : ''}
   `;
-  openDialog({
+
+  const buttons = open
+    ? [
+        { label: id ? 'Save' : 'Save only', value: 'save' },
+        { label: id ? 'Save and re-plan with Claude' : 'Save and plan with Claude', value: 'plan', cls: 'btn-claude' },
+      ]
+    : [{ label: 'Save', value: 'save', cls: 'btn-primary' }];
+
+  const { dlg } = openDialog({
     title: id ? 'Edit task' : 'New task',
     body,
     wide: true,
+    buttons,
     extraActions: id ? html`<button type="button" class="btn btn-ghost-danger" data-delete>Delete</button>` : '',
-    onSubmit: async (v) => {
+    onSubmit: async (v, action) => {
       const payload = {
         title: v.title,
-        notes: v.notes,
-        plan: v.plan,
+        description: v.description,
         due_date: blankToNull(v.due_date),
-        estimate_minutes: blankToNull(v.estimate_minutes) && Number(v.estimate_minutes),
+        estimate_minutes: parseDuration(v.estimate),
         priority: Number(v.priority),
         goal_id: blankToNull(v.goal_id) && Number(v.goal_id),
       };
-      if (id) payload.status = v.status;
+      if (id) {
+        payload.status = v.status;
+        payload.plan = v.plan;
+        payload.actual_minutes = parseDuration(v.actual);
+      }
+      if (payload.estimate_minutes !== null && payload.estimate_minutes < 5) throw new Error('An estimate under 5 minutes is not worth planning. Leave it empty instead.');
       const saved = id ? await api.patch(`/api/tasks/${id}`, payload) : await api.post('/api/tasks', payload);
-      toast(id ? 'Task saved' : 'Task added');
+      const failed = [];
+      for (const f of pending) {
+        try {
+          await api.upload(`/api/tasks/${saved.id}/files`, f.file);
+        } catch (err) {
+          failed.push(`${f.name}: ${err.message}`);
+        }
+      }
+      if (failed.length) {
+        toast(`Saved, but some files did not attach. ${failed.join(' ')}`, { tone: 'danger' });
+        onSaved?.(saved);
+        return;
+      }
+      if (action === 'plan') {
+        toast('Saved. Claude is planning it now.');
+        planTask(saved.id);
+      } else toast(id ? 'Task saved' : 'Task added');
       onSaved?.(saved);
     },
-    onOpen: (dlg, close) => {
-      dlg.querySelector('[data-delete]')?.addEventListener('click', async () => {
-        if (!(await confirmDialog(`Delete "${task.title}" and its sessions?`))) return;
+    onOpen: (d, close) => {
+      d.querySelector('[data-delete]')?.addEventListener('click', async () => {
+        if (!(await confirmDialog(`Delete "${task.title}", its sessions and its files?`))) return;
         await api.del(`/api/tasks/${id}`);
         close();
         toast('Task deleted');
@@ -66,59 +125,312 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
       });
     },
   });
+
+  const list = dlg.querySelector('.file-list');
+  const renderFiles = () => {
+    list.innerHTML = String(html`${files.map((f) => fileRow(f))}${pending.map((f) => fileRow(f, { pending: true }))}`);
+  };
+  renderFiles();
+
+  bindDropZone(dlg.querySelector('.drop-zone'), async (picked) => {
+    for (const file of picked) {
+      if (files.length + pending.length >= MAX_FILES) {
+        toastError(new Error(`A task can have at most ${MAX_FILES} files.`));
+        break;
+      }
+      if (file.size === 0) {
+        toastError(new Error(`${file.name} is empty.`));
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        toastError(new Error(`${file.name} is over 25 MB.`));
+        continue;
+      }
+      if (!id) {
+        pending.push({ key: ++seq, name: file.name, size: file.size, file });
+        continue;
+      }
+      try {
+        await api.upload(`/api/tasks/${id}/files`, file);
+      } catch (err) {
+        toastError(new Error(`${file.name}: ${err.message}`));
+      }
+    }
+    if (id) files = await api.get(`/api/tasks/${id}/files`);
+    renderFiles();
+  });
+
+  list.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-remove-file]');
+    if (!btn) return;
+    const key = btn.dataset.removeFile;
+    if (key.startsWith('p')) {
+      pending.splice(pending.findIndex((f) => `p${f.key}` === key), 1);
+    } else {
+      const f = files.find((x) => String(x.id) === key);
+      if (!(await confirmDialog(`Remove ${f.name} from this task? The copy Planager keeps is deleted.`, { confirmLabel: 'Remove' }))) return;
+      try {
+        await api.del(`/api/files/${key}`);
+        files = await api.get(`/api/tasks/${id}/files`);
+      } catch (err) {
+        toastError(err);
+      }
+    }
+    renderFiles();
+  });
 }
 
-export async function openBlockDialog({ block = null, date, kind = 'event', taskId = null, onSaved } = {}) {
-  const tasks = await api.get('/api/tasks', { status: 'open' });
-  const b = block ?? { kind, task_id: taskId, start: `${date}T18:00`, end: `${date}T19:00`, title: '', notes: '' };
-  const body = html`
-    <div class="segmented" role="radiogroup">
-      <label><input type="radio" name="kind" value="event" ${b.kind === 'event' ? raw('checked') : ''} ${block ? raw('disabled') : ''} />Event</label>
-      <label><input type="radio" name="kind" value="task" ${b.kind === 'task' ? raw('checked') : ''} ${block ? raw('disabled') : ''} />Work session</label>
+/**
+ * Marks a task done and asks how long it really took. Claude compares these
+ * times with the estimates the next time it plans. Resolves true if marked done.
+ */
+export function openDoneDialog(task, { onSaved } = {}) {
+  return new Promise((resolve) => {
+    const guess = task.actual_minutes ?? (task.done_minutes || task.effective_estimate_minutes || null);
+    const hints = [
+      task.estimate_minutes && `your estimate ${duration(task.estimate_minutes)}`,
+      task.claude_estimate_minutes && `Claude's ${duration(task.claude_estimate_minutes)}`,
+      task.done_minutes && `${duration(task.done_minutes)} in sessions marked done`,
+    ].filter(Boolean);
+    let done = false;
+    const { dlg } = openDialog({
+      title: 'Mark done',
+      body: html`
+        <p><strong>${task.title}</strong></p>
+        <label>How long did it really take, in total?
+          <input name="actual" value="${guess ? duration(guess) : ''}" placeholder="e.g. 2h 45m" autofocus /></label>
+        <p class="muted small">${hints.length ? html`For reference: ${hints.join(', ')}. ` : ''}Real times teach Claude how your estimates run, so its next plans fit better.</p>`,
+      buttons: [
+        { label: 'Done, no time', value: 'skip' },
+        { label: 'Save time and mark done', value: 'save', cls: 'btn-primary' },
+      ],
+      onSubmit: async (v, action) => {
+        const patch = { status: 'done' };
+        if (action === 'save') {
+          const m = parseDuration(v.actual);
+          if (!m) throw new Error('Enter a time, or choose "Done, no time".');
+          patch.actual_minutes = m;
+        }
+        await api.patch(`/api/tasks/${task.id}`, patch);
+        done = true;
+        toast('Done. Its future sessions were cleared.');
+      },
+    });
+    dlg.addEventListener('close', () => {
+      resolve(done);
+      onSaved?.(done);
+    });
+  });
+}
+
+// ---------- repeating events ----------
+
+const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const WEEKDAY_NAMES = { sun: 'Sun', mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat' };
+const ORDINALS = [[1, 'first'], [2, 'second'], [3, 'third'], [4, 'fourth'], [-1, 'last']];
+const LONG_DAY = { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' };
+
+function dayFacts(date) {
+  const d = new Date(`${date}T12:00`);
+  const key = WEEKDAY_KEYS[d.getDay()];
+  const n = Math.ceil(d.getDate() / 7);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() < 7;
+  return { key, dayOfMonth: d.getDate(), week: n > 4 || last ? -1 : n };
+}
+
+/** The repeat options, shared by the block dialog and the recurring event dialog. */
+function repeatFields(r, { allowNever }) {
+  const facts = dayFacts(r.start_date);
+  const freq = r.freq ?? (allowNever ? '' : 'weekly');
+  const days = r.weekdays?.length ? r.weekdays : [facts.key];
+  const byWeekday = r.freq === 'monthly' && !r.month_day && r.month_week;
+  return html`
+    <div class="grid-3">
+      <label>Repeats<select name="freq">
+        ${allowNever ? option('', 'Never', freq) : ''}
+        ${option('daily', 'Daily', freq)}${option('weekly', 'Weekly', freq)}${option('monthly', 'Monthly', freq)}
+      </select></label>
+      <label data-repeat>Every
+        <span class="inline-field"><select name="interval">${[1, 2, 3, 4, 5, 6, 8, 12].map((n) => option(n, n, r.interval ?? 1))}</select><span class="unit"></span></span></label>
+      <label data-repeat><span>Until <small>(optional)</small></span><input type="date" name="end_date" value="${r.end_date ?? ''}" /></label>
     </div>
-    <label data-for="task">Task<select name="task_id">${option('', 'No task (standalone block)', b.task_id)}${tasks.map((t) => option(t.id, t.title, b.task_id))}</select></label>
-    <label>Title <small data-for="task">(optional for a task session)</small><input name="title" maxlength="200" value="${b.title}" /></label>
+    <fieldset class="weekday-picks" data-repeat="weekly">
+      <legend>On</legend>
+      ${WEEKDAY_KEYS.map((k) => html`<label class="pick"><input type="checkbox" name="wd_${k}" ${days.includes(k) ? raw('checked') : ''} />${WEEKDAY_NAMES[k]}</label>`)}
+    </fieldset>
+    <fieldset class="month-mode" data-repeat="monthly">
+      <legend>On</legend>
+      <label class="pick"><input type="radio" name="month_mode" value="day" ${byWeekday ? '' : raw('checked')} />
+        day <input type="number" name="month_day" min="1" max="31" value="${r.month_day ?? facts.dayOfMonth}" class="narrow" aria-label="Day of month" /></label>
+      <label class="pick"><input type="radio" name="month_mode" value="weekday" ${byWeekday ? raw('checked') : ''} />
+        the <select name="month_week" aria-label="Which week">${ORDINALS.map(([v, l]) => option(v, l, r.month_week ?? facts.week))}</select>
+        <select name="month_weekday" aria-label="Weekday">${WEEKDAY_KEYS.map((k) => option(k, LONG_DAY[k], r.month_weekday ?? facts.key))}</select></label>
+      <p class="muted small">Day 29, 30 or 31 falls on the last day in shorter months.</p>
+    </fieldset>`;
+}
+
+const UNITS = { daily: ['day', 'days'], weekly: ['week', 'weeks'], monthly: ['month', 'months'] };
+
+function syncRepeat(dlg) {
+  const freq = dlg.querySelector('[name=freq]').value;
+  const n = Number(dlg.querySelector('[name=interval]').value);
+  const unit = dlg.querySelector('.unit');
+  if (unit && UNITS[freq]) unit.textContent = UNITS[freq][n === 1 ? 0 : 1];
+  dlg.querySelectorAll('[data-repeat]').forEach((el) => {
+    const want = el.dataset.repeat;
+    el.hidden = !freq || (want && want !== freq);
+  });
+}
+
+function readRepeat(v) {
+  const rule = { freq: v.freq, interval: Number(v.interval || 1), end_date: blankToNull(v.end_date) };
+  if (v.freq === 'weekly') {
+    rule.weekdays = WEEKDAY_KEYS.filter((k) => v[`wd_${k}`]);
+    if (!rule.weekdays.length) throw new Error('Pick at least one weekday.');
+  }
+  if (v.freq === 'monthly') {
+    if (v.month_mode === 'weekday') Object.assign(rule, { month_day: null, month_week: Number(v.month_week), month_weekday: v.month_weekday });
+    else Object.assign(rule, { month_day: Number(v.month_day), month_week: null, month_weekday: null });
+  }
+  return rule;
+}
+
+/** Create or edit a repeating event (blocked-out time that Claude plans around). */
+export function openRecurringDialog({ rule = null, date, start = '09:00', end = '10:00', onSaved } = {}) {
+  const r = rule ?? { title: '', freq: 'weekly', interval: 1, start_time: start, end_time: end, start_date: date, notes: '' };
+  const { dlg } = openDialog({
+    title: rule ? 'Edit repeating event' : 'New repeating event',
+    wide: true,
+    body: html`
+      <label>Title<input name="title" required maxlength="200" value="${r.title}" placeholder="e.g. Work, Gym, Class" autofocus /></label>
+      <div class="grid-3">
+        <label>Starts<input type="time" name="start_time" required value="${r.start_time}" /></label>
+        <label>Ends<input type="time" name="end_time" required value="${r.end_time}" /></label>
+        <label>First day<input type="date" name="start_date" required value="${r.start_date}" /></label>
+      </div>
+      ${repeatFields(r, { allowNever: false })}
+      <label>Notes<textarea name="notes" rows="2">${r.notes ?? ''}</textarea></label>
+      ${rule?.skip_dates?.length ? html`<p class="muted small">Skipped: ${rule.skip_dates.map((d) => fmtDate(d)).join(', ')}</p>` : ''}
+      <p class="muted small">Claude never schedules over this time. Events that run past midnight are not supported: split them into two.</p>`,
+    extraActions: rule ? html`<button type="button" class="btn btn-ghost-danger" data-delete>Delete series</button>` : '',
+    onSubmit: async (v) => {
+      const payload = { title: v.title, start_time: v.start_time, end_time: v.end_time, start_date: v.start_date, notes: v.notes, ...readRepeat(v) };
+      if (rule) await api.patch(`/api/recurring/${rule.id}`, payload);
+      else await api.post('/api/recurring', payload);
+      toast(rule ? 'Repeating event saved' : 'Repeating event added');
+      onSaved?.();
+    },
+    onOpen: (d, close) => {
+      d.querySelectorAll('[name=freq], [name=interval]').forEach((el) => el.addEventListener('change', () => syncRepeat(d)));
+      d.querySelector('[data-delete]')?.addEventListener('click', async () => {
+        if (!(await confirmDialog(`Delete every occurrence of "${rule.title}"?`))) return;
+        await api.del(`/api/recurring/${rule.id}`);
+        close();
+        toast('Deleted');
+        onSaved?.();
+      });
+    },
+  });
+  syncRepeat(dlg);
+}
+
+/** Click on one occurrence of a repeating event: skip that day, or edit the series. */
+export async function openOccurrenceDialog(occ, { onSaved } = {}) {
+  const rule = await api.get(`/api/recurring/${occ.recurring_id}`);
+  openDialog({
+    title: occ.title,
+    body: html`
+      <p>${fmtDate(occ.date, { weekday: 'long', month: 'long', day: 'numeric' })} · ${fmtRange(occ)}</p>
+      <p class="muted">${occ.summary}</p>
+      ${occ.notes ? html`<p>${occ.notes}</p>` : ''}`,
+    buttons: [
+      { label: 'Skip this day', value: 'skip' },
+      { label: 'Edit series', value: 'edit', cls: 'btn-primary' },
+    ],
+    cancelLabel: 'Close',
+    onSubmit: async (v, action) => {
+      if (action === 'skip') {
+        await api.post(`/api/recurring/${occ.recurring_id}/skip`, { date: occ.date });
+        toast(`Skipped ${occ.title} on ${fmtDate(occ.date)}. That time is free now.`);
+        onSaved?.();
+      } else if (rule) {
+        setTimeout(() => openRecurringDialog({ rule, onSaved }), 0);
+      }
+    },
+  });
+}
+
+// ---------- calendar blocks ----------
+
+const nextDay = (date) => {
+  const d = new Date(`${date}T12:00`);
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+export async function openBlockDialog({ block = null, date, start = '18:00', end = '19:00', kind = 'event', taskId = null, onSaved } = {}) {
+  const tasks = await api.get('/api/tasks', { status: 'open' });
+  const b = block ?? { kind, task_id: taskId, start: `${date}T${start}`, end: `${date}T${end}`, title: '', notes: '' };
+  const body = html`
+    ${block
+      ? ''
+      : html`<div class="segmented" role="radiogroup">
+          <label><input type="radio" name="kind" value="event" ${b.kind === 'event' ? raw('checked') : ''} />Event</label>
+          <label><input type="radio" name="kind" value="task" ${b.kind === 'task' ? raw('checked') : ''} />Work session</label>
+        </div>`}
+    <label data-for="task">Task<select name="task_id">${option('', 'Pick a task', b.task_id)}${tasks.map((t) => option(t.id, t.title, b.task_id))}</select></label>
+    <label>Title <small data-for="task">(optional for a work session)</small><input name="title" maxlength="200" value="${b.title}" /></label>
     <div class="grid-3">
       <label>Date<input type="date" name="date" required value="${b.start.slice(0, 10)}" /></label>
       <label>Start<input type="time" name="start" required value="${b.start.slice(11, 16)}" /></label>
       <label>End<input type="time" name="end" required value="${b.end.slice(11, 16)}" /></label>
     </div>
-    ${block ? html`<label>Status<select name="status">${['planned', 'done', 'skipped'].map((s) => option(s, s[0].toUpperCase() + s.slice(1), b.status))}</select></label>` : ''}
+    ${block ? '' : html`<div data-for="event">${repeatFields({ start_date: b.start.slice(0, 10) }, { allowNever: true })}</div>`}
+    ${block
+      ? html`<div class="grid-2">
+          <label>Status<select name="status">${['planned', 'done', 'skipped'].map((s) => option(s, s[0].toUpperCase() + s.slice(1), b.status))}</select></label>
+          ${b.kind === 'task'
+            ? html`<label class="check"><input type="checkbox" name="pinned" ${b.pinned ? raw('checked') : ''} /> Pinned <small>(Claude will not move or remove it)</small></label>`
+            : ''}
+        </div>`
+      : ''}
     <label>Notes<textarea name="notes" rows="3">${b.notes}</textarea></label>
-    ${block?.source === 'claude' ? html`<p class="muted small">Scheduled by Claude.</p>` : ''}
+    ${block?.source === 'claude' ? html`<p class="muted small">Scheduled by Claude${b.pinned ? ', then adjusted by you' : ''}.</p>` : ''}
   `;
-  openDialog({
-    title: block ? (b.kind === 'event' ? 'Edit event' : 'Edit session') : 'Add to calendar',
+  const { dlg } = openDialog({
+    title: block ? (b.kind === 'event' ? 'Edit event' : 'Edit work session') : 'Add to calendar',
     body,
+    wide: !block,
     extraActions: block ? html`<button type="button" class="btn btn-ghost-danger" data-delete>Delete</button>` : '',
     onSubmit: async (v) => {
       const k = block ? block.kind : v.kind;
-      let end = `${v.date}T${v.end}`;
-      if (v.end <= v.start) {
-        // Ends after midnight.
-        const d = new Date(`${v.date}T00:00`);
-        d.setDate(d.getDate() + 1);
-        end = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${v.end}`;
+      if (!block && k === 'event' && v.freq) {
+        if (v.end <= v.start) throw new Error('A repeating event must end after it starts on the same day.');
+        await api.post('/api/recurring', {
+          title: v.title, start_time: v.start, end_time: v.end, start_date: v.date, notes: v.notes, ...readRepeat(v),
+        });
+        toast('Repeating event added');
+        onSaved?.();
+        return;
       }
-      const payload = { title: v.title, start: `${v.date}T${v.start}`, end, notes: v.notes };
+      if (k === 'task' && !block && !v.task_id) throw new Error('Pick the task this session is for.');
+      if (k === 'event' && !v.title) throw new Error('Give the event a title.');
+      // An end time before the start means it runs past midnight.
+      const endAt = v.end <= v.start ? `${nextDay(v.date)}T${v.end}` : `${v.date}T${v.end}`;
+      const payload = { title: v.title, start: `${v.date}T${v.start}`, end: endAt, notes: v.notes };
       if (block) {
-        if (v.status) payload.status = v.status;
+        payload.status = v.status;
+        if (b.kind === 'task') payload.pinned = !!v.pinned;
         if (!payload.title) delete payload.title;
         await api.patch(`/api/blocks/${block.id}`, payload);
       } else {
-        await api.post('/api/blocks', { ...payload, kind: k, task_id: k === 'task' ? blankToNull(v.task_id) : null });
+        await api.post('/api/blocks', { ...payload, kind: k, task_id: k === 'task' ? Number(v.task_id) : null });
       }
       toast(block ? 'Saved' : 'Added to calendar');
       onSaved?.();
     },
-    onOpen: (dlg, close) => {
-      const sync = () => {
-        const k = block ? block.kind : dlg.querySelector('[name=kind]:checked').value;
-        dlg.querySelectorAll('[data-for=task]').forEach((el) => (el.hidden = k !== 'task'));
-      };
-      dlg.querySelectorAll('[name=kind]').forEach((r) => r.addEventListener('change', sync));
-      sync();
-      dlg.querySelector('[data-delete]')?.addEventListener('click', async () => {
+    onOpen: (d, close) => {
+      d.querySelector('[data-delete]')?.addEventListener('click', async () => {
         await api.del(`/api/blocks/${block.id}`);
         close();
         toast('Removed');
@@ -126,4 +438,13 @@ export async function openBlockDialog({ block = null, date, kind = 'event', task
       });
     },
   });
+  const sync = () => {
+    const k = block ? block.kind : dlg.querySelector('[name=kind]:checked').value;
+    dlg.querySelectorAll('[data-for=task]').forEach((el) => (el.hidden = k !== 'task'));
+    dlg.querySelectorAll('[data-for=event]').forEach((el) => (el.hidden = k !== 'event'));
+    if (!block) syncRepeat(dlg);
+  };
+  dlg.querySelectorAll('[name=kind]').forEach((r) => r.addEventListener('change', sync));
+  dlg.querySelectorAll('[name=freq], [name=interval]').forEach((el) => el.addEventListener('change', sync));
+  sync();
 }

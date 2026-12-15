@@ -17,7 +17,7 @@ import * as recurring from './core/recurring.js';
 import * as schedule from './core/schedule.js';
 import { updateSettings } from './core/settings.js';
 import * as tasks from './core/tasks.js';
-import { addDays, currentMonth, todayLocal } from './core/time.js';
+import { addDays, currentMonth, spanLabel, todayLocal } from './core/time.js';
 import { openDb } from './db.js';
 import {
   estimateBudgetPrompt, goalStepsPrompt, planPrompt, planTaskPrompt, reschedulePrompt, reviewLedgerPrompt, weeklyReviewPrompt,
@@ -75,6 +75,7 @@ const compactBlock = (b) => ({
   id: b.id,
   kind: b.kind,
   title: b.title,
+  when: spanLabel(b.start, b.end),
   start: b.start,
   end: b.end,
   minutes: b.minutes,
@@ -90,6 +91,7 @@ const compactOccurrence = (o) => ({
   kind: 'recurring',
   recurring_id: o.recurring_id,
   title: o.title,
+  when: spanLabel(o.start, o.end),
   start: o.start,
   end: o.end,
   minutes: o.minutes,
@@ -251,7 +253,8 @@ tool(
     description:
       'Everything on the calendar between two dates (inclusive): work sessions (kind "task"), one-off events (kind "event") and occurrences ' +
       'of recurring events (kind "recurring"). source "claude" means you scheduled it. pinned means the user placed or moved it: leave it alone. ' +
-      'status is planned, done or skipped.',
+      'status is planned, done or skipped. `when` is the day and time written out ("Wed 16 Dec 18:00-19:00"): copy it when you tell ' +
+      'the user about a day instead of working out weekdays yourself.',
     inputSchema: { start_date: date('First day'), end_date: date('Last day') },
     annotations: { readOnlyHint: true },
   },
@@ -266,7 +269,8 @@ tool(
     title: 'Find free slots',
     description:
       'Open time per day: availability windows minus blocks and recurring events (padded by the buffer) minus time already past, ' +
-      "plus each day's planned work minutes and remaining daily capacity. Schedule only inside these slots. Do not invent times.",
+      "plus each day's planned work minutes and remaining daily capacity. Schedule only inside these slots. Do not invent times. " +
+      "Each day's `label` (\"Wed 16 Dec\") is the weekday to use when you mention it.",
     inputSchema: {
       start_date: date('First day').optional().describe('Default today'),
       end_date: date('Last day').optional().describe('Default 6 days after start'),
@@ -288,7 +292,8 @@ tool(
       'Puts work sessions on the calendar. All-or-nothing: if any session is in the past, outside availability, overlaps a block, a recurring ' +
       'event or another session in the same call, or names a missing/closed task, nothing is written and every problem is listed so you can fix ' +
       "and retry. Warnings (not errors) for sessions longer than max_session_minutes, past a task's due date, or over the daily cap. " +
-      'Put what the session should accomplish in `notes`. The user can drag sessions around afterwards.',
+      'Put what the session should accomplish in `notes`. The user can drag sessions around afterwards. Each created session has a `when` ' +
+      'label: use it as written in your reply.',
     inputSchema: {
       sessions: z
         .array(

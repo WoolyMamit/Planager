@@ -1,14 +1,15 @@
 import { api } from './api.js';
 import { initAssistant, isOpen as assistantOpen, toggleAssistant } from './assistant.js';
 import { openBlockDialog, openTaskDialog } from './dialogs.js';
-import { setCurrency, toast, todayISO } from './ui.js';
+import { applyAppearance, setCurrency, toast, todayISO } from './ui.js';
 import * as budget from './views/budget.js';
 import * as goals from './views/goals.js';
 import * as month from './views/month.js';
 import * as settingsView from './views/settings.js';
 import * as tasks from './views/tasks.js';
+import * as week from './views/week.js';
 
-const VIEWS = { month, tasks, goals, budget, settings: settingsView };
+const VIEWS = { month, week, tasks, goals, budget, settings: settingsView };
 const main = document.getElementById('main');
 let settings = null;
 let currentView = null;
@@ -19,6 +20,7 @@ let pendingUpdate = false;
 async function reloadSettings() {
   settings = await api.get('/api/settings');
   setCurrency(settings.currency);
+  applyAppearance(settings.appearance);
 }
 
 function parseRoute() {
@@ -101,9 +103,21 @@ function bindShell() {
       toggleAssistant();
       return;
     }
-    const nav = { m: 'month', t: 'tasks', g: 'goals', b: 'budget' }[e.key];
+    const nav = { m: 'month', w: 'week', t: 'tasks', g: 'goals', b: 'budget', s: 'settings' }[e.key];
     if (nav) location.hash = `#/${nav}`;
   });
+  // Claude started or finished something: views that show its progress refresh.
+  window.addEventListener('planager:assistant', () => {
+    if (['tasks', 'week'].includes(currentView) && !busy()) render();
+  });
+  // The sidebar clock.
+  const tick = () => {
+    const d = new Date();
+    document.querySelector('.clock-time').textContent = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    document.querySelector('.clock-date').textContent = d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  };
+  tick();
+  setInterval(tick, 15_000);
   // Refresh "today" markers if the app stays open past midnight.
   let day = todayISO();
   setInterval(() => {

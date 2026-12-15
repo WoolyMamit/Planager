@@ -82,7 +82,7 @@ export function fmtTime(dt) {
   return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
-export const fmtRange = (b) => `${fmtTime(b.start)}–${fmtTime(b.end)}`;
+export const fmtRange = (b) => `${fmtTime(b.start)} - ${fmtTime(b.end)}`;
 
 export function duration(mins) {
   if (mins == null) return '';
@@ -92,6 +92,25 @@ export function duration(mins) {
   if (!h) return `${m}m`;
   return m ? `${h}h ${m}m` : `${h}h`;
 }
+
+/**
+ * Reads what people type for a length of time: "90", "1.5h", "1h 30m",
+ * "2 hours", "45 min". A bare number is minutes. Returns minutes, or null for
+ * blank. Throws on anything it cannot read.
+ */
+export function parseDuration(text) {
+  const t = String(text ?? '').trim().toLowerCase();
+  if (!t) return null;
+  if (/^\d+$/.test(t)) return Number(t);
+  const m = t.match(/^(?:(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours))?\s*(?:(\d+)\s*(?:m|min|mins|minute|minutes))?$/);
+  if (!m || (!m[1] && !m[2])) throw new Error(`Could not read "${text}" as a length of time. Try 90, 1.5h or 1h 30m.`);
+  return Math.round(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0));
+}
+
+export const fileSize = (bytes) =>
+  bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+export const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 /** "today", "tomorrow", "in 3 days", "2 days ago", else a short date */
 export function relativeDay(date) {
@@ -166,7 +185,7 @@ export const toastError = (err) => toast(err?.message ?? String(err), { tone: 'd
  * Opens a modal form. `onSubmit(values, submitter)` may return a promise; if it
  * throws, the error is shown in the dialog and it stays open.
  */
-export function openDialog({ title, body, submitLabel = 'Save', onSubmit, extraActions = '', wide = false, onOpen }) {
+export function openDialog({ title, body, submitLabel = 'Save', buttons = null, onSubmit, extraActions = '', wide = false, onOpen, cancelLabel = 'Cancel' }) {
   const dlg = document.createElement('dialog');
   dlg.className = wide ? 'wide' : '';
   dlg.innerHTML = String(html`
@@ -176,8 +195,12 @@ export function openDialog({ title, body, submitLabel = 'Save', onSubmit, extraA
       <p class="form-error" hidden></p>
       <footer>
         <div class="footer-left">${extraActions}</div>
-        <button type="button" class="btn" data-close>Cancel</button>
-        ${onSubmit ? html`<button type="submit" class="btn btn-primary" value="submit">${submitLabel}</button>` : ''}
+        <button type="button" class="btn" data-close>${cancelLabel}</button>
+        ${onSubmit
+          ? buttons
+            ? buttons.map((b) => html`<button type="submit" class="btn ${b.cls ?? ''}" value="${b.value}">${b.label}</button>`)
+            : html`<button type="submit" class="btn btn-primary" value="submit">${submitLabel}</button>`
+          : ''}
       </footer>
     </form>`);
   document.body.append(dlg);
@@ -201,7 +224,7 @@ export function openDialog({ title, body, submitLabel = 'Save', onSubmit, extraA
     const btns = form.querySelectorAll('button');
     btns.forEach((b) => (b.disabled = true));
     try {
-      const result = await onSubmit(formValues(form), e.submitter, form);
+      const result = await onSubmit(formValues(form), e.submitter?.value ?? 'submit', form, dlg);
       if (result !== false) close();
     } catch (err) {
       errorEl.textContent = err.message;
@@ -212,7 +235,7 @@ export function openDialog({ title, body, submitLabel = 'Save', onSubmit, extraA
   });
   dlg.showModal();
   onOpen?.(dlg, close);
-  dlg.querySelector('input:not([type=hidden]), textarea, select')?.focus();
+  dlg.querySelector('[autofocus], input:not([type=hidden]):not([type=file]), textarea, select')?.focus();
   return { dlg, close };
 }
 
@@ -256,5 +279,53 @@ export function onActions(root, handlers) {
     } catch (err) {
       toastError(err);
     }
+  });
+}
+
+// ---------- appearance ----------
+
+/** Applies the theme and screen effects from settings.appearance. */
+export function applyAppearance(appearance = {}) {
+  const root = document.documentElement;
+  root.dataset.theme = appearance.theme || 'green';
+  root.dataset.effects = appearance.effects === false ? 'off' : 'on';
+}
+
+// ---------- files ----------
+
+/**
+ * Makes an element accept dropped files and open a file picker on click.
+ * Calls onFiles with an array of File objects.
+ */
+export function bindDropZone(zone, onFiles) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = true;
+  input.hidden = true;
+  zone.append(input);
+  input.addEventListener('change', () => {
+    if (input.files.length) onFiles([...input.files]);
+    input.value = '';
+  });
+  zone.addEventListener('click', (e) => {
+    if (e.target === input || (e.target.closest('button, a') && e.target !== zone)) return;
+    input.click();
+  });
+  zone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      input.click();
+    }
+  });
+  zone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    zone.classList.add('dragging');
+  });
+  zone.addEventListener('dragleave', () => zone.classList.remove('dragging'));
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.classList.remove('dragging');
+    const list = [...(e.dataTransfer?.files ?? [])];
+    if (list.length) onFiles(list);
   });
 }

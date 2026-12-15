@@ -11,7 +11,7 @@ import { createRecurring, occurrences, skipOccurrence } from '../src/core/recurr
 import { createBlock, findFreeSlots, removeBlocks, scheduleSessions, updateBlock } from '../src/core/schedule.js';
 import { updateSettings } from '../src/core/settings.js';
 import { createTask, estimationHistory, getTask, listTasks, updateTask } from '../src/core/tasks.js';
-import { parseDateTime } from '../src/core/time.js';
+import { dayLabel, parseDateTime, spanLabel } from '../src/core/time.js';
 
 // Tuesday 2026-12-15 10:00 local.
 const clock = new Date(2026, 11, 15, 10, 0);
@@ -361,5 +361,14 @@ describe('planner context', () => {
     assert.equal(ctx.weekday, 'tue');
     assert.equal(ctx.tasks.overdue.length, 1);
     assert.equal(ctx.unconfirmed_past_sessions.length, 1);
+  });
+});
+
+describe('day labels for Claude', () => {
+  it('writes out the weekday so Claude does not have to work it out', () => {
+    assert.equal(dayLabel('2026-12-16'), 'Wed 16 Dec');
+    assert.equal(dayLabel('2024-02-29'), 'Thu 29 Feb');
+    assert.equal(spanLabel('2026-12-16T18:00', '2026-12-16T19:30'), 'Wed 16 Dec 18:00-19:30');
+    assert.equal(spanLabel('2026-12-18T23:00', '2026-12-19T01:00'), 'Fri 18 Dec 23:00-Sat 19 Dec 01:00');
   });
 });

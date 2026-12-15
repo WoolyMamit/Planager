@@ -37,6 +37,7 @@ export const routes = [
 
   ['GET', '/api/recurring', (db) => recurring.listRecurring(db)],
   ['POST', '/api/recurring', (db, { body }) => recurring.createRecurring(db, body)],
+  ['GET', '/api/recurring/:id', (db, { params }) => recurring.getRecurring(db, params.id)],
   ['PATCH', '/api/recurring/:id', (db, { params, body }) => recurring.updateRecurring(db, params.id, body)],
   ['DELETE', '/api/recurring/:id', (db, { params }) => recurring.deleteRecurring(db, params.id)],
   ['POST', '/api/recurring/:id/skip', (db, { params, body }) => recurring.skipOccurrence(db, params.id, body.date, { restore: !!body.restore })],

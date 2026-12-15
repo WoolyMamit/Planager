@@ -1,35 +1,44 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="green" data-effects="on">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Planager</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <div class="shell">
       <nav class="sidebar" aria-label="Main">
         <div class="brand">
-          <img src="/favicon.svg" alt="" width="24" height="24" />
-          <span>Planager</span>
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <g fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="16" cy="16" rx="12" ry="4.6" transform="rotate(-28 16 16)" /><ellipse cx="16" cy="16" rx="12" ry="4.6" transform="rotate(32 16 16)" /></g>
+            <circle cx="16" cy="16" r="3.6" fill="currentColor" /><circle class="brand-spark" cx="26.4" cy="10.3" r="1.7" />
+          </svg>
+          <div>
+            <span class="brand-name">Planager</span>
+            <span class="brand-sub">Model 26 planning unit</span>
+          </div>
         </div>
         <ul class="nav">
-          <li><a href="#/month" data-view="month"><span class="nav-icon" aria-hidden="true">▦</span>Month</a></li>
-          <li><a href="#/tasks" data-view="tasks"><span class="nav-icon" aria-hidden="true">☑</span>Tasks</a></li>
-          <li><a href="#/goals" data-view="goals"><span class="nav-icon" aria-hidden="true">◎</span>Goals</a></li>
-          <li><a href="#/budget" data-view="budget"><span class="nav-icon" aria-hidden="true">$</span>Budget</a></li>
-          <li><a href="#/settings" data-view="settings"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</a></li>
+          <li><a href="#/month" data-view="month"><span class="nav-key" aria-hidden="true">M</span>Month</a></li>
+          <li><a href="#/week" data-view="week"><span class="nav-key" aria-hidden="true">W</span>Week</a></li>
+          <li><a href="#/tasks" data-view="tasks"><span class="nav-key" aria-hidden="true">T</span>Tasks</a></li>
+          <li><a href="#/goals" data-view="goals"><span class="nav-key" aria-hidden="true">G</span>Goals</a></li>
+          <li><a href="#/budget" data-view="budget"><span class="nav-key" aria-hidden="true">B</span>Budget</a></li>
+          <li><a href="#/settings" data-view="settings"><span class="nav-key" aria-hidden="true">S</span>Settings</a></li>
         </ul>
         <div class="sidebar-actions">
-          <button class="btn btn-claude btn-block" id="open-assistant" title="Ask Claude (C)" aria-controls="assistant">✦ Ask Claude</button>
+          <button class="btn btn-claude btn-block" id="open-assistant" title="Ask Claude (C)" aria-controls="assistant">Ask Claude</button>
           <button class="btn btn-primary btn-block" id="quick-task" title="New task (N)">+ Task</button>
           <button class="btn btn-block" id="quick-event">+ Calendar block</button>
         </div>
-        <p class="sidebar-foot">
-          <span class="offline-note">Server not reachable</span>
-          <span class="shortcut-note">Keys: N new task · C Claude · M T G B switch pages</span>
-        </p>
+        <div class="sidebar-foot">
+          <div class="clock" aria-hidden="true"><span class="clock-time"></span><span class="clock-date"></span></div>
+          <p class="link-status"><span class="lamp"></span><span class="online-note">Linked</span><span class="offline-note">Server not reachable</span></p>
+          <p class="shortcut-note">N new task · C Claude · letters switch pages</p>
+        </div>
       </nav>
       <main id="main" tabindex="-1"></main>
       <aside id="assistant" class="assistant" aria-label="Claude" hidden></aside>

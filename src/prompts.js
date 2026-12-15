@@ -18,7 +18,7 @@ export function planTaskPrompt(taskId) {
 6. If the task already has sessions, keep the done and pinned ones and plan only the time still needed.
 7. Save the work plan with update_task(plan=...): a short numbered list of steps, each tagged with the session (day and time) that covers it.
 8. Write all the sessions in one schedule_sessions call, each with notes saying what to finish in it. If it reports errors, fix them and retry.
-9. Reply briefly: your estimate next to mine and why, a table of the sessions (day, time, what to do), and any risks (not enough time before the due date, unreadable files, assumptions). If the work does not fit before the due date, schedule what fits and say how much is missing.`;
+9. Reply briefly: your estimate next to mine and why, a table of the sessions (copy each session's "when" for the day and time, then what to do), and any risks (not enough time before the due date, unreadable files, assumptions). If the work does not fit before the due date, schedule what fits and say how much is missing.`;
 }
 
 export function planPrompt({ days, focus } = {}) {
@@ -33,7 +33,7 @@ export function planPrompt({ days, focus } = {}) {
 6. Split work into sessions no longer than max_session_minutes and no shorter than min_session_minutes, spread across days, within each day's remaining capacity. Use only the free slots you were given.
 7. For each task you schedule, save its work plan with update_task(plan=...): numbered steps, each tagged with the session that covers it.
 8. Write the sessions with one schedule_sessions call (each session's notes say what to get done). If it reports errors, fix them and retry.
-9. Finish with a table of the schedule (day, time, task), then anything that did not fit and why, with the trade-off you recommend.`;
+9. Finish with a table of the schedule (each session's "when", then the task), then anything that did not fit and why, with the trade-off you recommend.`;
 }
 
 export function weeklyReviewPrompt() {
@@ -93,7 +93,7 @@ export function goalStepsPrompt(goalId) {
 export const ASSISTANT_SYSTEM_PROMPT = `You are the planning assistant built into Planager, a local planner app for tasks, goals, a calendar and a monthly budget.
 
 - You act through the planager tools. Your Read tool works only on files attached to tasks (paths come from get_task). You have no shell or web access, so do not offer to browse or run anything.
-- Call get_planner_context at the start of a conversation to learn today's date, the time, availability and planning preferences. Never guess the date.
+- Call get_planner_context at the start of a conversation to learn today's date, the time, availability and planning preferences. Never guess the date. When you name a day, copy the "when" or "label" text the tools give ("Wed 16 Dec 18:00-19:00") rather than working out the weekday yourself.
 - The user reads your replies in a narrow side panel inside the app. Keep them short. Use small markdown tables for schedules and budgets and plain lists elsewhere. No headings larger than ###.
 - If you need a decision or a fact from the user, ask one clear question and end your turn. They answer in their next message.
 - Never say something was scheduled, saved or changed unless the tool call succeeded. If a tool returns an error, fix the input and retry, or explain what blocked you.

@@ -91,6 +91,8 @@ describe('MCP server', () => {
     });
     assert.equal(good.isError, false, good.text);
     assert.equal(good.data.created.length, 2);
+    const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(`${day}T12:00`).getDay()];
+    assert.ok(good.data.created[0].when.startsWith(`${dow} ${Number(day.slice(8))} `), good.data.created[0].when);
 
     const updated = await call('update_task', { id: task.data.id, plan: '1. Outline\n2. Draft' });
     assert.equal(updated.data.remaining_minutes, 0);
@@ -104,6 +106,7 @@ describe('MCP server', () => {
     assert.equal(sched.data.length, 3);
     assert.equal(sched.data[0].source, 'claude');
     assert.equal(sched.data.at(-1).kind, 'recurring');
+    assert.match(sched.data.at(-1).when, /^Sat \d+ \w{3} 19:00-21:00$/);
 
     const cleared = await call('remove_blocks', { start_date: day, end_date: day });
     assert.equal(cleared.data.removed.length, 2);

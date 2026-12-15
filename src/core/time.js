@@ -112,6 +112,21 @@ export function weekdayKey(date) {
   return WEEKDAYS[new Date(y, m - 1, d).getDay()];
 }
 
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "Wed 16 Dec". Given to Claude so it copies weekdays instead of working them out (and getting them wrong). */
+export function dayLabel(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  return `${DAY_NAMES[new Date(y, m - 1, d).getDay()]} ${d} ${MONTH_NAMES[m - 1]}`;
+}
+
+/** "Wed 16 Dec 18:00-19:00", or with the end day spelled out when it is another day. */
+export function spanLabel(start, end) {
+  const endPart = end.slice(0, 10) === start.slice(0, 10) ? end.slice(11, 16) : `${dayLabel(end.slice(0, 10))} ${end.slice(11, 16)}`;
+  return `${dayLabel(start.slice(0, 10))} ${start.slice(11, 16)}-${endPart}`;
+}
+
 export function dateOf(dateTime) {
   return dateTime.slice(0, 10);
 }

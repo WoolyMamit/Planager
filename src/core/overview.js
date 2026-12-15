@@ -7,7 +7,7 @@ import { describeRule, listRecurring, occurrences } from './recurring.js';
 import { listBlocks, unconfirmedSessions } from './schedule.js';
 import { getSettings } from './settings.js';
 import { estimationHistory, listTasks } from './tasks.js';
-import { addDays, monthBounds, nowLocal, parseDate, parseMonth, timeZoneName, todayLocal, weekdayKey } from './time.js';
+import { addDays, dayLabel, monthBounds, nowLocal, parseDate, parseMonth, timeZoneName, todayLocal, weekdayKey } from './time.js';
 
 /** Everything the calendar grid needs for the days [from, to]. */
 export function getCalendar(db, from, to, { clock } = {}) {
@@ -96,6 +96,7 @@ export function plannerContext(db, { clock } = {}) {
   return {
     now: nowLocal(clock),
     today,
+    today_label: dayLabel(today),
     weekday: weekdayKey(today),
     time_zone: timeZoneName(),
     availability: settings.availability,

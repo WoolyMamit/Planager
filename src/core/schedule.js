@@ -5,10 +5,7 @@ import { transaction } from '../db.js';
 import { NotFoundError, UserError } from './errors.js';
 import { occurrences } from './recurring.js';
 import { getSettings } from './settings.js';
-import {
-  addDays, atMinute, dateOf, eachDay, minuteOfDay, minutesBetween, nowLocal,
-  parseClock, parseDate, parseDateTime, weekdayKey,
-} from './time.js';
+import { addDays, atMinute, dateOf, dayLabel, eachDay, minuteOfDay, minutesBetween, nowLocal, parseClock, parseDate, parseDateTime, weekdayKey } from './time.js';
 import { has, int, oneOf, str } from './validate.js';
 
 const BLOCK_SELECT = `
@@ -119,6 +116,7 @@ export function findFreeSlots(db, from, to, { minMinutes, clock } = {}) {
     const planned = plannedByDay[day] ?? 0;
     days.push({
       date: day,
+      label: dayLabel(day),
       weekday: weekdayKey(day),
       availability: (settings.availability[weekdayKey(day)] ?? []).map(([s, e]) => `${s}-${e}`),
       planned_task_minutes: planned,
