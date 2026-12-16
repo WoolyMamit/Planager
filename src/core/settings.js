@@ -45,6 +45,10 @@ export const DEFAULT_SETTINGS = {
     theme: 'verdigris',
     effects: true,
   },
+  // Calendar display options. Daily spending is hidden unless you turn it on.
+  calendar: {
+    show_spending: false,
+  },
 };
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -179,6 +183,13 @@ export function updateSettings(db, patch) {
         const a = { ...current.appearance, ...(value ?? {}) };
         if (!THEMES.includes(a.theme)) throw new UserError(`theme must be one of ${THEMES.join(', ')}`);
         next.appearance = { theme: a.theme, effects: !!a.effects };
+        break;
+      }
+      case 'calendar': {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new UserError('calendar must be an object');
+        const c = { ...current.calendar, ...value };
+        if (typeof c.show_spending !== 'boolean') throw new UserError('calendar.show_spending must be true or false');
+        next.calendar = { show_spending: c.show_spending };
         break;
       }
       default:

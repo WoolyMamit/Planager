@@ -1,6 +1,7 @@
 // Goals: looser than tasks. A direction you are working toward, which may
 // never have a finish line. Progress shows as check-in notes, time invested
 // through linked tasks and, only if you want one, a number.
+// The page is a set of cards. Opening one shows its full record.
 
 import { api } from '../api.js';
 import { openAssistant } from '../assistant.js';
@@ -11,15 +12,16 @@ import {
 } from '../ui.js';
 
 const fmtNum = (n) => (Number.isInteger(n) ? n.toLocaleString() : Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }));
+let showClosed = false;
 
 function goalForm(g = {}) {
   const measured = !!g.measurable;
   return html`
     <label>Goal<input name="title" required maxlength="200" value="${g.title ?? ''}" placeholder="e.g. Get comfortable speaking Spanish" autofocus /></label>
     <label>What you are working toward, and why
-      <textarea name="description" rows="4" maxlength="8000" placeholder="What would progress look like? What matters about it? Claude reads this when it suggests next steps.">${g.description ?? ''}</textarea></label>
+      <textarea name="description" rows="4" maxlength="8000" placeholder="What would progress look like? Claude reads this when it suggests next steps.">${g.description ?? ''}</textarea></label>
     <label><span>Target date <small>(optional)</small></span><input type="date" name="target_date" value="${g.target_date ?? ''}" /></label>
-    <label class="check"><input type="checkbox" name="measured" ${measured ? raw('checked') : ''} /> Track a number too <small class="muted">(only if the goal has one, like miles run or money saved)</small></label>
+    <label class="check"><input type="checkbox" name="measured" ${measured ? raw('checked') : ''} /> Track a number too <small class="muted">(miles run, money saved)</small></label>
     <div class="grid-3" data-for="measured">
       <label>Current<input type="number" step="any" name="current_value" value="${g.current_value ?? 0}" /></label>
       <label>Target<input type="number" step="any" min="0" name="target_value" value="${g.target_value ?? ''}" /></label>
@@ -47,86 +49,97 @@ function payload(v) {
   return p;
 }
 
-function goalRow(g, selectedId) {
+function checkinDialog(goal, onSaved) {
+  openDialog({
+    title: `Check in: ${goal.title}`,
+    body: html`
+      <label>How is it going?<textarea name="note" rows="4" maxlength="4000" required placeholder="What happened, what is next?" autofocus></textarea></label>
+      <label>Date<input type="date" name="date" value="${todayISO()}" /></label>`,
+    submitLabel: 'Save check-in',
+    onSubmit: async (v) => {
+      if (!v.note) throw new Error('Write a line about how it is going.');
+      await api.post(`/api/goals/${goal.id}/checkins`, { note: v.note, date: v.date || undefined });
+      toast('Checked in');
+      onSaved();
+    },
+  });
+}
+
+function goalCard(g) {
+  const progress = g.measurable
+    ? html`${progressBar(g.progress, { tone: 'goal' })}<p class="small muted">${fmtNum(g.current_value)} of ${fmtNum(g.target_value)} ${g.unit}</p>`
+    : '';
   return html`
-    <li class="goal-row ${g.id === selectedId ? 'selected' : ''} ${g.status !== 'active' ? 'is-closed' : ''}">
-      <a href="#/goals/${g.id}">
-        <span class="goal-title">${g.title}</span>
-        <span class="task-meta">
-          ${g.target_date ? html`<span class="chip">${relativeDistance(g.target_date)}</span>` : ''}
-          ${g.invested_minutes ? html`<span class="chip">${duration(g.invested_minutes)} invested</span>` : ''}
-          ${g.last_checkin ? html`<span class="chip chip-muted">checked in ${relativeDay(g.last_checkin)}</span>` : html`<span class="chip chip-muted">no check-ins</span>`}
-          ${g.status !== 'active' ? html`<span class="chip">${g.status}</span>` : ''}
-        </span>
-        ${g.progress != null ? progressBar(g.progress, { tone: 'goal' }) : ''}
-      </a>
+    <li class="goal-card card ${g.status !== 'active' ? 'is-closed' : ''}">
+      <a class="goal-card-title" href="#/goals/${g.id}">${g.title}</a>
+      <div class="task-meta">
+        ${g.status !== 'active' ? html`<span class="chip">${g.status === 'completed' ? 'Achieved' : 'Archived'}</span>` : ''}
+        ${g.target_date && g.status === 'active' ? html`<span class="chip">Target ${relativeDistance(g.target_date)}</span>` : ''}
+        ${g.invested_minutes ? html`<span class="chip">${duration(g.invested_minutes)} invested</span>` : ''}
+        ${g.tasks_open ? html`<span class="chip">${plural(g.tasks_open, 'open task')}</span>` : ''}
+      </div>
+      ${progress}
+      <p class="goal-card-last">${g.last_checkin
+        ? html`<span class="muted small">Last check-in ${relativeDay(g.last_checkin)}</span>${g.last_note ? html`<span class="goal-card-note">${g.last_note}</span>` : ''}`
+        : html`<span class="muted small">No check-ins yet</span>`}</p>
+      ${g.status === 'active' ? html`<div class="row gap-s"><button class="btn btn-small" data-action="checkin" data-id="${g.id}">Check in</button><a class="btn btn-small btn-ghost" href="#/goals/${g.id}">Open</a></div>` : ''}
     </li>`;
 }
 
 function readout(label, value, foot = '') {
-  return html`<div class="readout"><div class="readout-label">${label}</div><div class="readout-value">${value || '--'}</div>${foot ? html`<div class="readout-foot">${foot}</div>` : ''}</div>`;
+  return html`<div class="readout"><div class="readout-label">${label}</div><div class="readout-value">${value}</div>${foot ? html`<div class="readout-foot">${foot}</div>` : ''}</div>`;
 }
 
 function detail(g) {
-  if (!g) {
-    return html`
-      <aside class="goal-detail card empty-detail">
-        <h2>Goals without a finish line</h2>
-        <p>A goal is a direction, not a checklist. "Get fitter" or "Write more" may never be done, and that is fine.</p>
-        <ol class="steps">
-          <li><strong>Describe it.</strong> What you are working toward and why. A number is optional.</li>
-          <li><strong>Check in.</strong> A line now and then on how it is going. That is the main record of progress.</li>
-          <li><strong>Link tasks.</strong> Concrete work toward it counts as time invested once you mark sessions done.</li>
-          <li><strong>Ask Claude for next steps.</strong> It reads your description and check-ins and suggests a few small tasks, then waits for your go-ahead.</li>
-        </ol>
-        <button class="btn btn-primary" data-action="new">+ New goal</button>
-      </aside>`;
-  }
   const open = g.tasks.filter((t) => t.status === 'open');
   const finished = g.tasks.filter((t) => t.status !== 'open');
+  const readouts = [
+    g.invested_minutes && readout('Time invested', duration(g.invested_minutes), 'through linked tasks'),
+    g.invested_minutes_this_month && readout('This month', duration(g.invested_minutes_this_month)),
+    g.tasks_total && readout('Linked tasks', `${g.tasks_done} of ${g.tasks_total}`, 'done'),
+    g.checkin_count && readout('Check-ins', String(g.checkin_count), g.last_checkin ? `last ${relativeDay(g.last_checkin)}` : ''),
+  ].filter(Boolean);
   return html`
-    <aside class="goal-detail card">
+    <a class="back-link" href="#/goals">‹ All goals</a>
+    <article class="goal-detail card">
       <header class="detail-head">
         <div>
           <h2>${g.title}</h2>
           <div class="task-meta">
-            ${g.target_date ? html`<span class="chip">Target ${fmtDate(g.target_date, { month: 'short', day: 'numeric', year: 'numeric' })}, ${relativeDistance(g.target_date)}</span>` : html`<span class="chip chip-muted">No target date</span>`}
-            ${g.status !== 'active' ? html`<span class="chip">${g.status}</span>` : ''}
+            ${g.target_date ? html`<span class="chip">Target ${fmtDate(g.target_date, { month: 'short', day: 'numeric', year: 'numeric' })}, ${relativeDistance(g.target_date)}</span>` : ''}
+            ${g.status !== 'active' ? html`<span class="chip">${g.status === 'completed' ? 'Achieved' : 'Archived'}</span>` : ''}
           </div>
         </div>
         <div class="row gap-s wrap">
-          <button class="btn btn-small" data-action="edit" data-id="${g.id}">Edit</button>
           ${g.status === 'active'
-            ? html`<button class="btn btn-small btn-claude" data-action="next-steps" data-id="${g.id}">Next steps with Claude</button>
-                   <button class="btn btn-small" data-action="status" data-status="completed" data-id="${g.id}">Achieved</button>
+            ? html`<button class="btn btn-small btn-claude" data-action="next-steps" data-id="${g.id}">Suggest next steps</button>
+                   <button class="btn btn-small" data-action="status" data-status="completed" data-id="${g.id}">Mark achieved</button>
                    <button class="btn btn-small btn-ghost" data-action="status" data-status="archived" data-id="${g.id}">Archive</button>`
             : html`<button class="btn btn-small" data-action="status" data-status="active" data-id="${g.id}">Reopen</button>`}
+          <button class="btn btn-small" data-action="edit" data-id="${g.id}">Edit</button>
         </div>
       </header>
 
-      <div class="readouts">
-        ${readout('Time invested', duration(g.invested_minutes) || '0m', 'from linked tasks')}
-        ${readout('This month', duration(g.invested_minutes_this_month) || '0m')}
-        ${readout('Linked tasks', g.tasks_total ? `${g.tasks_done}/${g.tasks_total}` : '0', g.tasks_total ? 'done' : '')}
-        ${readout('Check-ins', String(g.checkin_count), g.last_checkin ? `last ${relativeDay(g.last_checkin)}` : '')}
-      </div>
+      ${readouts.length ? html`<div class="readouts">${readouts}</div>` : ''}
 
       ${g.measurable
         ? html`<div class="measure">
-            <div class="measure-head"><span class="readout-label">Measure</span><strong>${fmtNum(g.current_value)}</strong> of ${fmtNum(g.target_value)} ${g.unit}</div>
+            <div class="measure-head"><strong>${fmtNum(g.current_value)}</strong> of ${fmtNum(g.target_value)} ${g.unit}</div>
             ${progressBar(g.progress, { tone: 'goal' })}
             ${g.status === 'active'
               ? html`<form class="row gap-s" data-form="log">
                   <input type="number" step="any" name="amount" placeholder="amount" aria-label="Amount" class="w-small" required />
-                  <button class="btn btn-small" name="mode" value="add">Add</button>
-                  <button class="btn btn-small btn-ghost" name="mode" value="set">Set to</button>
+                  <button class="btn btn-small" name="mode" value="add">Add to it</button>
+                  <button class="btn btn-small btn-ghost" name="mode" value="set">Set it to</button>
                 </form>`
               : ''}
           </div>`
         : ''}
 
       <h3>What and why</h3>
-      ${g.description ? html`<div class="md">${raw(renderMarkdown(g.description))}</div>` : html`<p class="empty">No description yet. <button class="link" data-action="edit" data-id="${g.id}">Add one</button> so Claude knows what you are after.</p>`}
+      ${g.description
+        ? html`<div class="md">${raw(renderMarkdown(g.description))}</div>`
+        : html`<p class="empty">No description yet. Claude suggests better next steps with one.</p><button class="btn btn-small" data-action="edit" data-id="${g.id}">Add a description</button>`}
 
       <h3>Check-ins</h3>
       ${g.status === 'active'
@@ -134,7 +147,7 @@ function detail(g) {
             <textarea name="note" rows="2" maxlength="4000" placeholder="How is it going? What happened, what is next?" required aria-label="Check-in note"></textarea>
             <div class="row gap-s end">
               <input type="date" name="date" value="${todayISO()}" aria-label="Date" />
-              <button class="btn btn-small btn-primary">Add check-in</button>
+              <button class="btn btn-small btn-primary">Check in</button>
             </div>
           </form>`
         : ''}
@@ -142,13 +155,13 @@ function detail(g) {
         ? html`<ol class="timeline">${g.checkins.map((c) => html`
             <li><span class="timeline-date">${fmtDate(c.date, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
               <span class="timeline-note">${c.note}</span>
-              <button class="icon-btn" data-action="del-checkin" data-id="${c.id}" aria-label="Delete check-in">✕</button></li>`)}</ol>`
-        : html`<p class="empty">No check-ins yet.</p>`}
+              <button class="btn btn-small btn-ghost" data-action="del-checkin" data-id="${c.id}">Delete</button></li>`)}</ol>`
+        : ''}
 
-      <h3 class="row between">Linked tasks ${g.status === 'active' ? html`<button class="link small" data-action="add-task" data-id="${g.id}">+ Add a task toward this</button>` : ''}</h3>
+      <h3 class="row between">Linked tasks ${g.status === 'active' ? html`<button class="btn btn-small btn-ghost" data-action="add-task" data-id="${g.id}">+ Add a task toward this</button>` : ''}</h3>
       ${open.length ? html`<ul class="mini-list">${open.map((t) => html`<li><a href="#/tasks/${t.id}">${t.title}</a>${t.due_date ? html` <span class="muted small">due ${relativeDay(t.due_date)}</span>` : ''}</li>`)}</ul>` : html`<p class="empty">No open tasks for this goal.</p>`}
       ${finished.length ? html`<details><summary>${plural(finished.length, 'finished task')}</summary><ul class="mini-list">${finished.map((t) => html`<li class="is-done"><a href="#/tasks/${t.id}">${t.title}</a>${t.actual_minutes ? html` <span class="muted small">${duration(t.actual_minutes)}</span>` : ''}</li>`)}</ul></details>` : ''}
-    </aside>`;
+    </article>`;
 }
 
 export async function render(root, { params, rerender }) {
@@ -159,25 +172,29 @@ export async function render(root, { params, rerender }) {
   ]);
   const active = list.filter((g) => g.status === 'active');
   const closed = list.filter((g) => g.status !== 'active');
+  if (!closed.length) showClosed = false;
+  const shown = showClosed ? closed : active;
 
   root.innerHTML = String(html`
     <header class="page-head">
       <h1>Goals</h1>
       <button class="btn btn-primary" data-action="new">+ New goal</button>
     </header>
-    <div class="tasks-layout">
-      <div class="tasks-col">
-        <section class="task-section">
-          <h2>Active <span class="count">${active.length}</span></h2>
-          ${active.length ? html`<ul class="goal-list">${active.map((g) => goalRow(g, selectedId))}</ul>` : html`<p class="empty">No active goals.</p>`}
-        </section>
+    ${selected
+      ? detail(selected)
+      : html`
         ${closed.length
-          ? html`<section class="task-section"><h2>Achieved and archived <span class="count">${closed.length}</span></h2>
-              <ul class="goal-list">${closed.map((g) => goalRow(g, selectedId))}</ul></section>`
+          ? html`<div class="seg-links" role="group" aria-label="Show">
+              <button type="button" data-action="show" data-closed="0" aria-pressed="${String(!showClosed)}">Active <span class="count">${active.length}</span></button>
+              <button type="button" data-action="show" data-closed="1" aria-pressed="${String(showClosed)}">Achieved and archived <span class="count">${closed.length}</span></button>
+            </div>`
           : ''}
-      </div>
-      ${detail(selected)}
-    </div>`);
+        ${shown.length
+          ? html`<ul class="goal-cards">${shown.map(goalCard)}</ul>`
+          : html`<div class="empty-state card">
+              <p>No ${showClosed ? 'achieved or archived' : 'active'} goals.</p>
+              ${showClosed ? '' : html`<p class="muted">A goal is a direction, like "Get fitter" or "Write more". It does not need a finish line. Check in now and then, link tasks to it, and ask Claude for next steps.</p>`}
+            </div>`}`}`);
 
   root.querySelector('[data-form=checkin]')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -205,6 +222,11 @@ export async function render(root, { params, rerender }) {
   });
 
   onActions(root, {
+    show: (el) => {
+      showClosed = el.dataset.closed === '1';
+      rerender();
+    },
+    checkin: (el) => checkinDialog(list.find((g) => String(g.id) === el.dataset.id), rerender),
     new: () =>
       openDialog({
         title: 'New goal',

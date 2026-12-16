@@ -334,6 +334,65 @@ export function openRecurringDialog({ rule = null, date, start = '09:00', end = 
   syncRepeat(dlg);
 }
 
+/**
+ * Task hours for one weekday: when Claude may book work sessions. Can copy the
+ * same hours to other days. `order` lists the weekday keys in display order.
+ */
+export function openHoursDialog({ day, availability, order = WEEKDAY_KEYS, onSaved }) {
+  let ranges = (availability[day] ?? []).map(([s, e]) => [s, e]);
+  const { dlg } = openDialog({
+    title: `Task hours on ${LONG_DAY[day]}`,
+    body: html`
+      <div class="hours-rows"></div>
+      <button type="button" class="btn btn-small" data-add-range>+ Add hours</button>
+      <fieldset class="weekday-picks">
+        <legend>Use the same hours on</legend>
+        ${order.filter((k) => k !== day).map((k) => html`<label class="pick"><input type="checkbox" name="copy_${k}" />${WEEKDAY_NAMES[k]}</label>`)}
+      </fieldset>`,
+    onSubmit: async (v) => {
+      read();
+      if (ranges.some(([s, e]) => !s || !e)) throw new Error('Fill in both times, or remove the empty row.');
+      if (ranges.some(([s, e]) => e <= s)) throw new Error('Each end time must be after its start. Hours that run past midnight are not supported.');
+      const sorted = [...ranges].sort((a, b) => a[0].localeCompare(b[0]));
+      if (sorted.some((r, i) => i && r[0] < sorted[i - 1][1])) throw new Error('Two of these overlap. Merge them into one.');
+      const next = structuredClone(availability);
+      for (const k of [day, ...order.filter((k) => v[`copy_${k}`])]) next[k] = sorted.map((r) => [...r]);
+      await api.patch('/api/settings', { availability: next });
+      toast('Task hours saved');
+      await onSaved?.();
+    },
+  });
+  const rows = dlg.querySelector('.hours-rows');
+  // Keep what was typed before rows are added or removed.
+  const read = () => {
+    ranges = [...rows.querySelectorAll('.hours-row')].map((r) => [r.querySelector('[data-s]').value, r.querySelector('[data-e]').value]);
+  };
+  const draw = () => {
+    rows.innerHTML = String(ranges.length
+      ? html`${ranges.map(([s, e], i) => html`
+          <div class="hours-row">
+            <input type="time" data-s value="${s}" aria-label="Start" /><span>to</span><input type="time" data-e value="${e}" aria-label="End" />
+            <button type="button" class="btn btn-small btn-ghost" data-remove-range="${i}">Remove</button>
+          </div>`)}`
+      : html`<p class="empty">No task hours. Claude will not book anything on ${LONG_DAY[day]}s.</p>`);
+  };
+  dlg.querySelector('[data-add-range]').addEventListener('click', () => {
+    read();
+    const last = ranges.at(-1)?.[1];
+    ranges.push(last && last < '23:00' ? [last, `${String(Math.min(23, Number(last.slice(0, 2)) + 2)).padStart(2, '0')}:${last.slice(3)}`] : ['18:00', '21:00']);
+    draw();
+    rows.querySelector('.hours-row:last-child [data-s]')?.focus();
+  });
+  rows.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-remove-range]');
+    if (!btn) return;
+    read();
+    ranges.splice(Number(btn.dataset.removeRange), 1);
+    draw();
+  });
+  draw();
+}
+
 /** Click on one occurrence of a repeating event: skip that day, or edit the series. */
 export async function openOccurrenceDialog(occ, { onSaved } = {}) {
   const rule = await api.get(`/api/recurring/${occ.recurring_id}`);

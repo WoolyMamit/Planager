@@ -1,15 +1,18 @@
 import { api } from './api.js';
 import { initAssistant, isOpen as assistantOpen, toggleAssistant } from './assistant.js';
-import { openBlockDialog, openTaskDialog } from './dialogs.js';
+import { openTaskDialog } from './dialogs.js';
 import { applyAppearance, setCurrency, toast, todayISO } from './ui.js';
-import * as budget from './views/budget.js';
+import * as calendar from './views/calendar.js';
 import * as goals from './views/goals.js';
-import * as month from './views/month.js';
+import * as money from './views/money.js';
 import * as settingsView from './views/settings.js';
 import * as tasks from './views/tasks.js';
-import * as week from './views/week.js';
+import * as today from './views/today.js';
 
-const VIEWS = { month, week, tasks, goals, budget, settings: settingsView };
+const VIEWS = { today, calendar, tasks, goals, money, settings: settingsView };
+const ORDER = ['today', 'calendar', 'tasks', 'goals', 'money', 'settings'];
+// Addresses from before the pages were merged still land in the right place.
+const OLD = { month: ['calendar', 'month'], week: ['calendar', 'week'], budget: ['money', 'month'] };
 const main = document.getElementById('main');
 let settings = null;
 let currentView = null;
@@ -24,8 +27,9 @@ async function reloadSettings() {
 }
 
 function parseRoute() {
-  const [name = 'month', ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  return { name: VIEWS[name] ? name : 'month', params };
+  let [name = 'today', ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (OLD[name]) [name, params] = [OLD[name][0], [OLD[name][1], ...params]];
+  return { name: VIEWS[name] ? name : 'today', params };
 }
 
 async function render() {
@@ -98,8 +102,6 @@ async function poll() {
 function bindShell() {
   window.addEventListener('hashchange', render);
   document.getElementById('update-pill').addEventListener('click', render);
-  document.getElementById('quick-task').addEventListener('click', () => openTaskDialog({ onSaved: render }));
-  document.getElementById('quick-event').addEventListener('click', () => openBlockDialog({ date: todayISO(), onSaved: render }));
   document.addEventListener('keydown', (e) => {
     if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
     if (e.key === 'n') {
@@ -111,12 +113,12 @@ function bindShell() {
       toggleAssistant();
       return;
     }
-    const nav = { m: 'month', w: 'week', t: 'tasks', g: 'goals', b: 'budget', s: 'settings' }[e.key];
+    const nav = ORDER[Number(e.key) - 1];
     if (nav) location.hash = `#/${nav}`;
   });
   // Claude started or finished something: views that show its progress refresh.
   window.addEventListener('planager:assistant', () => {
-    if (['tasks', 'week'].includes(currentView) && !busy()) render();
+    if (['today', 'tasks', 'calendar'].includes(currentView) && !busy()) render();
   });
   // The sidebar clock.
   const tick = () => {

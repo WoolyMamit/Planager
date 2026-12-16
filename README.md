@@ -5,7 +5,7 @@ A monthly planner that runs on your own computer: tasks, goals and a budget on o
 - **Tasks.** You describe a task, attach any helpful files, and give a due date and your own time estimate if you have one. Claude reads all of it along with your other tasks and calendar, writes a work plan, sets its own estimate when yours looks off, and books work sessions across one or more days. Every session stays editable: drag it, resize it, or change it by hand.
 - **Fixed schedule.** Repeating blocks (daily, weekly or monthly at set times) that Claude never plans over.
 - **Goals.** Open-ended aims with no clear finish line. Tasks link to them, and you log check-ins as you go.
-- **Budget.** Built around one month. You give your location, income and fixed bills, Claude estimates everything else, and a ledger records what you actually spend so Claude can sort it and compare it against the plan.
+- **Money.** Built around one month. You give your location, income and fixed bills, Claude estimates everything else, and a ledger records what you actually spend so Claude can sort it and compare it against the plan.
 
 There are two ways to work with Claude, and you can use either or both:
 
@@ -98,13 +98,13 @@ This needs a copy made with `git clone`. A folder downloaded as a ZIP cannot upd
    ```
 
 4. In Planager, open **Settings → Claude in Planager** and press **Check again**. It should say **Ready**.
-5. Click **Ask Claude** in the sidebar (or press **C**), or use **Plan with Claude** on any task.
+5. Click **Ask Claude** in the sidebar (or press **C**), or use **Plan this task** on any task.
 
 What Claude can and cannot do from the panel:
 
 - It gets **Planager's tools plus Claude Code's Read tool**, and Read only reaches the folder that holds task attachments (`~/.planager/files`). Shell, editing, web page fetching and your other MCP servers are switched off, and anything else it tries is denied without asking. There are no per-tool permission prompts in the panel, so every Planager tool, the budget ones included, is available to it.
 - It cannot stop and wait for you in the middle of a reply. When it needs a decision ("did you do Tuesday's session?"), it asks and ends its reply, and you answer in the next message.
-- Quick actions: **Plan my week**, **Weekly review**, **Reschedule missed sessions**, **Estimate my budget**, **Sort my ledger**. Pages add their own: **Plan with Claude** on a task, **Next steps with Claude** on a goal.
+- Quick actions: **Plan my week**, **Weekly review**, **Reschedule missed sessions**, **Estimate my budget**, **Sort my ledger**. Pages add their own: **Plan this task** on a task, **Suggest next steps** on a goal. Every button that hands work to Claude has the same red style and a ✦ mark.
 - **Web search** (Settings, Claude in Planager) is on for **budget estimates only** by default. You can also pick **Every message** or **Never**. Search runs on Anthropic's servers and Claude sees only the results. Claude can never open a web page itself, because Claude Code's page fetcher downloads from your computer and a hostile page could then get Claude to send your planner data anywhere. Searches count toward your usage limits.
 - One reply runs at a time. Messages you send while Claude is busy wait in line (up to 10), and a task being planned shows as busy on the Tasks page.
 - **Stop** ends the current reply. **New chat** starts a fresh conversation.
@@ -146,29 +146,40 @@ If you move the Planager folder or switch Node versions (for example with nvm), 
 
 ## Day-to-day use
 
-**Set up once**, in Settings:
+Five pages, always visible in the sidebar, plus Settings. Keys **1** to **6** switch between them, **N** adds a task and **C** opens Claude.
 
-1. **When can work be scheduled?** The hours Claude may book work into, per weekday. Add planning preferences in plain English ("deep work on weekend mornings only").
-2. **Fixed schedule.** Work hours, classes, the gym, a standing call. Repeats daily, every N days, on chosen weekdays every N weeks, or monthly (on day 15, or on the last Friday). Claude subtracts these from your free time. To skip one day (a holiday), click that occurrence in the Week view.
-3. **Appearance.** Three looks for a 1920s city at night: **Verdigris** (dark teal and brass, Claude in red neon), **Red neon** (oxblood dark, Claude in gold) and **Parchment** (light paper and ink, best in daylight). The atmosphere layer (film grain, vignette and neon glow) can be turned off. Animations stop if your system asks for reduced motion, and the grain and vignette hide if it asks for more contrast.
+- **Today** (the home page): today's schedule, tasks due in the next 7 days, tasks with no plan yet (each with **Plan it**), and bills due.
+- **Calendar**: **Month**, **Week** and **Routine** views. Routine is your usual week: the fixed schedule and the task hours Claude may book into.
+- **Tasks**: grouped as Overdue, This week, Later, No date and Someday. Filters for Open, Not planned and Finished.
+- **Goals**: one card per goal with its progress, last check-in and a **Check in** button.
+- **Money**: **This month** (what is left, what you spent, the ledger and bills), **Plan** (an estimate per category) and **Setup** (income, situation, fixed bills).
+- **Settings**: appearance, the Claude connection, how Claude plans, week start and currency.
+
+**Set up once**, in Calendar, **Routine**:
+
+1. **Task hours.** Click a day to set when Claude may book work on it. Copy the same hours to other days from the same dialog.
+2. **Fixed schedule.** **+ Repeating event** for work, classes, the gym, a standing call. Repeats daily, every N days, on chosen weekdays every N weeks, or monthly (on day 15, or on the last Friday). Claude plans around these. To skip one day (a holiday), click that occurrence in the Week view.
+3. In **Settings**, add planning preferences in plain English ("deep work on weekend mornings only") and pick a look: **Verdigris** (dark teal and brass, Claude in red neon), **Red neon** (oxblood dark, Claude in gold) or **Parchment** (light paper and ink, best in daylight). The atmosphere layer (film grain, vignette and glow) can be turned off. Animations stop if your system asks for reduced motion, and the grain and vignette hide if it asks for more contrast.
 
 **Tasks:**
 
-1. **Define the task.** Press **N** or **+ New task**. Describe what done looks like, drop in files (text, Markdown, CSV, code, images or PDFs, up to 25 MB each), and add a due date and your estimate if you have them ("3h", "90", "1h 30m").
+1. **Add the task.** Type a title in **Add a task** (on Today or Tasks) or press **N**. Describe what done looks like, drop in files (text, Markdown, CSV, code, images or PDFs, up to 25 MB each), and add a due date and your estimate if you have them ("3h", "90", "1h 30m").
 2. **Save and plan with Claude.** Claude reads the description and files, looks at your other tasks and the calendar, and writes a work plan. If your estimate looks low or high for what the files show, or compared with how long similar tasks really took you, it records its own estimate with a one-line reason. Your number is kept next to it. Then it books sessions across one or more days before the due date.
-3. **Adjust it.** In the **Week** view (**W**), drag a session to move it, drag its bottom edge to resize it, or click it to edit. A session you change by hand is **pinned**: Claude will not move or remove it when it replans. The work plan text on the task is yours to edit too.
-4. **Close the loop.** Mark each session ✓ done or ↷ skipped, from the task, the Week view or the Month day panel. Skipping frees the time so the task needs scheduling again. When you mark the task done, enter how long it really took. After about three finished tasks with both an estimate and a real time, Claude starts correcting for how your estimates run.
+3. **Adjust it.** In the Week view, drag a session to move it, drag its bottom edge to resize it, or click it to edit. A session you change by hand is **pinned**: Claude will not move or remove it when it replans. The work plan text on the task is yours to edit too.
+4. **Close the loop.** Mark each session **Done** or **Skipped**, from Today, the task, the Week view or the Month day panel. Skipping frees the time so the task needs scheduling again. When you mark the task done, enter how long it really took. After about three finished tasks with both an estimate and a real time, Claude starts correcting for how your estimates run.
 
-Planning one task at a time books the best free time first come, first served. When several tasks compete for the same days, use **Plan my week** on the Tasks page so Claude plans them together. **Remove Claude's upcoming sessions** clears every future session Claude booked that you have not pinned or finished.
+Planning one task at a time books the best free time first come, first served. When several tasks compete for the same days, use **Plan my week** (on Today or Tasks) so Claude plans them together. **Remove Claude's upcoming sessions** on the Tasks page clears every future session Claude booked that you have not pinned or finished.
 
-**Goals** are for aims without a clear finish line ("get comfortable speaking Spanish"). Link tasks to a goal and the time you spend on them counts toward it. Log check-ins with a short note. If the goal does have a number (save $5,000), add it as an optional measure. **Next steps with Claude** suggests a few small tasks and waits for your go-ahead before creating them.
+**Goals** are for aims without a clear finish line ("get comfortable speaking Spanish"). Link tasks to a goal and the time you spend on them counts toward it. Use **Check in** to log a short note. If the goal does have a number (save $5,000), add it as an optional measure. **Suggest next steps** proposes a few small tasks and waits for your go-ahead before creating them.
 
-**Budget**, one month at a time:
+**Money**, one month at a time:
 
-1. Fill in **Your situation**: location, monthly take-home income, household, and anything else that matters ("I bike to work", "saving for a trip in June").
-2. Add **fixed bills** (rent, insurance, subscriptions) with their due day. They appear on the calendar and can be marked paid.
-3. **Estimate with Claude** fills in the variable categories from that information. For the ones driven by local prices (groceries, utilities, transport, phone and internet, insurance, dining out, health), it searches the web, finds at least three sources per category, converts them to a monthly figure for your household, and averages them. Each note lists the sources, their figures and the data month, then any adjustment for your situation. Categories that depend on you rather than on prices (shopping, gifts, savings) are not searched. Every estimate carries a Claude tag. Type over any of them and yours wins.
-4. Record what you actually spend in the **ledger**, or tell Claude ("I spent $42 on groceries"). Entries can stay uncategorized. **Sort my ledger with Claude** categorizes them and points out where the month differs from the plan.
+1. In **Setup**, fill in **Your situation**: location, monthly take-home income, household, and anything else that matters ("I bike to work", "saving for a trip in June").
+2. Add **fixed bills** (rent, insurance, subscriptions) with their due day. They appear on the calendar, on Today when due, and can be marked paid.
+3. In **Plan**, **Estimate my budget** fills in the variable categories from that information. For the ones driven by local prices (groceries, utilities, transport, phone and internet, insurance, dining out, health), it searches the web, finds at least three sources per category, converts them to a monthly figure for your household, and averages them. Each note lists the sources, their figures and the data month, then any adjustment for your situation. Categories that depend on you rather than on prices (shopping, gifts, savings) are not searched. Every estimate carries a Claude tag. Type over any of them and yours wins.
+4. In **This month**, record what you spend in the **ledger**, or tell Claude ("I spent $42 on groceries"). Entries can stay without a category. **Sort my ledger** categorizes them and points out where the month differs from the plan. **Left to spend** is the plan (or your income, before you have a plan) minus what you spent and the bills still unpaid.
+
+The calendar hides daily spending unless you tick **Show spending** under the month grid.
 
 ### What Claude can do (MCP tools)
 
@@ -239,7 +250,8 @@ scripts/       setup-claude, demo data, update
 - Estimate corrections need history. With fewer than about three finished tasks that have both an estimate and a real time, Claude says it is guessing.
 - Claude reads text, images and PDFs. Word, Excel and other office files are stored but cannot be read, so export them to PDF first. PDFs are read in the in-app panel through Claude Code. In Claude Desktop, attach the PDF to the chat when Claude asks.
 - A repeating event cannot cross midnight. Split an overnight shift into two events.
-- Month cells do not show the fixed schedule, to keep them readable. The Week view and the day panel do.
+- Month cells do not show the fixed schedule, to keep them readable. The Week view, the day panel and Routine do.
+- Routine draws repeating events that fall on the same weekdays every week. Monthly events, and daily ones that skip days, are listed under it instead.
 - No bank import. Transactions are entered by hand or through Claude. A CSV import is the obvious next step.
 - No two-way sync with Google or Outlook calendars. If Claude Desktop has a calendar connector enabled, `plan_my_tasks` tells Claude to copy conflicts into Planager as events before it plans.
 - Times are local wall-clock times on one machine. There is no multi-device sync.

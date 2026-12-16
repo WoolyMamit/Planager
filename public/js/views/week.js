@@ -1,20 +1,25 @@
-// The week as a time grid. Work sessions and events can be dragged to move
-// them (across days too) or resized from their bottom edge, in 15 minute
-// steps. A session you move is pinned, so Claude leaves it where you put it.
-// Shaded bands show your availability: the only time Claude plans into.
+// The week as a time grid, in two modes.
+// Week: sessions and events can be dragged to move them (across days too) or
+// resized from their bottom edge, in 15 minute steps. A session you move is
+// pinned, so Claude leaves it where you put it.
+// Routine: your usual week. Repeating events (the fixed schedule) and the task
+// hours Claude may book sessions in. Click a day to change its task hours.
 
 import { api } from '../api.js';
-import { openBlockDialog, openOccurrenceDialog } from '../dialogs.js';
+import { openBlockDialog, openHoursDialog, openOccurrenceDialog, openRecurringDialog } from '../dialogs.js';
 import { addDays, duration, fmtDate, fmtTime, html, parseISODate, raw, toast, toastError, todayISO } from '../ui.js';
+import { modeSwitch } from './calendar.js';
 
 const HOUR_PX = 48;
 const SNAP = 15;
 const PX_PER_MIN = HOUR_PX / 60;
 const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const DAY_NAMES = { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' };
 
 const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+const minutesOf = (ranges = []) => ranges.reduce((sum, [s, e]) => sum + toMin(e) - toMin(s), 0);
 
 function weekStartOf(date, weekStart) {
   const d = parseISODate(date);
@@ -70,7 +75,7 @@ function blockHtml(it, startHour) {
   const width = 100 / it.lanes;
   const draggable = it.kind !== 'recurring' && !it.clipped;
   const title = it.kind === 'task' ? it.task_title || it.title : it.title;
-  const tip = `${title}\n${fmtTime(it.start)} - ${fmtTime(it.end)}${it.kind === 'recurring' ? `\n${it.summary}` : ''}${it.source === 'claude' ? '\nScheduled by Claude' : ''}${it.pinned ? '\nPinned' : ''}${it.notes ? `\n${it.notes}` : ''}`;
+  const tip = `${title}\n${fmtTime(it.start)} - ${fmtTime(it.end)}${it.kind === 'recurring' ? `\n${it.summary}` : ''}${it.source === 'claude' ? '\nBooked by Claude' : ''}${it.pinned ? '\nPinned' : ''}${it.notes ? `\n${it.notes}` : ''}`;
   return html`
     <button type="button" class="wk-block ${itemClass(it)} ${it.pinned ? 'is-pinned' : ''} ${height < 30 ? 'is-short' : ''}"
       style="top:${top}px;height:${height}px;left:calc(${it.lane * width}% + 2px);width:calc(${width}% - 4px)"
@@ -82,89 +87,31 @@ function blockHtml(it, startHour) {
     </button>`;
 }
 
-export async function render(root, { params, settings, rerender }) {
-  const anchor = params[0] && /^\d{4}-\d{2}-\d{2}$/.test(params[0]) ? params[0] : todayISO();
-  const start = weekStartOf(anchor, settings.week_start);
-  const end = addDays(start, 6);
-  const cal = await api.get('/api/calendar', { start, end });
-  const today = todayISO();
-  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
-  const availability = settings.availability ?? {};
-
-  // Build per-day items.
-  const items = new Map();
-  const all = [
-    ...cal.blocks.map((b) => ({ ...b, key: `b${b.id}` })),
-    ...cal.recurring.map((o) => ({ ...o, key: o.id })),
-  ];
-  const byKey = new Map(all.map((it) => [it.key, it]));
-  for (const day of days) {
-    const list = [];
-    for (const it of all) {
-      const seg = segment(it, day);
-      if (seg) list.push({ ...it, ...seg, day });
-    }
-    items.set(day, layout(list));
-  }
-
-  // Hours to show: availability and items, at least 07:00 to 22:00.
+/** Hours to show: everything in the columns, and at least 07:00 to 22:00. */
+function hourRange(cols) {
   let first = 7 * 60;
   let last = 22 * 60;
-  for (const day of days) {
-    for (const [s, e] of availability[WEEKDAY_KEYS[parseISODate(day).getDay()]] ?? []) {
+  for (const c of cols) {
+    for (const [s, e] of c.bands) {
       first = Math.min(first, toMin(s));
       last = Math.max(last, toMin(e));
     }
-    for (const it of items.get(day)) {
+    for (const it of c.items) {
       first = Math.min(first, it.from);
       last = Math.max(last, it.to);
     }
   }
-  const startHour = Math.floor(first / 60);
-  const endHour = Math.min(24, Math.ceil(last / 60));
+  return { first, startHour: Math.floor(first / 60), endHour: Math.min(24, Math.ceil(last / 60)) };
+}
+
+function grid(cols, { startHour, endHour, nowMin, routine }) {
   const gridHeight = (endHour - startHour) * HOUR_PX;
-
-  const allDay = (day) => [
-    ...cal.tasks_due.filter((t) => t.due_date === day).map((t) => html`<a class="wk-flag flag-due ${t.status === 'done' ? 'is-done' : ''}" href="#/tasks/${t.id}" title="Task due">Due: ${t.title}</a>`),
-    ...cal.bills.filter((b) => b.due_date === day).map((b) => html`<span class="wk-flag flag-bill ${b.paid ? 'is-done' : ''}" title="Bill due">Bill: ${b.name}</span>`),
-    ...cal.goals.filter((g) => g.target_date === day).map((g) => html`<a class="wk-flag flag-goal" href="#/goals/${g.id}" title="Goal target date">Goal: ${g.title}</a>`),
-  ];
-  const planned = (day) => items.get(day).filter((i) => i.kind === 'task' && i.status !== 'skipped').reduce((s, i) => s + (i.to - i.from), 0);
-
-  const now = new Date();
-  const nowMin = now.getHours() * 60 + now.getMinutes();
-  const label = `${fmtDate(start, { month: 'short', day: 'numeric' })} - ${fmtDate(end, { month: 'short', day: 'numeric', year: 'numeric' })}`;
-
-  root.innerHTML = String(html`
-    <header class="page-head">
-      <div class="row gap-s">
-        <a class="icon-btn" href="#/week/${addDays(start, -7)}" aria-label="Previous week">‹</a>
-        <h1>${label}</h1>
-        <a class="icon-btn" href="#/week/${addDays(start, 7)}" aria-label="Next week">›</a>
-        ${today < start || today > end ? html`<a class="btn btn-small" href="#/week/${today}">This week</a>` : ''}
-      </div>
-      <div class="legend">
-        <span class="key key-you"></span>Your sessions
-        <span class="key key-claude"></span>Claude's
-        <span class="key key-event"></span>Events
-        <span class="key key-recurring"></span>Repeating
-        <span class="key key-avail"></span>Available
-      </div>
-    </header>
-    <p class="muted small hint">Drag a session to move it, drag its bottom edge to resize. Click empty time to add something. Moved sessions are pinned so Claude leaves them alone.</p>
-
-    <div class="week card">
+  const y = (m) => (m - startHour * 60) * PX_PER_MIN;
+  return html`
+    <div class="week card ${routine ? 'is-routine' : ''}">
       <div class="wk-head">
         <div class="wk-gutter"></div>
-        ${days.map((d) => html`
-          <div class="wk-dayhead ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}">
-            <a class="wk-date" href="#/month/${d.slice(0, 7)}">
-              <span class="wk-dow">${fmtDate(d, { weekday: 'short' })}</span>
-              <span class="wk-num">${Number(d.slice(8))}</span>
-            </a>
-            <span class="wk-load" title="Work sessions planned">${planned(d) ? duration(planned(d)) : ''}</span>
-            <div class="wk-flags">${allDay(d)}</div>
-          </div>`)}
+        ${cols.map((c) => c.head)}
       </div>
       <div class="wk-scroll">
         <div class="wk-body" style="height:${gridHeight}px">
@@ -172,41 +119,113 @@ export async function render(root, { params, settings, rerender }) {
             ${Array.from({ length: endHour - startHour }, (_, i) => html`<div class="wk-hour" style="top:${i * HOUR_PX}px">${clock((startHour + i) * 60)}</div>`)}
           </div>
           <div class="wk-cols">
-            ${days.map((d) => {
-              const wd = WEEKDAY_KEYS[parseISODate(d).getDay()];
-              const bands = (availability[wd] ?? []).map(([s, e]) => html`<div class="wk-avail" style="top:${(toMin(s) - startHour * 60) * PX_PER_MIN}px;height:${(toMin(e) - toMin(s)) * PX_PER_MIN}px"></div>`);
-              const pastTo = d < today ? endHour * 60 : d === today ? nowMin : null;
-              return html`
-                <div class="wk-col ${d === today ? 'today' : ''}" data-day="${d}">
-                  ${Array.from({ length: endHour - startHour }, (_, i) => html`<div class="wk-line" style="top:${i * HOUR_PX}px"></div>`)}
-                  ${bands}
-                  ${pastTo != null && pastTo > startHour * 60 ? html`<div class="wk-past" style="height:${Math.min(gridHeight, (pastTo - startHour * 60) * PX_PER_MIN)}px"></div>` : ''}
-                  ${d === today && nowMin >= startHour * 60 && nowMin <= endHour * 60 ? html`<div class="wk-now" style="top:${(nowMin - startHour * 60) * PX_PER_MIN}px"></div>` : ''}
-                  ${items.get(d).map((it) => blockHtml(it, startHour))}
-                </div>`;
-            })}
+            ${cols.map((c) => html`
+              <div class="wk-col ${c.today ? 'today' : ''}" data-day="${c.key}" ${routine ? raw(`title="Change task hours on ${DAY_NAMES[c.key]}"`) : ''}>
+                ${Array.from({ length: endHour - startHour }, (_, i) => html`<div class="wk-line" style="top:${i * HOUR_PX}px"></div>`)}
+                ${c.bands.map(([s, e]) => html`<div class="wk-avail" style="top:${y(toMin(s))}px;height:${(toMin(e) - toMin(s)) * PX_PER_MIN}px">${routine ? html`<span class="wk-avail-label">${s}-${e}</span>` : ''}</div>`)}
+                ${c.pastTo != null && c.pastTo > startHour * 60 ? html`<div class="wk-past" style="height:${Math.min(gridHeight, y(c.pastTo))}px"></div>` : ''}
+                ${c.today && nowMin >= startHour * 60 && nowMin <= endHour * 60 ? html`<div class="wk-now" style="top:${y(nowMin)}px"></div>` : ''}
+                ${c.items.map((it) => blockHtml(it, startHour))}
+              </div>`)}
           </div>
         </div>
       </div>
+    </div>`;
+}
+
+export async function render(root, ctx) {
+  if (ctx.mode === 'routine') return renderRoutine(root, ctx);
+  const { params, settings, rerender } = ctx;
+  const anchor = params[0] && /^\d{4}-\d{2}-\d{2}$/.test(params[0]) ? params[0] : todayISO();
+  const start = weekStartOf(anchor, settings.week_start);
+  const end = addDays(start, 6);
+  const cal = await api.get('/api/calendar', { start, end });
+  const today = todayISO();
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const availability = settings.availability ?? {};
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+
+  const all = [
+    ...cal.blocks.map((b) => ({ ...b, key: `b${b.id}` })),
+    ...cal.recurring.map((o) => ({ ...o, key: o.id })),
+  ];
+  const byKey = new Map(all.map((it) => [it.key, it]));
+  const cols = days.map((day) => {
+    const items = layout(all.flatMap((it) => {
+      const seg = segment(it, day);
+      return seg ? [{ ...it, ...seg, day }] : [];
+    }));
+    const booked = items.filter((i) => i.kind === 'task' && i.status !== 'skipped').reduce((s, i) => s + (i.to - i.from), 0);
+    const flags = [
+      ...cal.tasks_due.filter((t) => t.due_date === day).map((t) => html`<a class="wk-flag flag-due ${t.status === 'done' ? 'is-done' : ''}" href="#/tasks/${t.id}" title="Task due">Due: ${t.title}</a>`),
+      ...cal.bills.filter((b) => b.due_date === day).map((b) => html`<span class="wk-flag flag-bill ${b.paid ? 'is-done' : ''}" title="Bill due">Bill: ${b.name}</span>`),
+      ...cal.goals.filter((g) => g.target_date === day).map((g) => html`<a class="wk-flag flag-goal" href="#/goals/${g.id}" title="Goal target date">Goal: ${g.title}</a>`),
+    ];
+    return {
+      key: day,
+      today: day === today,
+      items,
+      bands: availability[WEEKDAY_KEYS[parseISODate(day).getDay()]] ?? [],
+      pastTo: day < today ? 1440 : day === today ? nowMin : null,
+      head: html`
+        <div class="wk-dayhead ${day === today ? 'today' : ''} ${day < today ? 'past' : ''}">
+          <div class="wk-date">
+            <span class="wk-dow">${fmtDate(day, { weekday: 'short' })}</span>
+            <span class="wk-num">${Number(day.slice(8))}</span>
+          </div>
+          <span class="wk-load" title="Work sessions booked">${booked ? `${duration(booked)} booked` : ''}</span>
+          <div class="wk-flags">${flags}</div>
+        </div>`,
+    };
+  });
+  const range = hourRange(cols);
+  const label = `${fmtDate(start, { month: 'short', day: 'numeric' })} - ${fmtDate(end, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  const inWeek = today >= start && today <= end;
+
+  root.innerHTML = String(html`
+    <header class="page-head">
+      <div class="row gap-s">
+        <a class="icon-btn" href="#/calendar/week/${addDays(start, -7)}" aria-label="Previous week">‹</a>
+        <h1>${label}</h1>
+        <a class="icon-btn" href="#/calendar/week/${addDays(start, 7)}" aria-label="Next week">›</a>
+        ${inWeek ? '' : html`<a class="btn btn-small" href="#/calendar/week/${today}">This week</a>`}
+      </div>
+      <div class="row gap-s wrap">
+        ${modeSwitch('week', inWeek ? today : start)}
+        <button class="btn btn-primary" data-add>+ Add</button>
+      </div>
+    </header>
+    ${grid(cols, { ...range, nowMin })}
+    <div class="cal-foot">
+      <div class="legend">
+        <span class="key key-you"></span>Your sessions
+        <span class="key key-claude"></span>Claude's sessions
+        <span class="key key-event"></span>Events
+        <span class="key key-recurring"></span>Fixed schedule
+        <span class="key key-avail"></span>Task hours
+      </div>
+      <span class="muted small">Drag to move, drag the bottom edge to resize, click empty time to add.</span>
     </div>`);
 
-  // Start scrolled near the first available hour, or now on today.
+  // Start scrolled near the first task hour, or near now on this week.
   const scroller = root.querySelector('.wk-scroll');
-  const focusMin = today >= start && today <= end ? Math.max(startHour * 60, nowMin - 90) : first;
-  requestAnimationFrame(() => (scroller.scrollTop = Math.max(0, (focusMin - startHour * 60) * PX_PER_MIN - 8)));
+  const focusMin = inWeek ? Math.max(range.startHour * 60, nowMin - 90) : range.first;
+  requestAnimationFrame(() => (scroller.scrollTop = Math.max(0, (focusMin - range.startHour * 60) * PX_PER_MIN - 8)));
 
   const open = async (it) => {
     if (it.kind === 'recurring') return openOccurrenceDialog(it, { onSaved: rerender });
     return openBlockDialog({ block: cal.blocks.find((b) => b.id === it.id), onSaved: rerender });
   };
 
-  bindDrag(root, { byKey, startHour, endHour, days, open, rerender });
+  root.querySelector('[data-add]').addEventListener('click', () => openBlockDialog({ date: inWeek ? today : start, onSaved: rerender }));
+  bindDrag(root, { byKey, startHour: range.startHour, endHour: range.endHour, days, open, rerender });
 
   root.querySelector('.wk-cols').addEventListener('click', (e) => {
     const col = e.target.closest('.wk-col');
     if (!col || e.target.closest('.wk-block')) return;
     const rect = col.getBoundingClientRect();
-    const min = Math.round(((e.clientY - rect.top) / PX_PER_MIN + startHour * 60) / 30) * 30;
+    const min = Math.round(((e.clientY - rect.top) / PX_PER_MIN + range.startHour * 60) / 30) * 30;
     const s = Math.max(0, Math.min(1380, min));
     openBlockDialog({ date: col.dataset.day, start: clock(s), end: clock(Math.min(1439, s + 60)), onSaved: rerender });
   });
@@ -215,6 +234,91 @@ export async function render(root, { params, settings, rerender }) {
       e.preventDefault();
       open(byKey.get(e.target.dataset.key));
     }
+  });
+}
+
+/** Repeating events that fall on this weekday every week. The rest are only listed. */
+function onWeekday(rule, key) {
+  if (rule.freq === 'daily') return rule.interval === 1;
+  return rule.freq === 'weekly' && rule.weekdays.includes(key);
+}
+
+async function renderRoutine(root, { settings, rerender, reloadSettings }) {
+  const today = todayISO();
+  const rules = (await api.get('/api/recurring')).filter((r) => !r.end_date || r.end_date >= today);
+  const availability = settings.availability ?? {};
+  const order = settings.week_start === 'mon' ? [...WEEKDAY_KEYS.slice(1), 'sun'] : WEEKDAY_KEYS;
+  const byKey = new Map();
+  const cols = order.map((key) => {
+    const items = layout(
+      rules.filter((r) => onWeekday(r, key)).map((r) => {
+        const it = {
+          ...r, kind: 'recurring', key: `r${r.id}-${key}`, rule: r,
+          start: `2000-01-01T${r.start_time}`, end: `2000-01-01T${r.end_time}`, from: toMin(r.start_time), to: toMin(r.end_time),
+        };
+        byKey.set(it.key, it);
+        return it;
+      }),
+    );
+    const mins = minutesOf(availability[key]);
+    return {
+      key,
+      items,
+      bands: availability[key] ?? [],
+      head: html`
+        <div class="wk-dayhead">
+          <div class="wk-date"><span class="wk-num wk-num-name">${DAY_NAMES[key].slice(0, 3)}</span></div>
+          <span class="wk-load">${mins ? `${duration(mins)} task hours` : 'No task hours'}</span>
+        </div>`,
+    };
+  });
+  const weekly = order.reduce((sum, k) => sum + minutesOf(availability[k]), 0);
+
+  root.innerHTML = String(html`
+    <header class="page-head">
+      <h1>Routine</h1>
+      <div class="row gap-s wrap">
+        ${modeSwitch('routine', today)}
+        <button class="btn btn-primary" data-add>+ Repeating event</button>
+      </div>
+    </header>
+    ${grid(cols, { ...hourRange(cols), routine: true })}
+    <div class="cal-foot">
+      <div class="legend">
+        <span class="key key-recurring"></span>Fixed schedule: Claude plans around it
+        <span class="key key-avail"></span>Task hours: when Claude may book sessions
+      </div>
+      <span class="muted small">${duration(weekly) || '0h'} of task hours a week. Click a day to change its hours.</span>
+    </div>
+
+    <section class="card">
+      <header class="card-head"><h2>Fixed schedule</h2></header>
+      ${rules.length
+        ? html`<ul class="repeat-list">${rules.map((r) => html`
+            <li><button class="repeat-main" data-rule="${r.id}">
+              <span class="repeat-title">${r.title}</span>
+              <span class="muted small">${r.summary}${r.end_date ? `, until ${fmtDate(r.end_date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}</span>
+            </button></li>`)}</ul>`
+        : html`<p class="empty">Nothing repeats yet. Add work, classes or anything else that happens every week, and Claude will plan around it.</p>`}
+    </section>`);
+
+  const editRule = (rule) => openRecurringDialog({ rule, onSaved: rerender });
+  root.querySelector('[data-add]').addEventListener('click', () => openRecurringDialog({ date: today, onSaved: rerender }));
+  root.querySelectorAll('[data-rule]').forEach((el) => el.addEventListener('click', () => editRule(rules.find((r) => String(r.id) === el.dataset.rule))));
+  root.querySelector('.wk-cols').addEventListener('click', (e) => {
+    const block = e.target.closest('.wk-block');
+    if (block) return editRule(byKey.get(block.dataset.key).rule);
+    const col = e.target.closest('.wk-col');
+    if (!col) return;
+    openHoursDialog({
+      day: col.dataset.day,
+      availability,
+      order,
+      onSaved: async () => {
+        await reloadSettings();
+        rerender();
+      },
+    });
   });
 }
 

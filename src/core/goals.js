@@ -21,7 +21,8 @@ const GOAL_SELECT = `
     (SELECT COALESCE(SUM(${SESSION_MIN}), 0) FROM blocks b JOIN tasks t ON t.id = b.task_id
        WHERE t.goal_id = g.id AND b.status = 'done' AND b.start_at >= :month_start) AS month_minutes,
     (SELECT COUNT(*) FROM goal_checkins c WHERE c.goal_id = g.id) AS checkin_count,
-    (SELECT MAX(c.date) FROM goal_checkins c WHERE c.goal_id = g.id) AS last_checkin
+    (SELECT MAX(c.date) FROM goal_checkins c WHERE c.goal_id = g.id) AS last_checkin,
+    (SELECT c.note FROM goal_checkins c WHERE c.goal_id = g.id ORDER BY c.date DESC, c.id DESC LIMIT 1) AS last_note
   FROM goals g
 `;
 

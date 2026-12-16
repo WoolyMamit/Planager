@@ -208,6 +208,7 @@ describe('goals', () => {
     const g = addCheckin(db, goal.id, { note: 'Played it through once', date: '2026-12-16' }, { clock });
     assert.equal(g.checkin_count, 2);
     assert.equal(g.last_checkin, '2026-12-16');
+    assert.equal(g.last_note, 'Played it through once');
     assert.equal(g.checkins[0].note, 'Played it through once');
     assert.throws(() => addCheckin(db, goal.id, { note: '  ' }, { clock }), UserError);
   });
@@ -388,6 +389,16 @@ describe('appearance', () => {
       assert.equal(getSettings(db).appearance.theme, now);
     }
     assert.throws(() => updateSettings(db, { appearance: { theme: 'green' } }), UserError);
+  });
+});
+
+describe('calendar display setting', () => {
+  it('hides spending by default and only takes true or false', () => {
+    assert.equal(getSettings(db).calendar.show_spending, false);
+    assert.equal(updateSettings(db, { calendar: { show_spending: true } }).calendar.show_spending, true);
+    assert.throws(() => updateSettings(db, { calendar: { show_spending: 'yes' } }), UserError);
+    assert.throws(() => updateSettings(db, { calendar: null }), UserError);
+    assert.equal(getSettings(db).calendar.show_spending, true);
   });
 });
 
