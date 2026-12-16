@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { UserError } from './errors.js';
 import { centsOrZero, has } from './validate.js';
@@ -48,6 +50,12 @@ export const DEFAULT_SETTINGS = {
   // Calendar display options. Daily spending is hidden unless you turn it on.
   calendar: {
     show_spending: false,
+  },
+  // The map of you: a folder of Markdown notes Claude keeps about you and
+  // reads when it plans. Empty means not set up. Only the app can change it,
+  // never Claude.
+  map: {
+    folder: '',
   },
 };
 
@@ -149,6 +157,43 @@ function validateProfile(p, current) {
   };
 }
 
+/**
+ * The map folder: a full path ("~/" allowed), not the home folder or the top
+ * of a drive. A missing folder is created if its parent exists, so a typo in
+ * the parent is caught instead of creating a chain of folders.
+ */
+export function checkMapFolder(raw) {
+  let s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (s.length > 1000) throw new UserError('The map folder path is too long');
+  if (s === '~' || s.startsWith('~/') || s.startsWith('~\\')) s = path.join(os.homedir(), s.slice(1));
+  if (!path.isAbsolute(s)) {
+    throw new UserError('The map folder must be a full path, like ~/Notes/About me or C:\\Users\\you\\Notes\\About me');
+  }
+  const folder = path.resolve(s);
+  const same = (a, b) => (process.platform === 'linux' ? a === b : a.toLowerCase() === b.toLowerCase());
+  if (same(folder, path.parse(folder).root) || same(folder, path.resolve(os.homedir()))) {
+    throw new UserError('Pick a folder of its own for the map, not your home folder or the top of a drive');
+  }
+  let stat = null;
+  try {
+    stat = fs.statSync(folder);
+  } catch {
+    /* missing: created below */
+  }
+  if (stat && !stat.isDirectory()) throw new UserError(`${folder} is a file, not a folder`);
+  if (!stat) {
+    const parent = path.dirname(folder);
+    if (!fs.existsSync(parent)) throw new UserError(`${parent} does not exist. Pick a folder that exists, or one inside it.`);
+    try {
+      fs.mkdirSync(folder);
+    } catch (err) {
+      throw new UserError(`Could not create ${folder}: ${err.message}`);
+    }
+  }
+  return folder;
+}
+
 /** Partially updates settings. Unknown keys are rejected. */
 export function updateSettings(db, patch) {
   if (!patch || typeof patch !== 'object') throw new UserError('settings update must be an object');
@@ -190,6 +235,11 @@ export function updateSettings(db, patch) {
         const c = { ...current.calendar, ...value };
         if (typeof c.show_spending !== 'boolean') throw new UserError('calendar.show_spending must be true or false');
         next.calendar = { show_spending: c.show_spending };
+        break;
+      }
+      case 'map': {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new UserError('map must be an object');
+        next.map = { folder: checkMapFolder({ ...current.map, ...value }.folder) };
         break;
       }
       default:

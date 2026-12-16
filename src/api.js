@@ -5,6 +5,7 @@ import * as budget from './core/budget.js';
 import { UserError } from './core/errors.js';
 import * as files from './core/files.js';
 import * as goals from './core/goals.js';
+import * as map from './core/map.js';
 import * as recurring from './core/recurring.js';
 import { getCalendar, monthSummary } from './core/overview.js';
 import * as schedule from './core/schedule.js';
@@ -88,6 +89,11 @@ export const routes = [
   ['GET', '/api/settings', (db) => getSettings(db)],
   ['PATCH', '/api/settings', (db, { body }) => updateSettings(db, body)],
   ['GET', '/api/claude-setup', (db) => claudeSetupInfo(db.file)],
+
+  // The map of you: Claude's notes about you, and its changes to them.
+  ['GET', '/api/map', (db) => map.mapStatus(db)],
+  ['GET', '/api/map/changes/:id', (db, { params }) => map.getChange(db, params.id)],
+  ['POST', '/api/map/changes/:id/undo', (db, { params }) => map.undoChange(db, params.id)],
 
   // In-app assistant (Claude Code running in the background).
   ['GET', '/api/assistant/status', (db, { assistant, query }) => assistant.status({ refresh: bool(query.refresh) })],

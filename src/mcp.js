@@ -12,6 +12,7 @@ import * as budget from './core/budget.js';
 import { UserError } from './core/errors.js';
 import * as files from './core/files.js';
 import * as goals from './core/goals.js';
+import * as map from './core/map.js';
 import { CALENDAR_MAX_DAYS, plannerContext } from './core/overview.js';
 import * as recurring from './core/recurring.js';
 import * as schedule from './core/schedule.js';
@@ -20,11 +21,12 @@ import * as tasks from './core/tasks.js';
 import { addDays, checkRange, currentMonth, spanLabel, todayLocal } from './core/time.js';
 import { openDb, transaction } from './db.js';
 import {
-  estimateBudgetPrompt, goalStepsPrompt, planPrompt, planTaskPrompt, reschedulePrompt, reviewLedgerPrompt, weeklyReviewPrompt,
+  MCP_INSTRUCTIONS, estimateBudgetPrompt, goalStepsPrompt, mapInterviewPrompt, mapTidyPrompt, planPrompt, planTaskPrompt,
+  reschedulePrompt, reviewLedgerPrompt, weeklyReviewPrompt,
 } from './prompts.js';
 
 const db = openDb();
-const server = new McpServer({ name: 'planager', version: '0.1.0' });
+const server = new McpServer({ name: 'planager', version: '0.1.0' }, { instructions: MCP_INSTRUCTIONS });
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
 const userPrompt = (text) => ({ messages: [{ role: 'user', content: { type: 'text', text } }] });
@@ -616,6 +618,104 @@ tool(
   (args) => budget.addTransaction(db, args),
 );
 
+// ---------------- map of the user ----------------
+// Notes Claude keeps about the user in a folder of their Obsidian vault. The
+// tools stay inside that folder, and every change is recorded so the user can
+// see it and undo it in Planager. Only the app can choose the folder.
+
+const notePath = z.string().describe('Path inside the map folder, like "Energy.md" or "Work/Focus.md" (at most 2 folders deep)');
+const reason = z.string().describe('One short sentence, shown to the user next to the change');
+
+tool(
+  'list_map_notes',
+  {
+    title: 'List map notes',
+    description:
+      'Every note in the map of the user, with its one-line description, last change and size. get_planner_context already ' +
+      'includes this list, so call it again only after changes.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  },
+  () => map.listNotes(db),
+);
+
+tool(
+  'read_map_notes',
+  {
+    title: 'Read map notes',
+    description: 'Up to 20 map notes in full. Each comes with a version, which rewrite_map_note needs.',
+    inputSchema: { paths: z.array(z.string()).min(1).max(20) },
+    annotations: { readOnlyHint: true },
+  },
+  ({ paths }) => map.readNotes(db, paths),
+);
+
+tool(
+  'search_map',
+  {
+    title: 'Search the map',
+    description: 'Finds map notes that contain every word of the query (in the text or the note name), with matching lines.',
+    inputSchema: { query: z.string() },
+    annotations: { readOnlyHint: true },
+  },
+  ({ query }) => map.searchNotes(db, query),
+);
+
+tool(
+  'create_map_note',
+  {
+    title: 'Create a map note',
+    description: 'Adds a new note to the map. Fails if the note exists. Start it with a description property.',
+    inputSchema: { path: notePath, content: z.string(), reason },
+  },
+  (args) => map.createNote(db, args),
+);
+
+tool(
+  'append_to_map_note',
+  {
+    title: 'Add to a map note',
+    description: 'Adds text to the end of a map note, on a new line.',
+    inputSchema: { path: notePath, text: z.string(), reason },
+  },
+  (args) => map.appendToNote(db, args),
+);
+
+tool(
+  'replace_in_map_note',
+  {
+    title: 'Edit a map note',
+    description:
+      'Replaces old_text with new_text in a map note. old_text must appear exactly once, copied from the note. ' +
+      'An empty new_text removes old_text.',
+    inputSchema: { path: notePath, old_text: z.string(), new_text: z.string(), reason },
+  },
+  (args) => map.replaceInNote(db, args),
+);
+
+tool(
+  'rewrite_map_note',
+  {
+    title: 'Rewrite a map note',
+    description:
+      'Replaces a whole map note. Pass the version from read_map_notes: if the user edited the note since, this fails so ' +
+      'their edit is not lost. For small changes use replace_in_map_note.',
+    inputSchema: { path: notePath, content: z.string(), version: z.string(), reason },
+  },
+  (args) => map.rewriteNote(db, args),
+);
+
+tool(
+  'delete_map_note',
+  {
+    title: 'Delete a map note',
+    description: 'Removes a map note. The user can undo it in Planager. Other notes that link to it keep a dead link, so update them.',
+    inputSchema: { path: notePath, reason },
+    annotations: { destructiveHint: true },
+  },
+  (args) => map.deleteNote(db, args),
+);
+
 // ---------------- prompts ----------------
 
 const promptArg = (desc) => z.string().optional().describe(desc);
@@ -672,6 +772,18 @@ server.registerPrompt(
   'goal_next_steps',
   { title: 'Next steps for a goal', description: 'Suggest concrete tasks that move a goal forward.', argsSchema: { goal_id: z.string() } },
   ({ goal_id }) => userPrompt(goalStepsPrompt(goal_id)),
+);
+
+server.registerPrompt(
+  'get_to_know_me',
+  { title: 'Get to know me', description: 'Claude asks you questions one at a time and keeps the answers in your map.', argsSchema: {} },
+  () => userPrompt(mapInterviewPrompt()),
+);
+
+server.registerPrompt(
+  'tidy_my_map',
+  { title: 'Tidy my map', description: 'Merge, correct and link the notes in your map.', argsSchema: {} },
+  () => userPrompt(mapTidyPrompt()),
 );
 
 await server.connect(new StdioServerTransport());

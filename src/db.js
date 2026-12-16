@@ -188,6 +188,23 @@ export const MIGRATIONS = [
   ALTER TABLE budget_categories ADD COLUMN estimate_source TEXT NOT NULL DEFAULT 'user';
   ALTER TABLE budget_categories ADD COLUMN estimated_at TEXT;
   `,
+
+  // v3: every change Claude makes to the map of you (its notes about you),
+  // with the text before and after, so you can see it and undo it.
+  `
+  CREATE TABLE map_changes (
+    id      INTEGER PRIMARY KEY,
+    at      TEXT NOT NULL,
+    folder  TEXT NOT NULL,
+    path    TEXT NOT NULL,
+    action  TEXT NOT NULL CHECK (action IN ('create', 'append', 'replace', 'rewrite', 'delete', 'undo')),
+    before  TEXT,
+    after   TEXT,
+    reason  TEXT NOT NULL DEFAULT '',
+    undone  INTEGER NOT NULL DEFAULT 0,
+    undo_of INTEGER
+  );
+  `,
 ];
 
 const DEFAULT_CATEGORIES = [

@@ -1,9 +1,12 @@
-// Settings: how Planager looks, how Claude connects and plans, and a few
-// general options. Your fixed schedule and task hours live in Calendar, Routine.
+// Settings: how Planager looks, how Claude connects and plans, the map of you
+// (Claude's notes about you), and a few general options. Your fixed schedule
+// and task hours live in Calendar, Routine.
 
 import { api } from '../api.js';
 import { openAssistant } from '../assistant.js';
-import { applyAppearance, copyText, html, onActions, option, raw, toast } from '../ui.js';
+import {
+  applyAppearance, copyText, fmtDate, fmtTime, html, onActions, openDialog, option, plural, raw, toast, toastError,
+} from '../ui.js';
 
 const THEMES = [
   ['verdigris', 'Verdigris', 'Night teal, brass and lamplight'],
@@ -42,8 +45,106 @@ function claudeCodeStatus(st) {
       : setupSteps()}`;
 }
 
+const noMd = (s) => s.replace(/\.md$/i, '');
+const obsidianLink = (fullPath) => `obsidian://open?path=${encodeURIComponent(fullPath)}`;
+const when = (at) => `${fmtDate(at.slice(0, 10), { month: 'short', day: 'numeric' })} ${fmtTime(at)}`;
+
+/** Lines removed and added between two versions of a note, with long unchanged stretches folded. */
+function lineDiff(before, after) {
+  const a = before == null ? [] : before.replace(/\n$/, '').split('\n');
+  const b = after == null ? [] : after.replace(/\n$/, '').split('\n');
+  const n = a.length;
+  const m = b.length;
+  if (n * m > 4e6) return [...a.map((l) => ['-', l]), ...b.map((l) => ['+', l])];
+  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  }
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) out.push([' ', a[i++], j++]);
+    else if (dp[i + 1][j] >= dp[i][j + 1]) out.push(['-', a[i++]]);
+    else out.push(['+', b[j++]]);
+  }
+  while (i < n) out.push(['-', a[i++]]);
+  while (j < m) out.push(['+', b[j++]]);
+  // Fold runs of more than 6 unchanged lines down to 2 on each side.
+  const folded = [];
+  for (let k = 0; k < out.length; ) {
+    if (out[k][0] !== ' ') {
+      folded.push(out[k++]);
+      continue;
+    }
+    let end = k;
+    while (end < out.length && out[end][0] === ' ') end++;
+    const run = out.slice(k, end);
+    if (run.length > 6) folded.push(...run.slice(0, 2), ['…', `${run.length - 4} unchanged lines`], ...run.slice(-2));
+    else folded.push(...run);
+    k = end;
+  }
+  return folded;
+}
+
+function showChange(c) {
+  const lines = lineDiff(c.before, c.after);
+  const cls = { '+': 'd-add', '-': 'd-del', ' ': 'd-same', '…': 'd-fold' };
+  openDialog({
+    title: noMd(c.label),
+    wide: true,
+    cancelLabel: 'Close',
+    body: html`
+      <p class="muted small">${when(c.at)}. ${c.reason}</p>
+      <p class="small">${c.before == null ? 'A new note.' : c.after == null ? 'The whole note was deleted.' : html`<span class="d-legend d-del">Removed</span> <span class="d-legend d-add">Added</span>`}</p>
+      <pre class="code map-diff">${lines.map(([k, t]) => html`<span class="${cls[k]}">${k === '…' ? t : `${k} ${t}`}</span>`)}</pre>`,
+  });
+}
+
+function mapCard(m) {
+  const set = !!m.folder;
+  const ready = set && !m.error;
+  return html`
+    <section class="card" id="map">
+      <header class="card-head">
+        <h2>Map of you</h2>
+        ${ready ? html`<span class="badge badge-ok">${plural(m.notes.length, 'note')}</span>` : ''}
+      </header>
+      ${set ? '' : html`<p class="muted small">Notes Claude keeps about how you live and work. It reads them when it plans and edits them as it learns. Pick a folder in your Obsidian vault to browse them there.</p>`}
+      <form class="map-folder" data-form="map">
+        <label><span>Folder <small>(leave empty to turn the map off)</small></span>
+          <input name="folder" value="${m.folder}" placeholder="~/Documents/My vault/About me" spellcheck="false" /></label>
+        <button class="btn btn-primary" type="submit">${set ? 'Save' : 'Use this folder'}</button>
+      </form>
+      ${m.error ? html`<p class="text-danger small">${m.error}</p>` : ''}
+      ${ready ? html`
+        <div class="row gap-s">
+          <button class="btn btn-claude" type="button" data-action="map-interview">Get to know me</button>
+          ${m.notes.length ? html`<button class="btn btn-claude" type="button" data-action="map-tidy">Tidy my map</button>` : ''}
+        </div>
+        ${m.notes.length
+          ? html`<ul class="map-notes">${m.notes.map((n) => html`
+              <li><a href="${obsidianLink(n.full_path)}" title="Open in Obsidian">${noMd(n.path)}</a>
+                ${n.description ? html`<span class="muted small">${n.description}</span>` : ''}</li>`)}</ul>`
+          : html`<div class="empty-state"><p>No notes yet</p><p class="muted">Press Get to know me and answer a few questions, or tell Claude about yourself in Ask Claude.</p></div>`}` : ''}
+      ${m.changes.length ? html`
+        <h3>Claude's changes</h3>
+        <ul class="map-changes">${m.changes.map((c) => html`
+          <li class="${c.undone ? 'is-undone' : ''}">
+            <span class="map-when muted small">${when(c.at)}</span>
+            <span class="map-what">${c.full_path && c.action !== 'delete' ? html`<a href="${obsidianLink(c.full_path)}">${noMd(c.label)}</a>` : noMd(c.label)}
+              ${c.reason ? html`<span class="muted small">${c.reason}</span>` : ''}</span>
+            <span class="map-acts">
+              ${c.undone ? html`<span class="tag">Undone</span>` : ''}
+              <button class="btn btn-small" type="button" data-action="map-see" data-id="${c.id}">See change</button>
+              ${c.undoable ? html`<button class="btn btn-small" type="button" data-action="map-undo" data-id="${c.id}">Undo</button>` : ''}
+            </span>
+          </li>`)}</ul>` : ''}
+    </section>`;
+}
+
 export async function render(root, { rerender, reloadSettings }) {
-  const [settings, claude] = await Promise.all([api.get('/api/settings'), api.get('/api/claude-setup')]);
+  const [settings, claude, mapInfo] = await Promise.all([api.get('/api/settings'), api.get('/api/claude-setup'), api.get('/api/map')]);
   const look = settings.appearance;
   const p = settings.planning;
 
@@ -102,6 +203,8 @@ export async function render(root, { rerender, reloadSettings }) {
         <textarea name="preferences" rows="3" placeholder="e.g. I focus best on weekend mornings. Put admin tasks on weeknights.">${p.preferences}</textarea></label>
       <div class="row gap-s end"><button class="btn btn-primary" type="submit">Save</button></div>
     </form>
+
+    ${mapCard(mapInfo)}
 
     <form class="card" data-form="general">
       <header class="card-head"><h2>General</h2></header>
@@ -170,10 +273,29 @@ export async function render(root, { rerender, reloadSettings }) {
   saveForm('assistant', (f) => ({ assistant: { model: f.get('model'), claude_path: String(f.get('claude_path')).trim(), web_search: f.get('web_search') } }));
   saveForm('planning', (f) => ({ planning: Object.fromEntries([...f].map(([k, v]) => [k, k === 'preferences' ? v : Number(v)])) }), 'Planning preferences saved');
   saveForm('general', (f) => ({ week_start: f.get('week_start'), currency: String(f.get('currency')).toUpperCase() }));
+  saveForm('map', (f) => ({ map: { folder: String(f.get('folder')).trim() } }), 'Map folder saved');
 
   onActions(root, {
     'copy-snippet': () => copyText(claude.snippet),
     'cc-recheck': () => showStatus(true),
     'cc-open': () => openAssistant(),
+    'map-interview': () => openAssistant({ action: 'map_interview' }),
+    'map-tidy': () => openAssistant({ action: 'map_tidy' }),
+    'map-see': async (el) => {
+      try {
+        showChange(await api.get(`/api/map/changes/${el.dataset.id}`));
+      } catch (err) {
+        toastError(err);
+      }
+    },
+    'map-undo': async (el) => {
+      try {
+        const r = await api.post(`/api/map/changes/${el.dataset.id}/undo`);
+        toast(r.deleted ? `Removed ${r.path}` : `Restored ${r.path}`);
+        rerender();
+      } catch (err) {
+        toastError(err);
+      }
+    },
   });
 }

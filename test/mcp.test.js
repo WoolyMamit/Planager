@@ -48,16 +48,19 @@ describe('MCP server', () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
-      'add_event', 'add_goal_checkin', 'add_recurring_event', 'add_transaction', 'categorize_transactions', 'create_goal',
-      'create_task', 'find_free_slots', 'get_budget_summary', 'get_estimation_history', 'get_goal', 'get_planner_context',
-      'get_schedule', 'get_spending_history', 'get_task', 'list_goals', 'list_recurring_events', 'list_tasks',
-      'list_transactions', 'read_task_file', 'remove_blocks', 'schedule_sessions', 'set_budget_estimates',
-      'skip_recurring_occurrence', 'update_block', 'update_budget_profile', 'update_goal', 'update_task',
+      'add_event', 'add_goal_checkin', 'add_recurring_event', 'add_transaction', 'append_to_map_note', 'categorize_transactions',
+      'create_goal', 'create_map_note', 'create_task', 'delete_map_note', 'find_free_slots', 'get_budget_summary',
+      'get_estimation_history', 'get_goal', 'get_planner_context', 'get_schedule', 'get_spending_history', 'get_task',
+      'list_goals', 'list_map_notes', 'list_recurring_events', 'list_tasks', 'list_transactions', 'read_map_notes',
+      'read_task_file', 'remove_blocks', 'replace_in_map_note', 'rewrite_map_note', 'schedule_sessions', 'search_map',
+      'set_budget_estimates', 'skip_recurring_occurrence', 'update_block', 'update_budget_profile', 'update_goal', 'update_task',
     ]);
     const { prompts } = await client.listPrompts();
     assert.deepEqual(prompts.map((p) => p.name).sort(), [
-      'estimate_budget', 'goal_next_steps', 'plan_my_tasks', 'plan_task', 'reschedule_missed', 'review_ledger', 'weekly_review',
+      'estimate_budget', 'get_to_know_me', 'goal_next_steps', 'plan_my_tasks', 'plan_task', 'reschedule_missed', 'review_ledger',
+      'tidy_my_map', 'weekly_review',
     ]);
+    assert.match(client.getInstructions(), /The map of the user is a folder of Markdown notes/);
     const prompt = await client.getPrompt({ name: 'plan_my_tasks', arguments: { days: '5' } });
     assert.match(prompt.messages[0].content.text, /next 5 days/);
     const one = await client.getPrompt({ name: 'plan_task', arguments: { task_id: '7' } });
@@ -163,5 +166,46 @@ describe('MCP server', () => {
     const doc = await client.callTool({ name: 'read_task_file', arguments: { file_id: pdf.id } });
     assert.match(doc.content[0].text, /Read tool/);
     assert.ok(doc.content[0].text.includes(pdf.path));
+  });
+  it('keeps the map of the user inside its folder, with every change recorded', async () => {
+    let ctx = (await call('get_planner_context')).data;
+    assert.deepEqual(ctx.map_of_user, { set_up: false });
+    const off = await call('create_map_note', { path: 'Energy.md', content: 'x', reason: 'r' });
+    assert.ok(off.isError);
+    assert.match(off.text, /not set up/);
+
+    // Only the app chooses the folder. Claude's one settings tool cannot reach it.
+    const folder = path.join(dir, 'Vault', 'About me');
+    fs.mkdirSync(path.join(dir, 'Vault'));
+    fs.writeFileSync(path.join(dir, 'Vault', 'Private.md'), 'mine');
+    const app = openDb(dbFile);
+    const { updateSettings, getSettings } = await import('../src/core/settings.js');
+    updateSettings(app, { map: { folder } });
+    await call('update_budget_profile', { location: 'Columbus, OH', map: { folder: dir } });
+    assert.equal(getSettings(app).map.folder, folder);
+
+    const made = await call('create_map_note', {
+      path: 'Energy', content: '---\ndescription: When the user has energy\n---\n- Stated: slow mornings', reason: 'User said so',
+    });
+    assert.equal(made.data.path, 'Energy.md');
+    const edit = await call('replace_in_map_note', { path: 'Energy.md', old_text: 'slow mornings', new_text: 'nothing hard before 10:00', reason: 'Clarified' });
+    assert.ok(!edit.isError, edit.text);
+    const escape = await call('create_map_note', { path: '../Private.md', content: 'gone', reason: 'r' });
+    assert.ok(escape.isError);
+    assert.equal(fs.readFileSync(path.join(dir, 'Vault', 'Private.md'), 'utf8'), 'mine');
+
+    ctx = (await call('get_planner_context')).data;
+    assert.deepEqual(ctx.map_of_user.notes, [{ path: 'Energy.md', description: 'When the user has energy' }]);
+    const [note] = (await call('read_map_notes', { paths: ['Energy.md'] })).data;
+    assert.match(note.content, /nothing hard before 10:00/);
+    const stale = await call('rewrite_map_note', { path: 'Energy.md', content: 'new', version: 'nope', reason: 'r' });
+    assert.match(stale.text, /changed since you read it/);
+
+    const { listChanges } = await import('../src/core/map.js');
+    assert.deepEqual(listChanges(app).map((c) => [c.label, c.reason, c.undoable]), [
+      ['Edited Energy.md', 'Clarified', true],
+      ['Created Energy.md', 'User said so', false],
+    ]);
+    app.close();
   });
 });

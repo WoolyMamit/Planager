@@ -6,6 +6,7 @@ A monthly planner that runs on your own computer: tasks, goals and a budget on o
 - **Fixed schedule.** Repeating blocks (daily, weekly or monthly at set times) that Claude never plans over.
 - **Goals.** Open-ended aims with no clear finish line. Tasks link to them, and you log check-ins as you go.
 - **Money.** Built around one month. You give your location, income and fixed bills, Claude estimates everything else, and a ledger records what you actually spend so Claude can sort it and compare it against the plan.
+- **Map of you.** A folder of Markdown notes Claude keeps about how you live and work: your energy through the day, how you focus, what gets in the way, why your goals matter. Claude reads it before it plans and edits it as it learns. Put the folder in your Obsidian vault to browse the notes, follow their links and edit them yourself. Every change Claude makes is listed in Settings with an **Undo**.
 
 There are two ways to work with Claude, and you can use either or both:
 
@@ -153,7 +154,7 @@ Five pages, always visible in the sidebar, plus Settings. Keys **1** to **6** sw
 - **Tasks**: grouped as Overdue, This week, Later, No date and Someday. Filters for Open, Not planned and Finished.
 - **Goals**: one card per goal with its progress, last check-in and a **Check in** button.
 - **Money**: **This month** (what is left, what you spent, the ledger and bills), **Plan** (an estimate per category) and **Setup** (income, situation, fixed bills).
-- **Settings**: appearance, the Claude connection, how Claude plans, week start and currency.
+- **Settings**: appearance, the Claude connection, how Claude plans, the map of you, week start and currency.
 
 **Set up once**, in Calendar, **Routine**:
 
@@ -169,6 +170,15 @@ Five pages, always visible in the sidebar, plus Settings. Keys **1** to **6** sw
 4. **Close the loop.** Mark each session **Done** or **Skipped**, from Today, the task, the Week view or the Month day panel. Skipping frees the time so the task needs scheduling again. When you mark the task done, enter how long it really took. After about three finished tasks with both an estimate and a real time, Claude starts correcting for how your estimates run.
 
 Planning one task at a time books the best free time first come, first served. When several tasks compete for the same days, use **Plan my week** (on Today or Tasks) so Claude plans them together. **Remove Claude's upcoming sessions** on the Tasks page clears every future session Claude booked that you have not pinned or finished.
+
+**Map of you**, in Settings:
+
+1. Pick a folder for it. Inside your Obsidian vault is best, for example `~/Documents/My vault/About me`. Planager creates the folder if its parent exists. Claude reads and writes only `.md` files in that folder and up to two folders below it, skips hidden folders such as `.obsidian`, and never follows a link out of it. Point it at a folder of its own, not at the top of your vault, because Claude may edit or delete any note inside it.
+2. Press **Get to know me**. Claude asks one question at a time about what would change how it plans for you, and saves each answer to a note. You can also just tell it things in Ask Claude ("I can't focus before 10").
+3. From then on Claude reads the notes that matter before it plans, estimates or suggests next steps. It records patterns it sees (sessions you skip after 21:00, work that runs long) with the evidence, marks what you said versus what it inferred, and removes what turns out wrong. The weekly review adds patterns. **Tidy my map** merges, corrects and links the notes.
+4. Each change shows under **Claude's changes** with Claude's reason. **See change** shows the lines removed and added. **Undo** puts the note back, newest change first. Planager will not undo over an edit you made in Obsidian since. When you undo something, Claude is told, so it does not write it back.
+
+Claude Desktop uses the same map through the same tools, and gets the rules for it when it connects. Clearing the folder field turns the map off. The notes stay where they are.
 
 **Goals** are for aims without a clear finish line ("get comfortable speaking Spanish"). Link tasks to a goal and the time you spend on them counts toward it. Use **Check in** to log a short note. If the goal does have a number (save $5,000), add it as an optional measure. **Suggest next steps** proposes a few small tasks and waits for your go-ahead before creating them.
 
@@ -196,6 +206,8 @@ The calendar hides daily spending unless you tick **Show spending** under the mo
 | `list_goals`, `get_goal`, `create_goal`, `update_goal`, `add_goal_checkin` | Goals |
 | `get_budget_summary`, `update_budget_profile`, `set_budget_estimates` | The monthly plan |
 | `list_transactions`, `add_transaction`, `categorize_transactions`, `get_spending_history` | The ledger |
+| `list_map_notes`, `read_map_notes`, `search_map` | Read the map of you |
+| `create_map_note`, `append_to_map_note`, `replace_in_map_note`, `rewrite_map_note`, `delete_map_note` | Change the map. Each change needs a reason and is recorded for undo. A rewrite fails if you edited the note since Claude read it |
 
 ## Your data
 
@@ -204,6 +216,7 @@ The calendar hides daily spending unless you tick **Show spending** under the mo
 - The web server listens on 127.0.0.1 only. It rejects requests addressed to other host names and cross-site writes, so web pages you visit cannot read or change your planner.
 - Attachments are served back as downloads (images inline) with a sandbox policy, so an uploaded HTML or SVG file cannot run script against the app.
 - **When Claude uses a tool, the tool's result becomes part of your Claude conversation.** Planning a task sends its description and the files Claude reads to Anthropic. Budget estimates send your location, income and bills, and ledger sorting sends your transactions. Web searches send your city and the item searched for to Anthropic's search provider. In Claude Desktop you can deny individual tools at their permission prompts. The in-app panel has no prompts, so do not attach or ask about anything you want kept local.
+- **The map of you is plain files.** Its change history (the text before and after each change) is kept in the database so Undo works, trimmed to the newest 500 changes. If your vault syncs through iCloud, Obsidian Sync or git, the notes sync with it. Claude is told never to store passwords, account or card numbers, ID numbers, or medical details you did not ask it to keep. Map notes Claude reads go to Anthropic like any other tool result.
 - Claude Code saves its conversations on your computer like any other Claude Code session, including tool results. Panel conversations run from `~/.planager/assistant`, so their transcripts land in Claude Code's projects folder for that path (`~/.claude/projects/`). From that folder, `claude --resume` lists them under the name "Planager".
 
 Environment variables:
@@ -257,3 +270,6 @@ scripts/       setup-claude, demo data, update
 - Times are local wall-clock times on one machine. There is no multi-device sync.
 - The panel's conversation lives in the server's memory: restarting Planager clears the panel, although Claude Code keeps the session on disk.
 - The panel cannot hold back individual tools. If you need that, use Claude Desktop with its permission prompts.
+- The map is only as good as what Claude is told and sees. A guess recorded from a thin week can steer plans until it is corrected, which is why every note says what it rests on and every change can be undone. Read the map now and then.
+- Edits you make in Obsidian are not in Claude's change list, and Undo works only on Claude's own changes. For those, turn on Obsidian's File recovery core plugin, which keeps snapshots of your notes (by default at least 5 minutes apart, for 7 days) on that computer.
+- Renaming or moving a map note in Planager is not possible. Claude creates a new note and deletes the old one, and links to the old name break until Claude updates them. Rename in Obsidian instead, which updates links.

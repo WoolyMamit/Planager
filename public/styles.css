@@ -891,3 +891,26 @@ details.tools ul { list-style: none; margin: 4px 0 0; padding: 0; }
   .plan-actual { grid-column: 1 / -1; }
   .wk-head, .wk-body { min-width: 760px; }
 }
+
+/* ---------- Map of you (Settings) ---------- */
+.map-folder { display: flex; gap: 10px; align-items: flex-end; margin-bottom: 10px; }
+.map-folder label { flex: 1; }
+.map-notes { list-style: none; margin: 12px 0 0; padding: 0; max-height: 280px; overflow: auto; border-top: 1px solid var(--hair); }
+.map-notes li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; padding: 6px 2px; border-bottom: 1px solid var(--hair); overflow-wrap: anywhere; }
+.map-changes { list-style: none; margin: 6px 0 0; padding: 0; max-height: 380px; overflow: auto; }
+.map-changes li { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 2px; border-bottom: 1px solid var(--hair); }
+.map-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.map-acts { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.map-changes .is-undone .map-what { opacity: 0.55; }
+.map-diff { max-height: 60vh; white-space: normal; }
+.map-diff span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 4px; }
+.map-diff .d-same { color: var(--fg-dim); }
+.map-diff .d-fold { color: var(--fg-faint); font-style: italic; }
+.d-add { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.d-del { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.d-legend { padding: 0 6px; border-radius: var(--radius); }
+@media (max-width: 760px) {
+  .map-folder { flex-direction: column; align-items: stretch; }
+  .map-changes li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .map-acts { justify-content: flex-start; }
+}

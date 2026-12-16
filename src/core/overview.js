@@ -8,6 +8,7 @@ import { listBlocks, unconfirmedSessions } from './schedule.js';
 import { getSettings } from './settings.js';
 import { estimationHistory, listTasks } from './tasks.js';
 import { addDays, checkRange, dayLabel, monthBounds, nowLocal, parseMonth, timeZoneName, todayLocal, weekdayKey } from './time.js';
+import { mapContext } from './map.js';
 
 /** A year and a bit. The month view asks for six weeks. Longer ranges only make huge answers. */
 export const CALENDAR_MAX_DAYS = 400;
@@ -118,6 +119,7 @@ export function plannerContext(db, { clock } = {}) {
     active_goals: listGoals(db, { status: 'active' }).map((g) => ({
       id: g.id, title: g.title, target_date: g.target_date, progress: g.progress, invested_minutes: g.invested_minutes,
     })),
+    map_of_user: mapContext(db),
     notes_for_claude: [
       'All times are local wall-clock times in the format YYYY-MM-DDTHH:MM.',
       'Priority: 1 = high, 2 = medium, 3 = low, 4 = someday.',
@@ -125,6 +127,7 @@ export function plannerContext(db, { clock } = {}) {
       'Recurring events already block their time: find_free_slots and schedule_sessions account for them.',
       'Pinned sessions were placed by the user. Do not move or remove them without asking.',
       "A task's effective estimate is Claude's estimate if set, else the user's. Never overwrite the user's estimate_minutes: set claude_estimate_minutes and estimate_note instead.",
+      'map_of_user lists the notes Claude keeps about the user (the map). Read the ones that bear on the request with read_map_notes before planning. The server instructions say how to keep it.',
     ],
   };
 }
