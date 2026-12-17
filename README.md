@@ -225,10 +225,24 @@ Environment variables:
 | --- | --- | --- |
 | `PLANAGER_DB` | `~/.planager/planager.db` | Data file. If you change it, run `npm run setup-claude` with the same value so Claude uses the same file. |
 | `PLANAGER_PORT` | `4747` | Web app port |
+| `PLANAGER_TEST_ROOT` | `~/.planager-test` | Folder for the test planner (`npm run test-data`, `npm run test-app`) |
+| `PLANAGER_TEST_PORT` | `4748` | Test app port |
 
 ## Try it with sample data
 
-macOS/Linux shell syntax shown. In Windows PowerShell, run `$env:PLANAGER_DB="./demo.db"` first and drop the prefix.
+**Test planner.** A college student's month in a planner of its own, with real assignment files (PDF, image, Markdown, CSV, Python, Word) attached to tasks, a sample map of you, and a budget with work left for Claude. It lives in `~/.planager-test` and never touches your planner. [samples/README.md](samples/README.md) says what each file tests and what a good result looks like.
+
+```bash
+npm run test-data
+```
+
+```bash
+npm run test-app
+```
+
+The test app runs at http://localhost:4748. Ask Claude from its panel, not from Claude Desktop, which stays connected to your real planner. `npm run test-data -- --fresh` starts it over with dates moved to today.
+
+**Small demo.** A lighter set with no files, written to whatever `PLANAGER_DB` names. macOS/Linux shell syntax shown. In Windows PowerShell, run `$env:PLANAGER_DB="./demo.db"` first and drop the prefix.
 
 ```bash
 PLANAGER_DB=./demo.db npm run demo-data
@@ -254,7 +268,8 @@ src/mcp.js      MCP server (used by Claude Desktop and by Claude Code)
 src/assistant.js  runs Claude Code headless for the Ask Claude panel
 src/prompts.js  planning prompts shared by both routes
 public/        the UI (plain ES modules, no build step). Fonts are Marcellus SC, Alegreya Sans and Alegreya under the SIL Open Font License, see public/fonts/
-scripts/       setup-claude, demo data, update
+scripts/       setup-claude, demo and test data, update
+samples/       assignment files and map notes for the test planner
 ```
 
 ## Known limits

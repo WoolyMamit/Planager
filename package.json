@@ -13,7 +13,9 @@
     "mcp": "node src/mcp.js",
     "setup-claude": "node scripts/setup-claude.js",
     "test": "node --test \"test/**/*.test.js\"",
-    "demo-data": "node scripts/seed-demo.js"
+    "demo-data": "node scripts/seed-demo.js",
+    "test-data": "node scripts/seed-test.js",
+    "test-app": "node scripts/test-app.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
