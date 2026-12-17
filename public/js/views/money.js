@@ -86,7 +86,8 @@ function head(tab, month, summary, txCount) {
 
 function monthTab(month, summary, txs, categories) {
   const { plan, actual } = summary;
-  const planned = plan.fixed_cents + plan.estimated_cents;
+  // Bills alone are not a plan. Until there are estimates, count from income.
+  const planned = plan.has_estimates ? plan.fixed_cents + plan.estimated_cents : 0;
   const unpaid = summary.bills_unpaid_cents;
   const bills = summary.bills.filter((b) => b.active);
   const base = planned || plan.income_cents;
@@ -157,7 +158,8 @@ function monthTab(month, summary, txs, categories) {
 
 function planTab(summary) {
   const { plan } = summary;
-  const planned = plan.fixed_cents + plan.estimated_cents;
+  // Bills alone are not a plan. Until there are estimates, count from income.
+  const planned = plan.has_estimates ? plan.fixed_cents + plan.estimated_cents : 0;
   const rows = summary.categories
     .filter((c) => c.kind === 'expense')
     .sort((a, b) => (b.planned_cents || b.actual_cents ? 1 : 0) - (a.planned_cents || a.actual_cents ? 1 : 0) || (b.planned_cents ?? 0) - (a.planned_cents ?? 0) || a.name.localeCompare(b.name));

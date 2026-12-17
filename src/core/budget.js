@@ -390,7 +390,9 @@ export function budgetSummary(db, month = currentMonth()) {
       uncategorized_cents: uncategorized.expense + uncategorized.income,
     },
     // Planned spending minus actual spending so far (positive means room left).
-    remaining_cents: fixed + estimated ? fixed + estimated - expense : null,
+    // Bills alone are not a spending plan: with no estimates every other
+    // purchase would read as overspending, so there is no figure until then.
+    remaining_cents: estimated ? fixed + estimated - expense : null,
     categories: rows,
     bills,
     bills_unpaid_cents: bills.filter((b) => !b.paid).reduce((sum, b) => sum + b.amount_cents, 0),

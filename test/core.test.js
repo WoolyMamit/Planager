@@ -224,6 +224,16 @@ describe('goals', () => {
 });
 
 describe('budget', () => {
+  it('gives no room-left figure from bills alone, before any estimates', () => {
+    updateSettings(db, { budget_profile: { monthly_income: 1450 } });
+    createBill(db, { name: 'Rent', amount: 640, due_day: 1, category: 'Housing' }, { clock });
+    addTransaction(db, { amount: 54.2, category: 'Groceries', date: '2026-12-03' }, { clock });
+    const s = budgetSummary(db, '2026-12');
+    assert.equal(s.plan.has_estimates, false);
+    assert.equal(s.remaining_cents, null);
+    assert.equal(s.plan.leftover_cents, 145000 - 64000);
+  });
+
   it('plans a month from income, bills and estimates, then compares the ledger', () => {
     updateSettings(db, { budget_profile: { location: 'Columbus, OH', monthly_income: 5200, household: 'just me' } });
     const rent = createBill(db, { name: 'Rent', amount: 1500, due_day: 31, category: 'Housing' }, { clock });
