@@ -555,6 +555,9 @@ pre.code { font: 12px/1.45 var(--font-mono); background: var(--input-bg); border
 .check-list a { color: var(--fg-strong); text-decoration: none; }
 .check-list a:hover { text-decoration: underline; }
 .check-list li > :last-child { flex: none; }
+.past-sessions { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.past-sessions h2 { color: var(--warn); }
+.past-session { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 
 /* ---------- tasks and goals ---------- */
 

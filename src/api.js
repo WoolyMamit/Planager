@@ -56,6 +56,7 @@ export const routes = [
   ['POST', '/api/blocks', (db, { body }) => schedule.createBlock(db, body)],
   ['PATCH', '/api/blocks/:id', (db, { params, body }) => schedule.updateBlock(db, params.id, body)],
   ['DELETE', '/api/blocks/:id', (db, { params }) => schedule.deleteBlock(db, params.id)],
+  ['GET', '/api/sessions/unconfirmed', (db) => schedule.unconfirmedSessions(db, { openTasksOnly: true })],
   ['POST', '/api/blocks/clear', (db, { body }) =>
     schedule.removeBlocks(db, { from: body.start_date, to: body.end_date, onlyClaude: body.only_claude !== false })],
   ['GET', '/api/free-slots', (db, { query }) => schedule.findFreeSlots(db, query.start, query.end)],

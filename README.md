@@ -149,7 +149,7 @@ If you move the Planager folder or switch Node versions (for example with nvm), 
 
 Five pages, always visible in the sidebar, plus Settings. Keys **1** to **6** switch between them, **N** adds a task and **C** opens Claude.
 
-- **Today** (the home page): today's schedule, tasks due in the next 7 days, tasks with no plan yet (each with **Plan it**), and bills due.
+- **Today** (the home page): today's schedule, past sessions you have not marked done or skipped (**Did this happen?**), tasks due in the next 7 days, tasks with no plan yet (each with **Plan it**), and bills due.
 - **Calendar**: **Month**, **Week** and **Routine** views. Routine is your usual week: the fixed schedule and the task hours Claude may book into.
 - **Tasks**: grouped as Overdue, This week, Later, No date and Someday. Filters for Open, Not planned and Finished.
 - **Goals**: one card per goal with its progress, last check-in and a **Check in** button.
@@ -167,7 +167,7 @@ Five pages, always visible in the sidebar, plus Settings. Keys **1** to **6** sw
 1. **Add the task.** Type a title in **Add a task** (on Today or Tasks) or press **N**. Describe what done looks like, drop in files (text, Markdown, CSV, code, images or PDFs, up to 25 MB each), and add a due date and your estimate if you have them ("3h", "90", "1h 30m").
 2. **Save and plan with Claude.** Claude reads the description and files, looks at your other tasks and the calendar, and writes a work plan. If your estimate looks low or high for what the files show, or compared with how long similar tasks really took you, it records its own estimate with a one-line reason. Your number is kept next to it. Then it books sessions across one or more days before the due date.
 3. **Adjust it.** In the Week view, drag a session to move it, drag its bottom edge to resize it, or click it to edit. A session you change by hand is **pinned**: Claude will not move or remove it when it replans. The work plan text on the task is yours to edit too.
-4. **Close the loop.** Mark each session **Done** or **Skipped**, from Today, the task, the Week view or the Month day panel. Skipping frees the time so the task needs scheduling again. When you mark the task done, enter how long it really took. After about three finished tasks with both an estimate and a real time, Claude starts correcting for how your estimates run.
+4. **Close the loop.** Mark each session **Done** or **Skipped**, from Today, the task, the Week view or the Month day panel. Sessions that ended without an answer wait on Today under **Did this happen?** until you answer, and **Reschedule with Claude** there goes over several at once. Skipping frees the time so the task needs scheduling again. When you mark the task done, enter how long it really took. After about three finished tasks with both an estimate and a real time, Claude starts correcting for how your estimates run.
 
 Planning one task at a time books the best free time first come, first served. When several tasks compete for the same days, use **Plan my week** (on Today or Tasks) so Claude plans them together. **Remove Claude's upcoming sessions** on the Tasks page clears every future session Claude booked that you have not pinned or finished.
 

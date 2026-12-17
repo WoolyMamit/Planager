@@ -362,10 +362,15 @@ export function removeBlocks(db, { ids, from, to, onlyClaude = true, allowPinned
   return { removed: rows, pinned_kept: [], not_found: [] };
 }
 
-/** Past sessions still marked 'planned': you never said whether they happened. */
-export function unconfirmedSessions(db, { clock, limit = 20 } = {}) {
+/**
+ * Past sessions still marked 'planned': you never said whether they happened.
+ * openTasksOnly leaves out tasks already finished or dropped, so the app does
+ * not keep asking about work that is over.
+ */
+export function unconfirmedSessions(db, { clock, limit = 20, openTasksOnly = false } = {}) {
+  const open = openTasksOnly ? "AND t.status = 'open'" : '';
   return db
-    .prepare(`${BLOCK_SELECT} WHERE b.kind = 'task' AND b.status = 'planned' AND b.end_at <= ? ORDER BY b.start_at DESC LIMIT ?`)
+    .prepare(`${BLOCK_SELECT} WHERE b.kind = 'task' AND b.status = 'planned' AND b.end_at <= ? ${open} ORDER BY b.start_at DESC LIMIT ?`)
     .all(nowLocal(clock), limit)
     .map(withDuration);
 }

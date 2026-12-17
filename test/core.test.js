@@ -9,7 +9,7 @@ import { cents, int } from '../src/core/validate.js';
 import { addCheckin, createGoal, getGoal, logGoalProgress, updateGoal } from '../src/core/goals.js';
 import { getCalendar, plannerContext } from '../src/core/overview.js';
 import { createRecurring, occurrences, skipOccurrence } from '../src/core/recurring.js';
-import { createBlock, findFreeSlots, removeBlocks, scheduleSessions, updateBlock } from '../src/core/schedule.js';
+import { createBlock, findFreeSlots, removeBlocks, scheduleSessions, unconfirmedSessions, updateBlock } from '../src/core/schedule.js';
 import { getSettings, updateSettings } from '../src/core/settings.js';
 import { createTask, estimationHistory, getTask, listTasks, updateTask } from '../src/core/tasks.js';
 import { addMinutes, atMinute, dayLabel, minuteOfDay, minutesBetween, parseDateTime, spanLabel } from '../src/core/time.js';
@@ -373,6 +373,16 @@ describe('planner context', () => {
     assert.equal(ctx.weekday, 'tue');
     assert.equal(ctx.tasks.overdue.length, 1);
     assert.equal(ctx.unconfirmed_past_sessions.length, 1);
+  });
+
+  it('can leave out past sessions of tasks that are over', () => {
+    const open = createTask(db, { title: 'Still open' }, { clock });
+    const finished = createTask(db, { title: 'Finished' }, { clock });
+    createBlock(db, { kind: 'task', task_id: open.id, start: '2026-12-14T18:00', end: '2026-12-14T18:30' });
+    createBlock(db, { kind: 'task', task_id: finished.id, start: '2026-12-13T18:00', end: '2026-12-13T18:30' });
+    updateTask(db, finished.id, { status: 'done' }, { clock });
+    assert.equal(unconfirmedSessions(db, { clock }).length, 2);
+    assert.deepEqual(unconfirmedSessions(db, { clock, openTasksOnly: true }).map((b) => b.task_title), ['Still open']);
   });
 });
 

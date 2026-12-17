@@ -125,6 +125,18 @@ describe('request checks', () => {
   });
 });
 
+describe('past sessions over HTTP', () => {
+  it('lists sessions that ended unconfirmed, and drops one once it is answered', async () => {
+    const t = (await json('POST', '/api/tasks', { title: 'Read chapter 4' })).json;
+    const s = (await json('POST', '/api/blocks', { kind: 'task', task_id: t.id, start: '2026-01-05T18:00', end: '2026-01-05T19:00' })).json;
+    let list = (await request('GET', '/api/sessions/unconfirmed')).json;
+    assert.ok(list.some((b) => b.id === s.id && b.task_title === 'Read chapter 4'));
+    assert.equal((await json('PATCH', `/api/blocks/${s.id}`, { status: 'skipped' })).status, 200);
+    list = (await request('GET', '/api/sessions/unconfirmed')).json;
+    assert.ok(!list.some((b) => b.id === s.id));
+  });
+});
+
 describe('task files over HTTP', () => {
   let task;
   before(async () => {
