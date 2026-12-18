@@ -2,13 +2,13 @@
 
 A monthly planner that runs on your own computer: tasks, projects and a budget on one calendar. Compass was called Planager before version 2. See [Coming from Planager](#coming-from-planager) if you used it.
 
-- **Tasks.** You describe a task, attach any helpful files, and give a due date and your own time estimate if you have one. Claude reads all of it along with your other tasks and calendar, writes a work plan, sets its own estimate when yours looks off, and books work sessions across one or more days. Every session stays editable: drag it, resize it, or change it by hand.
-- **Fixed schedule.** Repeating blocks (daily, weekly or monthly at set times) that Claude never plans over.
+- **Tasks.** Each has a description, attached files, a due date and your time estimate. Book work sessions for it on the calendar, drag them to move or resize, and mark them done or skipped.
+- **Fixed schedule.** Repeating blocks (daily, weekly or monthly at set times) such as classes and shifts.
 - **Projects.** What your tasks belong to: a course, a club, an application, a habit. Each has an optional deadline and picture, and shows its progress from its tasks. You log check-ins as you go.
-- **Money.** Built around one month. You give your location, income and fixed bills, Claude estimates everything else, and a ledger records what you actually spend so Claude can sort it and compare it against the plan.
-- **Map of you.** A folder of Markdown notes Claude keeps about how you live and work: your energy through the day, how you focus, what gets in the way, why your goals matter. Claude reads it before it plans and edits it as it learns. Put the folder in your Obsidian vault to browse the notes, follow their links and edit them yourself. Every change Claude makes is listed in Settings with an **Undo**.
+- **Money.** Built around one month: income, fixed bills, what you expect to spend per category, and a ledger of what you actually spend.
+- **Search** across all of it.
 
-There are two ways to work with Claude, and you can use either or both:
+**Claude is optional help.** Everything above works without it. If you have a Claude subscription, Claude can plan a task or your whole week into your free time, check your estimates against how long things really took, estimate a budget from local prices, sort your ledger, and keep a **map of you**: Markdown notes about how you live and work that it reads before it plans (put the folder in your Obsidian vault to read and edit them). Buttons that hand work to Claude are marked ✦ and say Claude. There are two ways to use it, either or both:
 
 - **Inside Compass** (the **Ask Claude** panel). Compass runs Claude Code in the background on your Claude Pro or Max subscription. No API key, no per-message billing.
 - **From Claude Desktop**, which connects to Compass over MCP.
@@ -31,7 +31,7 @@ There are two ways to work with Claude, and you can use either or both:
 ## Requirements
 
 - **Node.js 22.13 or newer** (Node 24 LTS recommended). Check with `node --version`. Compass uses Node's built-in SQLite, so nothing native has to compile.
-- For the planning features, one of:
+- For the optional Claude features, one of:
   - **Claude Code** signed in with a Claude Pro or Max account (for the in-app panel), or
   - **Claude Desktop** (macOS or Windows).
 
@@ -101,13 +101,13 @@ This needs a copy made with `git clone`. A folder downloaded as a ZIP cannot upd
    ```
 
 4. In Compass, open **Settings → Claude in Compass** and press **Check again**. It should say **Ready**.
-5. Click **Ask Claude** at the top right (or press **C**), or use **Plan this task** on any task.
+5. Click **Ask Claude** at the top right (or press **C**), or use **Plan with Claude** on any task.
 
 What Claude can and cannot do from the panel:
 
 - It gets **Compass's tools plus Claude Code's Read tool**, and Read only reaches the folder that holds task attachments (`files` next to the database). Shell, editing, web page fetching and your other MCP servers are switched off, and anything else it tries is denied without asking. There are no per-tool permission prompts in the panel, so every Compass tool, the budget ones included, is available to it.
 - It cannot stop and wait for you in the middle of a reply. When it needs a decision ("did you do Tuesday's session?"), it asks and ends its reply, and you answer in the next message.
-- Quick actions: **Plan my week**, **Weekly review**, **Reschedule missed sessions**, **Estimate my budget**, **Sort my ledger**. Pages add their own: **Plan this task** on a task, **Suggest next steps** on a project. Every button that hands work to Claude has the same violet style and a ✦ mark.
+- Quick actions: **Plan my week**, **Weekly review**, **Reschedule missed sessions**, **Estimate my budget**, **Sort my ledger**. Pages add their own: **Plan with Claude** on a task, **Plan my week with Claude** on Tasks, **Next steps from Claude** on a project, **Estimate with Claude** and **Sort with Claude** on Money. Each is an ordinary button marked ✦.
 - **Web search** (Settings, Claude in Compass) is on for **budget estimates only** by default. You can also pick **Every message** or **Never**. Search runs on Anthropic's servers and Claude sees only the results. Claude can never open a web page itself, because Claude Code's page fetcher downloads from your computer and a hostile page could then get Claude to send your planner data anywhere. Searches count toward your usage limits.
 - One reply runs at a time. Messages you send while Claude is busy wait in line (up to 10), and a task being planned shows as busy on the Tasks page.
 - **Stop** ends the current reply. **New chat** starts a fresh conversation.
@@ -153,28 +153,29 @@ If you move the Compass folder or switch Node versions (for example with nvm), r
 
 Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to **6** switch between them, **N** adds a task, **C** opens Claude, and **/** or **Ctrl+K** (Cmd+K on a Mac) jumps to Search.
 
-- **Overview** (the home page): a banner with the date, a greeting and what today holds, with **+ New task** and **Plan my week**. Below it, on the left: past sessions you have not marked done or skipped (**Did this happen?**), today's schedule, tasks due in the next two weeks (finished ones stay, crossed out, so progress shows) and picture tiles for your active projects. On the right: the month at a glance (dots for planned work, events, due tasks, deadlines and bills, and a day opens the week), what is coming up in the next 30 days, tasks with no plan yet (each with **Plan it**) and bills due.
-- **Calendar**: **Month**, **Week** and **Routine** views. Routine is your usual week: the fixed schedule and the task hours Claude may book into.
-- **Tasks**: grouped as Overdue, This week, Later, No date and Someday. Filters for Open, Not planned and Finished.
+- **Overview** (the home page): a banner with the date, a greeting and what today holds, with **+ New task**. Below it, on the left: past sessions you have not marked done or skipped (**Did this happen?**), today's schedule, tasks due in the next two weeks (finished ones stay, crossed out, so progress shows) and picture tiles for your active projects. On the right: the month at a glance (dots for planned work, events, due tasks, deadlines and bills, and a day opens the week), what is coming up in the next 30 days, tasks with no time booked yet (each with **+ Session**) and bills due.
+- **Calendar**: **Month**, **Week** and **Routine** views. Routine is your usual week: the fixed schedule and your task hours, the time set aside for tasks.
+- **Tasks**: grouped as Overdue, This week, Later, No date and Someday. Filters for Open, Not scheduled and Finished.
 - **Projects**: one picture card per project with its deadline, progress, last check-in and a **Check in** button.
 - **Money**: **This month** (what is left, what you spent, the ledger and bills), **Plan** (an estimate per category) and **Setup** (income, situation, fixed bills).
 - **Search** (the box at the top): type two letters or more and the best matches show under it, grouped as Tasks, Projects, Calendar, Money and Map of you. Arrow keys and Enter open one. Enter with none picked, or **Show all**, opens every result on its own page. It looks through task titles, descriptions, plans, file names and projects, project descriptions and check-ins, one-off events, repeating events, work session notes, bills, and the ledger (description, amount and category). Map notes are searched too once the map is set up, and open in Obsidian. Case and accents do not matter, and every word you type has to appear. A ledger entry opens its month with the ledger filtered to it.
-- **Settings**: appearance and the Overview picture, your name, the Claude connection, how Claude plans, the map of you, week start and currency.
+- **Settings**: appearance and the Overview picture, your name, week start and currency. Then, under **Claude (optional)**: the Claude connection, how Claude plans, the map of you and Claude Desktop.
 
 **Set up once**, in Calendar, **Routine**:
 
-1. **Task hours.** Click a day to set when Claude may book work on it. Copy the same hours to other days from the same dialog.
+1. **Task hours.** Click a day to set when you work on tasks that day. Claude books only inside these. Copy the same hours to other days from the same dialog.
 2. **Fixed schedule.** **+ Repeating event** for work, classes, the gym, a standing call. Repeats daily, every N days, on chosen weekdays every N weeks, or monthly (on day 15, or on the last Friday). Claude plans around these. To skip one day (a holiday), click that occurrence in the Week view.
-3. In **Settings**, add planning preferences in plain English ("deep work on weekend mornings only"), add your name for the greeting, and pick a look: **Midnight** (deep navy, brass and starlight), **Aurora** (green and violet night) or **Star chart** (light paper and ink, best in daylight). Claude's things glow violet in all three. **Atmosphere** (the twinkling banner stars and soft glow) can be turned off. Animations stop if your system asks for reduced motion, and the background starfield hides if it asks for more contrast.
+3. In **Settings**, add your name for the greeting and pick a look: **Midnight** (deep navy, brass and starlight), **Aurora** (green and violet night) or **Star chart** (light paper and ink, best in daylight). If you use Claude, add planning preferences in plain English there too ("deep work on weekend mornings only"). **Atmosphere** (the twinkling banner stars and soft glow) can be turned off. Animations stop if your system asks for reduced motion, and the background starfield hides if it asks for more contrast.
 
 **Tasks:**
 
 1. **Add the task.** Press **+ New task** on Overview, type a title in **Add a task** on Tasks, or press **N**. Describe what done looks like, drop in files (text, Markdown, CSV, code, images or PDFs, up to 25 MB each), and add a due date and your estimate if you have them ("3h", "90", "1h 30m").
-2. **Save and plan with Claude.** Claude reads the description and files, looks at your other tasks and the calendar, and writes a work plan. If your estimate looks low or high for what the files show, or compared with how long similar tasks really took you, it records its own estimate with a one-line reason. Your number is kept next to it. Then it books sessions across one or more days before the due date.
-3. **Adjust it.** In the Week view, drag a session to move it, drag its bottom edge to resize it, or click it to edit. A session you change by hand is **pinned**: Claude will not move or remove it when it replans. The work plan text on the task is yours to edit too.
-4. **Close the loop.** Mark each session **Done** or **Skipped**, from Overview, the task, the Week view or the Month day panel. Sessions that ended without an answer wait on Overview under **Did this happen?** until you answer, and **Reschedule with Claude** there goes over several at once. Skipping frees the time so the task needs scheduling again. When you mark the task done, enter how long it really took. After about three finished tasks with both an estimate and a real time, Claude starts correcting for how your estimates run.
+2. **Book time.** Press **+ Add a session** on the task (or **+ Session** on Overview), or click empty time in the Week view. Tasks without time booked show **Not scheduled**.
+3. **Adjust it.** In the Week view, drag a session to move it, drag its bottom edge to resize it, or click it to edit. Write the steps under **Work plan** on the task if you like.
+4. **Or let Claude plan it.** **Save and plan with Claude** in the task dialog, or **Plan with Claude** on the task: Claude reads the description and files, looks at your other tasks and the calendar, and writes a work plan. If your estimate looks low or high for what the files show, or compared with how long similar tasks really took you, it records its own estimate with a one-line reason, next to yours. Then it books sessions before the due date. Its sessions carry a small ✦. A session you change by hand is **pinned**, and Claude will not move or remove it when it replans.
+5. **Close the loop.** Mark each session **Done** or **Skipped**, from Overview, the task, the Week view or the Month day panel. Sessions that ended without an answer wait on Overview under **Did this happen?** until you answer. Skipping frees the time so the task needs scheduling again. When you mark the task done, enter how long it really took. After about three finished tasks with both an estimate and a real time, Claude starts correcting for how your estimates run.
 
-Planning one task at a time books the best free time first come, first served. When several tasks compete for the same days, use **Plan my week** (on Overview or Tasks) so Claude plans them together. **Remove Claude's upcoming sessions** on the Tasks page clears every future session Claude booked that you have not pinned or finished.
+Claude planning one task at a time books the best free time first come, first served. When several tasks compete for the same days, use **Plan my week with Claude** on Tasks so it plans them together. **Remove Claude's upcoming sessions** (under **More Claude tools** on Tasks) clears every future session Claude booked that you have not pinned or finished.
 
 **Map of you**, in Settings:
 
@@ -185,7 +186,7 @@ Planning one task at a time books the best free time first come, first served. W
 
 Claude Desktop uses the same map through the same tools, and gets the rules for it when it connects. Clearing the folder field turns the map off. The notes stay where they are.
 
-**Projects** group the tasks behind one thing: a course, a club, an application, a habit you are building ("get comfortable speaking Spanish"). Give one a deadline if it has one, such as the final exam. Link tasks to it (in the task's **Project** field) and its progress shows as tasks done, with the time you spend on them counted as invested. Use **Check in** to log a short note. If the project does have a number (save $5,000), add it as an optional measure and progress follows that instead. **Suggest next steps** proposes a few small tasks and waits for your go-ahead before creating them.
+**Projects** group the tasks behind one thing: a course, a club, an application, a habit you are building ("get comfortable speaking Spanish"). Give one a deadline if it has one, such as the final exam. Link tasks to it (in the task's **Project** field) and its progress shows as tasks done, with the time you spend on them counted as invested. Use **Check in** to log a short note. If the project does have a number (save $5,000), add it as an optional measure and progress follows that instead. **Next steps from Claude** proposes a few small tasks and waits for your go-ahead before creating them.
 
 A task belongs to one project at most. Pick the most specific one: a problem set goes under its course, not under a wider aim such as making the Dean's List. Track a wide aim like that as its own project with check-ins.
 
@@ -195,8 +196,8 @@ A task belongs to one project at most. Pick the most specific one: a problem set
 
 1. In **Setup**, fill in **Your situation**: location, monthly take-home income, household, and anything else that matters ("I bike to work", "saving for a trip in June").
 2. Add **fixed bills** (rent, insurance, subscriptions) with their due day. They appear on the calendar, on Overview when due, and can be marked paid.
-3. In **Plan**, **Estimate my budget** fills in the variable categories from that information. For the ones driven by local prices (groceries, utilities, transport, phone and internet, insurance, dining out, health), it searches the web, finds at least three sources per category, converts them to a monthly figure for your household, and averages them. Each note lists the sources, their figures and the data month, then any adjustment for your situation. Categories that depend on you rather than on prices (shopping, gifts, savings) are not searched. Every estimate carries a Claude tag. Type over any of them and yours wins.
-4. In **This month**, record what you spend in the **ledger**, or tell Claude ("I spent $42 on groceries"). Entries can stay without a category. **Sort my ledger** categorizes them and points out where the month differs from the plan. **Left to spend** is the plan (or your income, before you have a plan) minus what you spent and the bills still unpaid.
+3. In **Plan**, type what you expect to spend in each category. Or press **Estimate with Claude**, which fills in the variable categories from that information. For the ones driven by local prices (groceries, utilities, transport, phone and internet, insurance, dining out, health), it searches the web, finds at least three sources per category, converts them to a monthly figure for your household, and averages them. Each note lists the sources, their figures and the data month, then any adjustment for your situation. Categories that depend on you rather than on prices (shopping, gifts, savings) are not searched. Each of its estimates carries a Claude tag. Type over any of them and yours wins.
+4. In **This month**, record what you spend in the **ledger**, or tell Claude ("I spent $42 on groceries"). Entries can stay without a category. **Sort with Claude** categorizes them and points out where the month differs from the plan. **Left to spend** is the plan (or your income, before you have a plan) minus what you spent and the bills still unpaid.
 
 The calendar hides daily spending unless you tick **Show spending** under the month grid.
 

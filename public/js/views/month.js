@@ -115,8 +115,8 @@ export async function render(root, { params, settings, rerender, reloadSettings 
         </div>
         <div class="cal-foot">
           <div class="legend">
-            <span class="key key-you"></span>Your sessions
-            <span class="key key-claude"></span>Claude's sessions
+            <span class="key key-you"></span>Work sessions
+            <span class="legend-mark"></span>Booked by Claude
             <span class="key key-event"></span>Events
             <span class="key key-due"></span>Due
             <span class="key key-bill"></span>Bills

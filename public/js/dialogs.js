@@ -40,8 +40,8 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
   const body = html`
     <label>Title<input name="title" required maxlength="200" value="${task.title ?? ''}" autofocus /></label>
     <label>What needs doing
-      <textarea name="description" rows="5" maxlength="20000" placeholder="What does done look like? Constraints, steps you already know, anything Claude should take into account.">${task.description ?? ''}</textarea></label>
-    <div class="field-label">Files <small>(Claude reads text, images and PDFs)</small></div>
+      <textarea name="description" rows="5" maxlength="20000" placeholder="What does done look like? Constraints, steps you already know.">${task.description ?? ''}</textarea></label>
+    <div class="field-label">Files</div>
     <div class="drop-zone" tabindex="0" role="button" aria-label="Attach files">
       <span>Drop files here, or click to attach</span>
     </div>
@@ -62,14 +62,15 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
       ? html`<p class="estimate-note"><span class="tag tag-claude">Claude's estimate ${duration(task.claude_estimate_minutes)}</span> ${task.estimate_note}</p>`
       : ''}
     ${id
-      ? html`<label><span>Work plan <small>(Claude writes this when it plans. Edit freely.)</small></span>
+      ? html`<label><span>Work plan <small>(steps, yours or Claude's)</small></span>
           <textarea name="plan" rows="${task.plan ? 8 : 3}" class="mono">${task.plan ?? ''}</textarea></label>`
       : ''}
   `;
 
   const buttons = open
     ? [
-        { label: id ? 'Save' : 'Save only', value: 'save' },
+        // Save comes first, so Enter saves. It still shows on the right.
+        { label: 'Save', value: 'save', cls: 'btn-primary order-last' },
         { label: id ? 'Save and re-plan with Claude' : 'Save and plan with Claude', value: 'plan', cls: 'btn-claude' },
       ]
     : [{ label: 'Save', value: 'save', cls: 'btn-primary' }];
@@ -199,7 +200,7 @@ export function openDoneDialog(task, { onSaved } = {}) {
         <p><strong>${task.title}</strong></p>
         <label>How long did it really take, in total?
           <input name="actual" value="${guess ? duration(guess) : ''}" placeholder="e.g. 2h 45m" autofocus /></label>
-        <p class="muted small">${hints.length ? html`For reference: ${hints.join(', ')}. ` : ''}Real times teach Claude how your estimates run, so its next plans fit better.</p>`,
+        <p class="muted small">${hints.length ? html`For reference: ${hints.join(', ')}. ` : ''}Real times show how your estimates run, so later ones fit better.</p>`,
       buttons: [
         { label: 'Done, no time', value: 'skip' },
         { label: 'Save time and mark done', value: 'save', cls: 'btn-primary' },

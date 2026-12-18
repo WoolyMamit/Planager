@@ -1,20 +1,20 @@
 // Overview: the home page. A banner with the date and a greeting, then two
 // columns. Left: work sessions that need an answer, today's schedule, what is
 // due in the next two weeks and your active projects. Right: the month at a
-// glance, what is coming up, tasks with no plan yet, and bills.
+// glance, what is coming up, tasks with no time booked yet, and bills.
 
 import { agendaHandlers, agendaItem, itemsOn } from '../agenda.js';
 import { api } from '../api.js';
 import { bannerArt, picture, skyFor } from '../art.js';
-import { busyTaskIds, openAssistant, planTask } from '../assistant.js';
-import { openDoneDialog, openTaskDialog } from '../dialogs.js';
+import { busyTaskIds } from '../assistant.js';
+import { openBlockDialog, openDoneDialog, openTaskDialog } from '../dialogs.js';
 import { openBannerPicker } from '../pictures.js';
 import {
   addDays, dueChip, fmtDate, fmtRange, fmtTime, html, money, monthLabel, nowISO, onActions, parseISODate, plural, progressBar, raw,
   relativeDay, relativeDistance, shiftMonth, toast, todayISO,
 } from '../ui.js';
 import { openNewProject } from './projects.js';
-import { isPlanned } from './tasks.js';
+import { isScheduled } from './tasks.js';
 
 const DUE_DAYS = 14;
 const AHEAD_DAYS = 30;
@@ -57,10 +57,14 @@ function dayOfYear(date) {
   return Math.round((d - new Date(d.getFullYear(), 0, 1)) / 86400000) + 1;
 }
 
-function planButton(t, busy) {
+/** Claude at work on a task, if it is. */
+function claudeState(t, busy) {
   const state = busy.get(t.id);
-  if (state) return html`<span class="chip chip-claude blink">${state === 'running' ? 'Claude is planning' : 'Waiting for Claude'}</span>`;
-  return html`<button class="btn btn-small btn-claude" data-action="plan" data-id="${t.id}">Plan it</button>`;
+  return state ? html`<span class="chip chip-claude blink">${state === 'running' ? 'Claude is planning' : 'Waiting for Claude'}</span>` : '';
+}
+
+function sessionButton(t) {
+  return html`<button class="btn btn-small" data-action="add-session" data-id="${t.id}" title="Book time for this task">+ Session</button>`;
 }
 
 function projectChip(t) {
@@ -91,7 +95,6 @@ function hero({ settings, today, sessions, events, dueToday, overdue, billsSoon 
         <p class="hero-facts">${facts.length ? facts.map((f) => html`<span>${f}</span>`) : 'Nothing on the calendar today.'}</p>
         <div class="row gap-s wrap hero-actions">
           <button class="btn btn-primary" data-action="new-task">+ New task</button>
-          <button class="btn btn-claude" data-action="plan-week">Plan my week</button>
         </div>
       </div>
       <button class="btn btn-small hero-change" data-action="banner">${icon('picture')}Change picture</button>
@@ -112,8 +115,7 @@ function sessionDay(start, today) {
 function pastSessions(list, today) {
   if (!list.length) return '';
   return html`<section class="card past-sessions">
-    ${cardHead('question', list.length === 1 ? 'Did this happen?' : 'Did these happen?',
-      list.length > 1 ? html`<button class="btn btn-small btn-claude" data-action="reschedule">Reschedule with Claude</button>` : '')}
+    ${cardHead('question', list.length === 1 ? 'Did this happen?' : 'Did these happen?')}
     <ul class="check-list">${list.map((s) => html`
       <li>
         <span class="past-session">
@@ -168,9 +170,10 @@ function dueSoon(rows, total, doneCount, busy, hasOpen) {
           <input type="checkbox" data-action="toggle-task" data-id="${t.id}" ${done ? raw('checked') : ''} aria-label="${done ? 'Reopen' : 'Mark'} ${t.title}${done ? '' : ' done'}" />
           <span class="task-line">
             <a class="task-line-title" href="#/tasks/${t.id}">${t.title}</a>
-            <span class="task-meta">${projectChip(t)}${done ? html`<span class="chip">Done</span>` : dueChip(t.due_date)}${t.priority === 1 && !done ? html`<span class="chip prio-chip-1">High</span>` : ''}</span>
+            <span class="task-meta">${projectChip(t)}${done ? html`<span class="chip">Done</span>` : dueChip(t.due_date)}${t.priority === 1 && !done ? html`<span class="chip prio-chip-1">High</span>` : ''}${
+              !done && !isScheduled(t) && !busy.get(t.id) ? html`<span class="chip chip-muted">Not scheduled</span>` : ''}${claudeState(t, busy)}</span>
           </span>
-          ${done || isPlanned(t) ? '' : planButton(t, busy)}
+          ${done || isScheduled(t) ? '' : sessionButton(t)}
         </li>`;
     })}</ul>
     ${rows.length > shown.length ? html`<a class="card-more" href="#/tasks">${rows.length - shown.length} more on the Tasks page ›</a>` : ''}
@@ -303,11 +306,11 @@ function unplannedCard(list, busy) {
   if (!list.length) return '';
   const shown = list.slice(0, UNPLANNED_ROWS);
   return html`<section class="card">
-    ${cardHead('unplanned', html`Not planned yet <span class="count">${list.length}</span>`)}
+    ${cardHead('unplanned', html`Not scheduled yet <span class="count">${list.length}</span>`)}
     <ul class="check-list">${shown.map((t) => html`
       <li>
         <a href="#/tasks/${t.id}">${t.title}</a>
-        <span class="row gap-s">${t.due_date ? dueChip(t.due_date) : ''}${planButton(t, busy)}</span>
+        <span class="row gap-s">${t.due_date ? dueChip(t.due_date) : ''}${claudeState(t, busy) || sessionButton(t)}</span>
       </li>`)}</ul>
     ${list.length > shown.length ? html`<a class="card-more" href="#/tasks">${list.length - shown.length} more on the Tasks page ›</a>` : ''}
   </section>`;
@@ -355,7 +358,7 @@ export async function render(root, { settings, rerender, reloadSettings }) {
   const doneDue = cal.tasks_due.filter((t) => t.status === 'done' && t.due_date >= today && t.due_date <= dueEnd);
   const dueRows = [...openDue.sort((a, b) => a.due_date.localeCompare(b.due_date) || a.priority - b.priority), ...doneDue];
   const dueIds = new Set(openDue.map((t) => t.id));
-  const unplanned = open.filter((t) => !dueIds.has(t.id) && t.priority !== 4 && !isPlanned(t));
+  const unplanned = open.filter((t) => !dueIds.has(t.id) && t.priority !== 4 && !isScheduled(t));
 
   // Unpaid bills due in the next 7 days, plus any from earlier this month.
   const bills = new Map();
@@ -403,8 +406,6 @@ export async function render(root, { settings, rerender, reloadSettings }) {
     ...agendaHandlers(() => cal, rerender),
     'new-task': () => openTaskDialog({ onSaved: () => rerender() }),
     'new-project': () => openNewProject(),
-    'plan-week': () => openAssistant({ action: 'plan_week' }),
-    reschedule: () => openAssistant({ action: 'reschedule_missed' }),
     banner: () =>
       openBannerPicker(settings.appearance?.banner ?? '', async () => {
         await reloadSettings();
@@ -424,10 +425,7 @@ export async function render(root, { settings, rerender, reloadSettings }) {
       toast(el.dataset.status === 'done' ? 'Marked done' : 'Marked skipped');
       rerender();
     },
-    plan: async (el) => {
-      await planTask(Number(el.dataset.id));
-      rerender();
-    },
+    'add-session': (el) => openBlockDialog({ kind: 'task', taskId: Number(el.dataset.id), date: todayISO(), onSaved: rerender }),
     'toggle-task': async (el) => {
       if (el.checked) {
         const t = openById.get(Number(el.dataset.id)) ?? (await api.get(`/api/tasks/${el.dataset.id}`));

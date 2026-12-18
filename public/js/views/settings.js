@@ -1,6 +1,7 @@
-// Settings: how Compass looks, how Claude connects and plans, the map of you
-// (Claude's notes about you), and a few general options. Your fixed schedule
-// and task hours live in Calendar, Routine.
+// Settings: how Compass looks, your name and a few general options first.
+// Then, under Claude (optional): the Ask Claude connection, how Claude plans,
+// the map of you (Claude's notes about you) and Claude Desktop. Your fixed
+// schedule and task hours live in Calendar, Routine.
 
 import { api } from '../api.js';
 import { openAssistant } from '../assistant.js';
@@ -195,6 +196,19 @@ export async function render(root, { rerender, reloadSettings }) {
       <div class="row gap-s end"><button class="btn btn-primary" type="submit">Save</button></div>
     </form>
 
+    <form class="card" data-form="general">
+      <header class="card-head"><h2>General</h2></header>
+      <div class="grid-3">
+        <label>Week starts on<select name="week_start">${option('sun', 'Sunday', settings.week_start)}${option('mon', 'Monday', settings.week_start)}</select></label>
+        <label>Currency<input name="currency" maxlength="3" value="${settings.currency}" pattern="[A-Za-z]{3}" /></label>
+      </div>
+      <div class="row gap-s end"><button class="btn btn-primary" type="submit">Save</button></div>
+    </form>
+
+    <header class="settings-group" id="claude-settings">
+      <h2><span class="legend-mark"></span>Claude <small class="muted">(optional, Compass works without it)</small></h2>
+    </header>
+
     <form class="card" data-form="assistant" id="claude-code">
       <header class="card-head">
         <div>
@@ -235,15 +249,6 @@ export async function render(root, { rerender, reloadSettings }) {
     </form>
 
     ${mapCard(mapInfo)}
-
-    <form class="card" data-form="general">
-      <header class="card-head"><h2>General</h2></header>
-      <div class="grid-3">
-        <label>Week starts on<select name="week_start">${option('sun', 'Sunday', settings.week_start)}${option('mon', 'Monday', settings.week_start)}</select></label>
-        <label>Currency<input name="currency" maxlength="3" value="${settings.currency}" pattern="[A-Za-z]{3}" /></label>
-      </div>
-      <div class="row gap-s end"><button class="btn btn-primary" type="submit">Save</button></div>
-    </form>
 
     <section class="card" id="claude">
       <header class="card-head">

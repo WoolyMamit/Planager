@@ -21,7 +21,7 @@ function projectForm(g = {}) {
   return html`
     <label>Project<input name="title" required maxlength="200" value="${g.title ?? ''}" placeholder="e.g. MATH 221, Robotics club, Study abroad" autofocus /></label>
     <label>What it is and what done looks like
-      <textarea name="description" rows="4" maxlength="8000" placeholder="Claude reads this when it plans the tasks in this project and suggests next steps.">${g.description ?? ''}</textarea></label>
+      <textarea name="description" rows="4" maxlength="8000" placeholder="e.g. Final exam on Jan 14. I need a B or better.">${g.description ?? ''}</textarea></label>
     <label><span>Deadline <small>(optional)</small></span><input type="date" name="target_date" value="${g.target_date ?? ''}" /></label>
     <label class="check"><input type="checkbox" name="measured" ${measured ? raw('checked') : ''} /> Track a number too <small class="muted">(miles run, money saved)</small></label>
     <div class="grid-3" data-for="measured">
@@ -135,11 +135,11 @@ function detail(g) {
         </div>
         <div class="row gap-s wrap">
           ${g.status === 'active'
-            ? html`<button class="btn btn-small btn-claude" data-action="next-steps" data-id="${g.id}">Suggest next steps</button>
-                   <button class="btn btn-small" data-action="status" data-status="completed" data-id="${g.id}">Mark finished</button>
+            ? html`<button class="btn btn-small" data-action="status" data-status="completed" data-id="${g.id}">Mark finished</button>
                    <button class="btn btn-small btn-ghost" data-action="status" data-status="archived" data-id="${g.id}">Archive</button>`
             : html`<button class="btn btn-small" data-action="status" data-status="active" data-id="${g.id}">Reopen</button>`}
           <button class="btn btn-small" data-action="edit" data-id="${g.id}">Edit</button>
+          ${g.status === 'active' ? html`<button class="btn btn-small btn-claude" data-action="next-steps" data-id="${g.id}">Next steps from Claude</button>` : ''}
         </div>
       </header>
 
@@ -162,7 +162,7 @@ function detail(g) {
       <h3>What and why</h3>
       ${g.description
         ? html`<div class="md">${raw(renderMarkdown(g.description))}</div>`
-        : html`<p class="empty">No description yet. Claude suggests better next steps with one.</p><button class="btn btn-small" data-action="edit" data-id="${g.id}">Add a description</button>`}
+        : html`<p class="empty">No description yet.</p><button class="btn btn-small" data-action="edit" data-id="${g.id}">Add a description</button>`}
 
       <h3>Check-ins</h3>
       ${g.status === 'active'
@@ -216,7 +216,7 @@ export async function render(root, { params, rerender }) {
           ? html`<ul class="project-cards">${shown.map(projectCard)}</ul>`
           : html`<div class="empty-state card">
               <p>No ${showClosed ? 'finished or archived' : 'active'} projects.</p>
-              ${showClosed ? '' : html`<p class="muted">A project groups tasks that belong together, like a course, a club or an application. Link tasks to it, check in now and then, and ask Claude for next steps.</p>`}
+              ${showClosed ? '' : html`<p class="muted">A project groups tasks that belong together, like a course, a club or an application. Link tasks to it and check in now and then.</p>`}
             </div>`}`}`);
 
   root.querySelector('[data-form=checkin]')?.addEventListener('submit', async (e) => {

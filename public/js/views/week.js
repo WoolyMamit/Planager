@@ -199,8 +199,8 @@ export async function render(root, ctx) {
     ${grid(cols, { ...range, nowMin })}
     <div class="cal-foot">
       <div class="legend">
-        <span class="key key-you"></span>Your sessions
-        <span class="key key-claude"></span>Claude's sessions
+        <span class="key key-you"></span>Work sessions
+        <span class="legend-mark"></span>Booked by Claude
         <span class="key key-event"></span>Events
         <span class="key key-recurring"></span>Fixed schedule
         <span class="key key-avail"></span>Task hours
@@ -285,8 +285,8 @@ async function renderRoutine(root, { settings, rerender, reloadSettings }) {
     ${grid(cols, { ...hourRange(cols), routine: true })}
     <div class="cal-foot">
       <div class="legend">
-        <span class="key key-recurring"></span>Fixed schedule: Claude plans around it
-        <span class="key key-avail"></span>Task hours: when Claude may book sessions
+        <span class="key key-recurring"></span>Fixed schedule
+        <span class="key key-avail"></span>Task hours: time set aside for tasks
       </div>
       <span class="muted small">${duration(weekly) || '0h'} of task hours a week. Click a day to change its hours.</span>
     </div>
@@ -299,7 +299,7 @@ async function renderRoutine(root, { settings, rerender, reloadSettings }) {
               <span class="repeat-title">${r.title}</span>
               <span class="muted small">${r.summary}${r.end_date ? `, until ${fmtDate(r.end_date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}</span>
             </button></li>`)}</ul>`
-        : html`<p class="empty">Nothing repeats yet. Add work, classes or anything else that happens every week, and Claude will plan around it.</p>`}
+        : html`<p class="empty">Nothing repeats yet. Add work, classes or anything else that happens every week.</p>`}
     </section>`);
 
   const editRule = (rule) => openRecurringDialog({ rule, onSaved: rerender });
@@ -393,7 +393,7 @@ function bindDrag(root, { byKey, startHour, endHour, days, open, rerender }) {
     const day = days[n.dayIndex];
     try {
       await api.patch(`/api/blocks/${d.it.id}`, { start: `${day}T${clock(n.from)}`, end: n.to === 1440 ? `${addDays(day, 1)}T00:00` : `${day}T${clock(n.to)}` });
-      toast(d.it.kind === 'task' ? `${d.mode === 'move' ? 'Moved' : 'Resized'} and pinned. Claude will leave it there.` : 'Saved');
+      toast(d.it.kind === 'task' ? `${d.mode === 'move' ? 'Moved' : 'Resized'} and pinned` : 'Saved');
     } catch (err) {
       toastError(err);
     }

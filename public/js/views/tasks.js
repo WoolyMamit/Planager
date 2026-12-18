@@ -1,6 +1,6 @@
 // Tasks: a list grouped by when each is due, and the selected task's plan.
-// The flow: add a task (description, files, due date, your estimate), let
-// Claude plan it, then adjust the sessions it booked on the calendar.
+// The flow: add a task (description, files, due date, your estimate), book
+// time for it, then mark sessions done. Claude can plan it for you, if you ask.
 
 import { api } from '../api.js';
 import { busyTaskIds, openAssistant, planTask } from '../assistant.js';
@@ -12,12 +12,12 @@ import {
 } from '../ui.js';
 
 const DESKTOP_PROMPT = 'Use Compass to plan my unscheduled tasks for the next 7 days. Build a work plan for each one and schedule the sessions.';
-const FILTERS = [['open', 'Open'], ['unplanned', 'Not planned'], ['done', 'Finished']];
+const FILTERS = [['open', 'Open'], ['unplanned', 'Not scheduled'], ['done', 'Finished']];
 let filter = 'open';
 let editingPlan = false;
 
-/** Planned means a plan was written or time was booked. A planned task can still be short of time. */
-export const isPlanned = (t) => !!t.plan || t.scheduled_minutes > 0 || !t.needs_scheduling;
+/** Scheduled means time is booked for it, or it needs none. A scheduled task can still be short of time. */
+export const isScheduled = (t) => t.scheduled_minutes > 0 || !t.needs_scheduling;
 
 function groupsOf(list) {
   const today = todayISO();
@@ -40,7 +40,7 @@ function stateChip(t, busy) {
   if (state) return html`<span class="chip chip-claude blink">${state === 'running' ? 'Claude is planning' : 'Waiting for Claude'}</span>`;
   if (t.status !== 'open') return '';
   if (t.unconfirmed_sessions) return html`<span class="chip chip-warn">${plural(t.unconfirmed_sessions, 'past session')} to confirm</span>`;
-  if (!isPlanned(t)) return html`<span class="chip chip-muted">Not planned</span>`;
+  if (!isScheduled(t)) return html`<span class="chip chip-muted">Not scheduled</span>`;
   if (t.remaining_minutes > 0) return html`<span class="chip chip-warn" title="Estimated work not yet on the calendar">${duration(t.remaining_minutes)} not booked</span>`;
   return '';
 }
@@ -117,10 +117,12 @@ function detail(t, busy) {
         </div>
         <div class="row gap-s wrap">
           ${t.status === 'open'
-            ? html`<button class="btn btn-small btn-claude" data-action="plan" data-id="${t.id}" ${state ? raw('disabled') : ''}>${t.plan ? 'Re-plan this task' : 'Plan this task'}</button>
-                   <button class="btn btn-small" data-action="done" data-id="${t.id}">Mark done</button>`
+            ? html`<button class="btn btn-small" data-action="done" data-id="${t.id}">Mark done</button>`
             : html`<button class="btn btn-small" data-action="reopen" data-id="${t.id}">Reopen</button>`}
           <button class="btn btn-small" data-action="edit" data-id="${t.id}">Edit</button>
+          ${t.status === 'open'
+            ? html`<button class="btn btn-small btn-claude" data-action="plan" data-id="${t.id}" ${state ? raw('disabled') : ''}>${t.plan ? 'Re-plan with Claude' : 'Plan with Claude'}</button>`
+            : ''}
         </div>
       </header>
 
@@ -135,7 +137,7 @@ function detail(t, busy) {
       <h3>Description</h3>
       ${t.description
         ? html`<div class="md">${raw(renderMarkdown(t.description))}</div>`
-        : html`<p class="empty">No description. Claude plans better with one.</p><button class="btn btn-small" data-action="edit" data-id="${t.id}">Add a description</button>`}
+        : html`<p class="empty">No description yet.</p><button class="btn btn-small" data-action="edit" data-id="${t.id}">Add a description</button>`}
 
       <h3>Files ${t.files.length ? html`<span class="count">${t.files.length}</span>` : ''}</h3>
       ${t.files.length
@@ -160,7 +162,7 @@ function detail(t, busy) {
           : html`<p class="empty">No plan yet.</p>${t.status === 'open' ? html`<button class="btn btn-small" data-action="edit-plan">Write one yourself</button>` : ''}`}
 
       <h3 class="row between">Sessions ${upcoming.length ? html`<span class="count">${upcoming.length}</span>` : ''}
-        ${t.status === 'open' ? html`<button class="btn btn-small btn-ghost" data-action="add-session" data-id="${t.id}">+ Add a session</button>` : ''}</h3>
+        ${t.status === 'open' ? html`<button class="btn btn-small" data-action="add-session" data-id="${t.id}">+ Add a session</button>` : ''}</h3>
       ${upcoming.length ? html`<ul class="session-list">${upcoming.map(sessionItem)}</ul>` : html`<p class="empty">Nothing on the calendar for this task.</p>`}
       ${skipped.length ? html`<details><summary>${plural(skipped.length, 'skipped session')}</summary><ul class="session-list">${skipped.map(sessionItem)}</ul></details>` : ''}
     </aside>`;
@@ -175,7 +177,7 @@ export async function render(root, { params, rerender }) {
     api.get('/api/claude-setup').catch(() => ({})),
   ]);
   const busy = busyTaskIds();
-  const unplanned = open.filter((t) => !isPlanned(t));
+  const unplanned = open.filter((t) => !isScheduled(t));
   if (!selected) editingPlan = false;
   const counts = { open: open.length, unplanned: unplanned.length };
   const shown = filter === 'done' ? done : filter === 'unplanned' ? unplanned : open;
@@ -188,9 +190,9 @@ export async function render(root, { params, rerender }) {
       : html`<p class="empty">No finished tasks yet.</p>`;
   } else if (!shown.length) {
     body = filter === 'unplanned'
-      ? html`<p class="empty">Every open task has a plan.</p>`
+      ? html`<p class="empty">Every open task has time booked.</p>`
       : html`<div class="empty-state"><p>No open tasks.</p>
-          <p class="muted">Type a title above. Describe what done looks like and attach anything useful. Claude reads it, writes a plan and books sessions in your task hours.</p></div>`;
+          <p class="muted">Type a title above. Add a due date and how long you think it takes, then book time for it on the calendar.</p></div>`;
   } else {
     body = groupsOf(shown).map(([name, ts]) => html`
       <section class="task-section">
@@ -202,7 +204,7 @@ export async function render(root, { params, rerender }) {
   root.innerHTML = String(html`
     <header class="page-head">
       <h1>Tasks</h1>
-      <button class="btn btn-claude" data-action="plan-week" title="Plans every open task together, so tasks that compete for the same days are weighed against each other">Plan my week</button>
+      <button class="btn btn-claude" data-action="plan-week" title="Claude plans every open task together, so tasks that compete for the same days are weighed against each other">Plan my week with Claude</button>
     </header>
 
     <div class="tasks-layout">
@@ -216,10 +218,10 @@ export async function render(root, { params, rerender }) {
         </div>
         ${body}
         ${hasClaudeSessions || desktop.installed
-          ? html`<div class="row gap-s wrap small-actions">
+          ? html`<details class="claude-tools"><summary>More Claude tools</summary><div class="row gap-s wrap small-actions">
               ${desktop.installed ? html`<button class="btn btn-small" data-action="copy-prompt">Copy a planning request for Claude Desktop</button>` : ''}
               ${hasClaudeSessions ? html`<button class="btn btn-small btn-ghost-danger" data-action="clear-claude">Remove Claude's upcoming sessions</button>` : ''}
-            </div>`
+            </div></details>`
           : ''}
       </div>
       ${detail(selected, busy)}

@@ -2,8 +2,9 @@
   Compass: celestial navigation. A night sky over a star chart: deep navy,
   brass instruments and starlight. Three variants: Midnight (the default),
   Aurora (green and violet night) and Star chart (light paper and ink).
-  Colors carry meaning (yours, Claude's, events, due dates, bills, projects),
-  so every variant keeps them distinct. Claude's things glow violet.
+  Colors carry meaning (work sessions, events, due dates, bills, projects),
+  so every variant keeps them distinct. Claude is optional help, so its
+  buttons look like any other and carry a small violet ✦.
 */
 
 /* ---------- themes ---------- */
@@ -156,7 +157,6 @@ body {
   color: var(--fg);
   background:
     radial-gradient(ellipse 70% 50% at 70% -10%, var(--bg-glow), transparent 70%),
-    radial-gradient(ellipse 50% 40% at 0% 100%, color-mix(in srgb, var(--claude) 6%, transparent), transparent 70%),
     var(--bg);
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
@@ -193,12 +193,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--line); border: 2px solid var(--bg); border-radius: 6px; }
 
-/* Glow on headings and on Claude's things, when screen effects are on. */
+/* Glow on the banner heading, when screen effects are on. */
 [data-effects='on']:not([data-theme='chart']) .hero h1 { text-shadow: 0 2px 22px rgba(0, 0, 0, 0.55), 0 0 30px var(--glow); }
-[data-effects='on']:not([data-theme='chart']) .neon,
-[data-effects='on']:not([data-theme='chart']) .assistant-head h2 {
-  text-shadow: 0 0 6px color-mix(in srgb, var(--claude) 70%, transparent), 0 0 18px color-mix(in srgb, var(--claude) 35%, transparent);
-}
 
 /* ---------- utilities ---------- */
 
@@ -250,17 +246,20 @@ body.assistant-open .workspace { grid-template-columns: minmax(0, 1fr) minmax(34
 .brand-name { font: 400 19px/1 var(--font-display); letter-spacing: 0.22em; color: var(--fg-strong); }
 
 .nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.nav a, .nav-settings {
+.nav a, .nav-settings, .nav-claude {
   display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px 7px; color: var(--fg-dim); text-decoration: none; white-space: nowrap;
   font: 600 12px/1 var(--font-body); letter-spacing: 0.15em; text-transform: uppercase;
   border: 1px solid transparent; border-radius: var(--radius-btn);
 }
-.nav a:hover, .nav-settings:hover { color: var(--fg-strong); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.nav a:hover, .nav-settings:hover, .nav-claude:hover { color: var(--fg-strong); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .nav a.active, .nav-settings.active {
   color: var(--fg-strong); border-color: color-mix(in srgb, var(--accent) 60%, transparent);
   background: color-mix(in srgb, var(--accent) 11%, transparent);
 }
 .nav-settings svg { width: 16px; height: 16px; fill: currentColor; }
+.nav-claude { background: none; cursor: pointer; }
+.nav-claude::before { content: '✦'; color: var(--claude); font-size: 13px; letter-spacing: 0; }
+body.assistant-open .nav-claude { color: var(--fg-strong); border-color: color-mix(in srgb, var(--claude) 55%, transparent); }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
 .link-status { display: none; align-items: center; gap: 6px; color: var(--danger); font: 600 11px/1 var(--font-body); letter-spacing: 0.12em; text-transform: uppercase; }
 .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 6px var(--danger); }
@@ -337,14 +336,8 @@ mark { padding: 0 1px; border-radius: 2px; color: var(--fg-strong); background: 
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 .btn-primary:hover:not(:disabled) { color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 65%, #000); filter: brightness(1.1); }
-.btn-claude { color: var(--claude); border-color: color-mix(in srgb, var(--claude) 70%, transparent); background: color-mix(in srgb, var(--claude) 9%, transparent); }
-.btn-claude:hover:not(:disabled) { background: var(--claude); color: var(--claude-ink); border-color: var(--claude); text-shadow: none; }
-.btn-claude::before { content: '✦'; margin-right: 6px; font-size: 0.9em; }
-[data-effects='on']:not([data-theme='chart']) .btn-claude {
-  box-shadow: 0 0 14px color-mix(in srgb, var(--claude) 26%, transparent), inset 0 0 10px color-mix(in srgb, var(--claude) 14%, transparent);
-}
-[data-theme='chart'] .btn-claude { background: var(--claude); color: var(--claude-ink); }
-[data-theme='chart'] .btn-claude:hover:not(:disabled) { filter: brightness(1.12); }
+/* Hands work to Claude. An ordinary button with a small violet mark. */
+.btn-claude::before { content: '✦'; font-size: 0.95em; color: var(--claude); }
 .btn-small { padding: 6px 10px 5px; font-size: 11px; }
 .btn-block { width: 100%; }
 .btn-ghost { border-color: transparent; background: transparent; color: var(--fg-dim); }
@@ -472,7 +465,6 @@ legend { font: 500 11px/1.3 var(--font-body); text-transform: uppercase; letter-
 .readout-label { font: 500 10.5px/1.3 var(--font-body); text-transform: uppercase; letter-spacing: 0.16em; color: var(--fg-dim); }
 .readout-value { font: 400 28px/1.1 var(--font-figure); font-variant-numeric: lining-nums; color: var(--fg-strong); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .readout-foot { font-size: 12px; color: var(--fg-faint); }
-.tone-claude .readout-value { color: var(--claude); }
 .tone-danger .readout-value { color: var(--danger); }
 .tone-warn .readout-foot { color: var(--warn); }
 .tone-big .readout-value { color: var(--brass-2); }
@@ -484,7 +476,6 @@ legend { font: 500 11px/1.3 var(--font-body); text-transform: uppercase; letter-
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font: 500 10.5px/1.3 var(--font-body); text-transform: uppercase; letter-spacing: 0.12em; color: var(--fg-dim); }
 .key { display: inline-block; width: 11px; height: 11px; border: 1px solid; margin-right: -6px; vertical-align: -1px; border-radius: 2px; }
 .key-you { background: color-mix(in srgb, var(--you) 35%, transparent); border-color: var(--you); }
-.key-claude { background: color-mix(in srgb, var(--claude) 35%, transparent); border-color: var(--claude); }
 .key-event { background: color-mix(in srgb, var(--event) 35%, transparent); border-color: var(--event); }
 .key-recurring { background: repeating-linear-gradient(135deg, var(--recurring) 0 2px, transparent 2px 4px); border-color: var(--recurring); }
 .key-avail { background: var(--avail); border-color: var(--line-strong); border-style: dashed; }
@@ -541,7 +532,6 @@ pre.code { font: 12px/1.45 var(--font-mono); background: var(--input-bg); border
 .item-project { border-color: var(--project); }
 .item-event { border-color: var(--event); }
 .item-session { border-color: var(--you); }
-.item-claude { border-color: var(--claude); }
 .item-recurring { border-left-style: dotted; border-color: var(--recurring); color: var(--fg-faint); }
 .item.status-done { opacity: 0.55; }
 .item.status-skipped { text-decoration: line-through; opacity: 0.45; }
@@ -555,7 +545,6 @@ pre.code { font: 12px/1.45 var(--font-mono); background: var(--input-bg); border
 .agenda-item { display: flex; align-items: flex-start; gap: 6px; padding: 6px 0 6px 8px; border-left: 3px solid var(--line-strong); margin-bottom: 4px; }
 .agenda-item.item-event { border-color: var(--event); }
 .agenda-item.item-session { border-color: var(--you); }
-.agenda-item.item-claude { border-color: var(--claude); }
 .agenda-item.item-recurring { border-left-style: dotted; border-color: var(--recurring); }
 .agenda-item.status-skipped .agenda-title { text-decoration: line-through; opacity: 0.6; }
 .agenda-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
@@ -706,6 +695,9 @@ pre.code { font: 12px/1.45 var(--font-mono); background: var(--input-bg); border
 .pic-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pic-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .settings-banner { margin-top: 12px; }
+.settings-group { margin: 34px 0 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.settings-group h2 { font-size: 20px; }
+.settings-group small { font: 13px var(--font-body); letter-spacing: 0; }
 .field-narrow { max-width: 380px; }
 
 /* ---------- tasks and projects ---------- */
@@ -752,7 +744,6 @@ pre.code { font: 12px/1.45 var(--font-mono); background: var(--input-bg); border
 .session-when { flex: 0 0 130px; }
 .session-notes { flex: 1 1 120px; }
 .session-actions { margin-left: auto; }
-.session.by-claude { border-left-color: var(--claude); }
 .session.status-done { opacity: 0.6; }
 .session.status-skipped { opacity: 0.5; }
 .session.status-skipped .session-when { text-decoration: line-through; }
@@ -842,8 +833,8 @@ pre.code { font: 12px/1.45 var(--font-mono); background: var(--input-bg); border
 }
 [data-theme='chart'] .wk-block { background: color-mix(in srgb, var(--c) 14%, #fffaf0); }
 .wk-block:hover { z-index: 4; box-shadow: 0 0 0 1px var(--c), 0 0 12px color-mix(in srgb, var(--c) 40%, transparent); }
-.wk-session.by-claude { --c: var(--claude); }
-[data-effects='on']:not([data-theme='chart']) .wk-session.by-claude { box-shadow: 0 0 9px color-mix(in srgb, var(--claude) 30%, transparent); }
+/* A session is your work whoever booked it. Claude's carry a small mark. */
+.wk-session.by-claude .wk-title::before, .item-claude::before, .legend-mark::before { content: '✦ '; color: var(--claude); }
 .wk-event { --c: var(--event); }
 .wk-recurring {
   --c: var(--recurring); cursor: pointer; color: var(--fg-dim); border-left-style: dotted;
@@ -960,6 +951,7 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .dialog-body { padding: 14px 16px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 dialog footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .footer-left { margin-right: auto; }
+dialog footer .order-last { order: 9; }
 .form-error { color: var(--danger); padding: 0 16px; margin: 0 0 8px; }
 
 /* ---------- Claude panel ---------- */
@@ -1010,9 +1002,9 @@ details.tools ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .toast.danger { border-left-color: var(--danger); color: var(--danger); }
 .toast.out { opacity: 0; transform: translateY(6px); }
 .update-pill {
-  position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 60; background: var(--claude); color: var(--claude-ink);
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 60; background: var(--accent); color: var(--accent-ink);
   border: 0; padding: 7px 16px 6px; font: 400 13.5px/1 var(--font-display); letter-spacing: 0.06em; cursor: pointer; border-radius: var(--radius-btn);
-  box-shadow: 0 0 16px color-mix(in srgb, var(--claude) 45%, transparent);
+  box-shadow: 0 0 16px var(--glow);
 }
 
 /* ---------- motion, contrast and size ---------- */

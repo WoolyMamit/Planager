@@ -71,9 +71,9 @@ function head(tab, month, summary, txCount) {
         ${month !== thisMonth ? html`<a class="btn btn-small" href="#/money/${tab}/${thisMonth}">This month</a>` : ''}
       </div>`;
   const claude = tab === 'plan'
-    ? html`<button class="btn btn-claude" data-action="estimate">Estimate my budget</button>`
+    ? html`<button class="btn btn-claude" data-action="estimate" title="Claude estimates each category from your situation and local prices">Estimate with Claude</button>`
     : tab === 'month' && txCount
-      ? html`<button class="btn btn-claude" data-action="sort-ledger" title="Claude fills in missing categories and compares the month with your plan">Sort my ledger</button>`
+      ? html`<button class="btn btn-claude" data-action="sort-ledger" title="Claude fills in missing categories and compares the month with your plan">Sort with Claude</button>`
       : '';
   return html`
     <header class="page-head">
@@ -98,7 +98,7 @@ function monthTab(month, summary, txs, categories) {
 
   return html`
     ${nothing
-      ? html`<p class="banner">Add your income and fixed bills in <a href="#/money/setup">Setup</a>, then let Claude estimate the rest under Plan.</p>`
+      ? html`<p class="banner">Add your income and fixed bills in <a href="#/money/setup">Setup</a>, then set what you expect to spend under Plan.</p>`
       : html`<section class="readouts readouts-top">
           ${readout('Left to spend', left == null ? '--' : money(left),
             left == null ? html`<a href="#/money/setup">Add your income</a>` : planned ? `of ${money(planned)} planned, after unpaid bills` : 'of your income, after unpaid bills',
@@ -190,7 +190,7 @@ function setupTab(profile, bills, fixedTotal) {
           <label>Monthly take-home income<input type="number" min="0" step="0.01" name="monthly_income" value="${dollars(profile.monthly_income_cents)}" placeholder="After tax" /></label>
         </div>
         <label>Household<input name="household" maxlength="1000" value="${profile.household}" placeholder="e.g. 2 adults, 1 cat, one car" /></label>
-        <label>Anything else Claude should know when it estimates
+        <label>Anything else that shapes your spending
           <textarea name="notes" rows="3" maxlength="4000" placeholder="e.g. I cook most nights and take the train to work.">${profile.notes}</textarea></label>
         <div class="row gap-s end"><button class="btn btn-primary">Save</button></div>
       </form>
