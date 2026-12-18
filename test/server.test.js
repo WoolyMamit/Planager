@@ -81,7 +81,7 @@ describe('request checks', () => {
     assert.equal(r.status, 403);
     const ok = await request('GET', '/api/health', { headers: { origin: `http://localhost:${port}` } });
     assert.equal(ok.status, 200);
-    assert.equal(ok.json.app, 'planager');
+    assert.equal(ok.json.app, 'compass');
   });
 
   it('refuses writes that a cross-site form could send', async () => {
@@ -100,7 +100,7 @@ describe('request checks', () => {
 
   it('refuses JSON bodies that are not objects', async () => {
     for (const body of ['null', '[]', '5', '"x"']) {
-      const r = await request('POST', '/api/goals', { headers: { 'content-type': 'application/json' }, body });
+      const r = await request('POST', '/api/projects', { headers: { 'content-type': 'application/json' }, body });
       assert.equal(r.status, 400, body);
       assert.match(r.json.error, /JSON object/);
     }

@@ -11,7 +11,7 @@ const MINUTES = (cond) =>
   `COALESCE(SUM(CASE WHEN ${cond} THEN CAST(ROUND((julianday(b.end_at) - julianday(b.start_at)) * 1440) AS INTEGER) END), 0)`;
 
 const TASK_SELECT = `
-  SELECT t.*, g.title AS goal_title,
+  SELECT t.*, g.title AS project_title,
     (SELECT COUNT(*) FROM task_files f WHERE f.task_id = t.id) AS file_count,
     ${MINUTES("b.status IN ('planned', 'done')")} AS scheduled_minutes,
     ${MINUTES("b.status = 'done'")} AS done_minutes,
@@ -19,7 +19,7 @@ const TASK_SELECT = `
     COALESCE(SUM(CASE WHEN b.status = 'planned' AND b.start_at >= :now THEN 1 ELSE 0 END), 0) AS upcoming_sessions,
     COALESCE(SUM(CASE WHEN b.status = 'planned' AND b.end_at <= :now THEN 1 ELSE 0 END), 0) AS unconfirmed_sessions
   FROM tasks t
-  LEFT JOIN goals g ON g.id = t.goal_id
+  LEFT JOIN projects g ON g.id = t.project_id
   LEFT JOIN blocks b ON b.task_id = t.id AND b.kind = 'task'
 `;
 
@@ -46,7 +46,7 @@ function enrich(row) {
  * @param {boolean} [opts.unscheduledOnly] only open tasks that still need time on the calendar
  * @param {string} [opts.dueBefore] YYYY-MM-DD, inclusive
  */
-export function listTasks(db, { status = 'open', unscheduledOnly = false, dueBefore, goalId, clock } = {}) {
+export function listTasks(db, { status = 'open', unscheduledOnly = false, dueBefore, projectId, clock } = {}) {
   const where = [];
   const params = { now: nowLocal(clock) };
   if (status !== 'all') {
@@ -58,9 +58,9 @@ export function listTasks(db, { status = 'open', unscheduledOnly = false, dueBef
     where.push('t.due_date IS NOT NULL AND t.due_date <= :due');
     params.due = parseDate(dueBefore, 'due_before');
   }
-  if (goalId != null) {
-    where.push('t.goal_id = :goal');
-    params.goal = int(goalId, 'goal_id');
+  if (projectId != null) {
+    where.push('t.project_id = :project');
+    params.project = int(projectId, 'project_id');
   }
   const sql = `${TASK_SELECT}
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -87,10 +87,10 @@ export function getTask(db, id, { clock, withSessions = true } = {}) {
   return task;
 }
 
-function goalExists(db, goalId) {
-  if (goalId == null) return null;
-  const id = int(goalId, 'goal_id');
-  if (!db.prepare('SELECT 1 FROM goals WHERE id = ?').get(id)) throw new NotFoundError('Goal', id);
+function projectExists(db, projectId) {
+  if (projectId == null) return null;
+  const id = int(projectId, 'project_id');
+  if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(id)) throw new NotFoundError('Project', id);
   return id;
 }
 
@@ -112,7 +112,7 @@ function normalize(db, input, partial) {
   }
   if (has(input, 'priority')) out.priority = int(input.priority, 'priority', { min: 1, max: 4 });
   if (has(input, 'status')) out.status = oneOf(input.status, 'status', STATUSES);
-  if (has(input, 'goal_id')) out.goal_id = input.goal_id === '' ? null : goalExists(db, input.goal_id);
+  if (has(input, 'project_id')) out.project_id = input.project_id === '' ? null : projectExists(db, input.project_id);
   return out;
 }
 
@@ -122,12 +122,12 @@ export function createTask(db, input, { clock } = {}) {
   const status = t.status ?? 'open';
   const { lastInsertRowid } = db
     .prepare(
-      `INSERT INTO tasks (title, description, due_date, estimate_minutes, priority, status, goal_id, plan, created_at, completed_at)
+      `INSERT INTO tasks (title, description, due_date, estimate_minutes, priority, status, project_id, plan, created_at, completed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       t.title, t.description ?? '', t.due_date ?? null, t.estimate_minutes ?? null, t.priority ?? 2,
-      status, t.goal_id ?? null, t.plan ?? '', now, status === 'done' ? now : null,
+      status, t.project_id ?? null, t.plan ?? '', now, status === 'done' ? now : null,
     );
   return getTask(db, Number(lastInsertRowid), { clock });
 }

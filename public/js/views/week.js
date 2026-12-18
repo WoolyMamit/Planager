@@ -160,7 +160,7 @@ export async function render(root, ctx) {
     const flags = [
       ...cal.tasks_due.filter((t) => t.due_date === day).map((t) => html`<a class="wk-flag flag-due ${t.status === 'done' ? 'is-done' : ''}" href="#/tasks/${t.id}" title="Task due">Due: ${t.title}</a>`),
       ...cal.bills.filter((b) => b.due_date === day).map((b) => html`<span class="wk-flag flag-bill ${b.paid ? 'is-done' : ''}" title="Bill due">Bill: ${b.name}</span>`),
-      ...cal.goals.filter((g) => g.target_date === day).map((g) => html`<a class="wk-flag flag-goal" href="#/goals/${g.id}" title="Goal target date">Goal: ${g.title}</a>`),
+      ...cal.projects.filter((g) => g.target_date === day).map((g) => html`<a class="wk-flag flag-project" href="#/projects/${g.id}" title="Project deadline">Deadline: ${g.title}</a>`),
     ];
     return {
       key: day,

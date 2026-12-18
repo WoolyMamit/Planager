@@ -22,7 +22,7 @@ function flagsOn(date) {
   return {
     due: cal.tasks_due.filter((t) => t.due_date === date),
     bills: cal.bills.filter((b) => b.due_date === date),
-    goals: cal.goals.filter((g) => g.target_date === date),
+    projects: cal.projects.filter((g) => g.target_date === date),
   };
 }
 
@@ -33,7 +33,7 @@ function cellItems(date) {
   return [
     ...f.due.map((t) => html`<li class="item item-due ${t.status === 'done' ? 'is-done' : ''}" title="Task due">Due: ${t.title}</li>`),
     ...f.bills.map((b) => html`<li class="item item-bill ${b.paid ? 'is-done' : ''}" title="Bill due">Bill: ${b.name}</li>`),
-    ...f.goals.map((g) => html`<li class="item item-goal" title="Goal target date">Goal: ${g.title}</li>`),
+    ...f.projects.map((g) => html`<li class="item item-project" title="Project deadline">Deadline: ${g.title}</li>`),
     ...blocks.map((b) => html`<li class="item ${blockClass(b)}" title="${blockTitle(b)} ${fmtRange(b)}${b.source === 'claude' ? ' (booked by Claude)' : ''}">
       <span class="item-time">${fmtTime(b.start)}</span> ${blockTitle(b)}</li>`),
   ];
@@ -63,7 +63,7 @@ function dayPanel(date, showSpending) {
               ${b.paid ? html`<span class="tag tag-ok">Paid</span>` : html`<button class="btn btn-small" data-action="pay-bill" data-id="${b.id}" data-month="${date.slice(0, 7)}">Mark paid</button>`}</li>`)}</ul>`
         : ''}
 
-      ${f.goals.length ? html`<h3>Goal target dates</h3><ul class="check-list">${f.goals.map((g) => html`<li><a href="#/goals/${g.id}">${g.title}</a></li>`)}</ul>` : ''}
+      ${f.projects.length ? html`<h3>Project deadlines</h3><ul class="check-list">${f.projects.map((g) => html`<li><a href="#/projects/${g.id}">${g.title}</a></li>`)}</ul>` : ''}
 
       ${spent && (spent.expense_cents || spent.income_cents)
         ? html`<h3>Money</h3><p>${spent.expense_cents ? html`Spent <strong>${money(spent.expense_cents)}</strong>` : ''}${spent.expense_cents && spent.income_cents ? ' · ' : ''}${spent.income_cents ? html`Received <strong>${money(spent.income_cents)}</strong>` : ''}</p>`

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// npm run update: updates this copy of Planager from GitHub. See src/update.js.
+// npm run update: updates this copy of Compass from GitHub. See src/update.js.
 // Not the same as `npm update`, which is npm's own command for upgrading packages.
 
 import path from 'node:path';

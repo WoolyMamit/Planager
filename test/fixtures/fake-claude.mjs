@@ -50,7 +50,7 @@ if (process.env.FAKE_CLAUDE_LOG) {
 const sessionId = flag('--resume') ?? randomUUID();
 out({
   type: 'system', subtype: 'init', session_id: sessionId, model: flag('--model') ?? 'claude-test',
-  apiKeySource: process.env.FAKE_INIT_KEY_SOURCE ?? 'none', mcp_servers: [{ name: 'planager', status: 'connected' }],
+  apiKeySource: process.env.FAKE_INIT_KEY_SOURCE ?? 'none', mcp_servers: [{ name: 'compass', status: 'connected' }],
 });
 // A real run would now call the API. Give the parent time to stop us first.
 if (process.env.FAKE_INIT_KEY_SOURCE) await new Promise((r) => setTimeout(r, 5000));
@@ -91,7 +91,7 @@ if (prompt.includes('HANG')) {
 } else {
   message('m1', [
     { type: 'text', pieces: ['Let me ', 'check.'] },
-    { type: 'tool_use', id: 't1', name: 'mcp__planager__schedule_sessions', input: { sessions: [{}, {}] } },
+    { type: 'tool_use', id: 't1', name: 'mcp__compass__schedule_sessions', input: { sessions: [{}, {}] } },
   ]);
   out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: '{"ok":true}' }] }] } });
   message('m2', [{ type: 'text', pieces: ['Scheduled ', '2 sessions.'] }]);

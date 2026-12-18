@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fills a separate test planner with a student's month: the assignment files
-// in samples/assignments attached to tasks, a class and job schedule, goals, a
+// in samples/assignments attached to tasks, a class and job schedule, projects, a
 // budget with work left for Claude, and the sample map of you. It never
 // touches your real planner.
 //
@@ -11,16 +11,16 @@
 //                                       such as one inside your Obsidian vault
 //   npm run test-app                    open the app on the test planner
 //
-// The test planner lives in ~/.planager-test unless PLANAGER_TEST_ROOT says otherwise.
+// The test planner lives in ~/.compass-test unless COMPASS_TEST_ROOT says otherwise.
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDb, transaction } from '../src/db.js';
+import { dataHome, defaultDbPath, legacyDbPath, openDb, transaction } from '../src/db.js';
 import * as budget from '../src/core/budget.js';
 import * as files from '../src/core/files.js';
-import * as goals from '../src/core/goals.js';
+import * as projects from '../src/core/projects.js';
 import { appendToNote } from '../src/core/map.js';
 import * as recurring from '../src/core/recurring.js';
 import * as schedule from '../src/core/schedule.js';
@@ -28,25 +28,29 @@ import * as settings from '../src/core/settings.js';
 import * as tasks from '../src/core/tasks.js';
 import * as time from '../src/core/time.js';
 
-const c = { ...budget, ...files, ...goals, ...recurring, ...schedule, ...settings, ...tasks, ...time };
-export const MARKER = '.planager-test';
+const c = { ...budget, ...files, ...projects, ...recurring, ...schedule, ...settings, ...tasks, ...time };
+export const MARKER = '.compass-test';
+// Test folders made before the rename carry this one.
+const OLD_MARKER = '.planager-test';
 const SAMPLES = fileURLToPath(new URL('../samples/', import.meta.url));
 
 /** Where the test planner lives. Shared with scripts/test-app.js. */
 export function testPaths(env = process.env) {
-  const root = path.resolve(env.PLANAGER_TEST_ROOT || path.join(os.homedir(), '.planager-test'));
-  return { root, db: path.join(root, 'planager.db'), map: path.join(root, 'Map of you') };
+  const root = path.resolve(env.COMPASS_TEST_ROOT || env.PLANAGER_TEST_ROOT || path.join(os.homedir(), '.compass-test'));
+  const old = path.join(root, 'planager.db');
+  return { root, db: fs.existsSync(old) ? old : path.join(root, 'compass.db'), map: path.join(root, 'Map of you') };
 }
 
 /** Refuses folders that hold, or could hold, real data. */
 export function checkRoot(root, env = process.env) {
   const home = path.resolve(os.homedir());
-  const real = path.resolve(env.PLANAGER_DB || path.join(home, '.planager', 'planager.db'));
+  const real = defaultDbPath({ env, home });
   const norm = (p) => (process.platform === 'linux' ? p : p.toLowerCase());
   const inside = (child, parent) => norm(child) === norm(parent) || norm(child).startsWith(norm(parent) + path.sep);
   if (norm(root) === norm(path.parse(root).root) || norm(root) === norm(home)) throw new Error(`${root} is too broad for a test planner. Pick a folder of its own.`);
-  if (inside(real, root) || inside(root, path.join(home, '.planager'))) {
-    throw new Error(`${root} holds your real planner (${real}). Pick another folder for PLANAGER_TEST_ROOT.`);
+  const homes = [dataHome(home), path.dirname(legacyDbPath(home))];
+  if (inside(real, root) || homes.some((h) => inside(root, h) || inside(h, root))) {
+    throw new Error(`${root} holds your real planner (${real}). Pick another folder for COMPASS_TEST_ROOT.`);
   }
 }
 
@@ -66,12 +70,12 @@ function parseArgs(argv) {
 
 /** Clears or claims the test folder. Only a folder this script made is ever deleted. */
 function prepareRoot(root, { fresh }) {
-  const marked = fs.existsSync(path.join(root, MARKER));
+  const marked = [MARKER, OLD_MARKER].some((m) => fs.existsSync(path.join(root, m)));
   if (fs.existsSync(root)) {
     if (!fs.statSync(root).isDirectory()) throw new Error(`${root} is a file`);
     const empty = fs.readdirSync(root).length === 0;
     if (!marked && !empty) {
-      throw new Error(`${root} already has files that this script did not make. Set PLANAGER_TEST_ROOT to an empty or new folder.`);
+      throw new Error(`${root} already has files that this script did not make. Set COMPASS_TEST_ROOT to an empty or new folder.`);
     }
     if (fresh && marked) fs.rmSync(root, { recursive: true, force: true });
   }
@@ -174,25 +178,36 @@ function fill(db, { mapFolder, emptyMap }) {
     c.createRecurring(db, { title, freq: 'weekly', weekdays, start_time, end_time, start_date: since });
   }
 
-  // ---------- goals ----------
-  const deans = c.createGoal(db, {
-    title: "Make the Dean's List",
-    description: 'A 3.5 or better this semester. CHEM 101 is the one at risk.',
-  });
-  c.addCheckin(db, deans.id, { note: 'CHEM midterm came back a B minus. Everything else is an A or A minus so far.', date: d(-20) });
-  c.addCheckin(db, deans.id, { note: 'HIST response paper got an A. Lab 3 report lost points on the graph again.', date: d(-6) });
-  const half = c.createGoal(db, {
+  // ---------- projects ----------
+  // One per course, plus the efforts outside class. A task belongs to at most one.
+  const course = {};
+  for (const [code, title, description, final] of [
+    ['MATH 221', 'MATH 221 Calculus II', 'Problem sets every week, graded on completion and accuracy. Final is cumulative.', 26],
+    ['CHEM 101', 'CHEM 101 General Chemistry', 'The class at risk this term. Lab reports lose points on graphs.', 27],
+    ['HIST 210', 'HIST 210 Modern Europe', 'Two essays and weekly response papers.', 24],
+    ['CS 150', 'CS 150 Intro to Programming', 'Two projects and weekly labs in Python.', 29],
+    ['PSYC 100', 'PSYC 100 Intro Psychology', 'Readings before each lecture, two exams.', 25],
+    ['BUS 230', 'BUS 230 Business Communication', 'Group presentation is a third of the grade.', 28],
+    ['SPAN 102', 'SPAN 102 Elementary Spanish II', 'Needs a B or better for the Seville program.', 23],
+  ]) {
+    course[code] = c.createProject(db, { title, description, target_date: d(final) });
+  }
+  c.addCheckin(db, course['CHEM 101'].id, { note: 'Midterm came back a B minus. Everything else is an A or A minus so far.', date: d(-20) });
+  c.addCheckin(db, course['CHEM 101'].id, { note: 'Lab 3 report lost points on the graph again.', date: d(-6) });
+  c.addCheckin(db, course['HIST 210'].id, { note: 'Response paper 3 got an A.', date: d(-6) });
+  const robotics = c.createProject(db, { title: 'Robotics club', description: 'Newsletter editor this year. Competition season starts in February.' });
+  const half = c.createProject(db, {
     title: 'Run a half marathon',
     description: 'Spring race. Progress is the longest run so far.',
     target_value: 21.1, unit: 'km', target_date: d(120),
   });
-  c.logGoalProgress(db, half.id, { set: 12 });
-  const abroad = c.createGoal(db, {
-    title: 'Save for study abroad',
-    description: 'Summer program in Seville. Needs a B or better in SPAN 102 too.',
+  c.logProjectProgress(db, half.id, { set: 12 });
+  const abroad = c.createProject(db, {
+    title: 'Study abroad in Seville',
+    description: 'Summer program. Save the deposit and travel money, apply for the scholarship, and keep SPAN 102 at a B or better.',
     target_value: 2500, unit: 'USD', target_date: d(100),
   });
-  c.logGoalProgress(db, abroad.id, { set: 900 });
+  c.logProjectProgress(db, abroad.id, { set: 900 });
 
   // ---------- tasks with files ----------
   const task = (input, files = []) => {
@@ -203,49 +218,49 @@ function fill(db, { mapFolder, emptyMap }) {
   task({
     title: 'HIST 210 Essay 2',
     description: 'Prompt and rubric attached. Pick one of the three questions.',
-    estimate_minutes: 360, due_date: d(12), priority: 1, goal_id: deans.id,
+    estimate_minutes: 360, due_date: d(12), priority: 1, project_id: course['HIST 210'].id,
   }, ['HIST210_Essay2_Prompt.pdf', 'HIST210_Essay2_Rubric.png']);
   task({
     title: 'CHEM 101 Lab 4 report',
     description: 'Titration lab. Data from my group is in the CSV.',
-    estimate_minutes: 180, due_date: d(5), priority: 1, goal_id: deans.id,
+    estimate_minutes: 180, due_date: d(5), priority: 1, project_id: course['CHEM 101'].id,
   }, ['CHEM101_Lab4_Report_Guidelines.md', 'CHEM101_Lab4_Titration_Data.csv']);
   const math = task({
     title: 'MATH 221 Problem Set 6',
     description: '',
-    due_date: d(3), priority: 1, goal_id: deans.id,
+    due_date: d(3), priority: 1, project_id: course['MATH 221'].id,
   }, ['MATH221_Problem_Set_6.pdf']);
   task({
     title: 'CS 150 Project 2',
     description: `The spec was posted on ${label(-5)}. The due date here is the final deadline.`,
-    estimate_minutes: 600, due_date: d(16), priority: 2, goal_id: deans.id,
+    estimate_minutes: 600, due_date: d(16), priority: 2, project_id: course['CS 150'].id,
   }, ['CS150_Project2_Spec.md', 'cs150_project2_starter.py']);
   task({
     title: 'PSYC 100 readings for weeks 13 and 14',
     description: 'Due date is the first week 14 lecture.',
-    due_date: d(8), priority: 2,
+    due_date: d(8), priority: 2, project_id: course['PSYC 100'].id,
   }, ['PSYC100_Readings_Weeks13-14.txt']);
   task({
     title: 'BUS 230 presentation: my slides',
     description: 'Group presentation in class on the due date. Brief attached.',
-    estimate_minutes: 240, due_date: d(13), priority: 2,
+    estimate_minutes: 240, due_date: d(13), priority: 2, project_id: course['BUS 230'].id,
   }, ['BUS230_Group_Presentation_Brief.docx']);
   task({
     title: 'Prepare for SPAN 102 oral exam',
     description: 'Exam is on the due date. Need a B or better in this class for Seville.',
-    due_date: d(14), priority: 1, goal_id: abroad.id,
+    due_date: d(14), priority: 1, project_id: course['SPAN 102'].id,
   }, ['SPAN102_Oral_Exam_Prep.md']);
   task({
     title: 'Write robotics newsletter blurb',
     description: 'Competition recap for the December issue.',
-    estimate_minutes: 30, due_date: d(6), priority: 3,
+    estimate_minutes: 30, due_date: d(6), priority: 3, project_id: robotics.id,
   }, ['Robotics_Club_Newsletter_Draft.md']);
 
   // ---------- tasks without files ----------
   c.createTask(db, {
     title: 'Study abroad scholarship essay',
     description: '750 words on why this program. Covers half the cost if I get it.',
-    estimate_minutes: 240, due_date: d(21), priority: 1, goal_id: abroad.id,
+    estimate_minutes: 240, due_date: d(21), priority: 1, project_id: abroad.id,
   });
   c.createTask(db, {
     title: 'Register for spring classes',
@@ -256,13 +271,13 @@ function fill(db, { mapFolder, emptyMap }) {
   c.createTask(db, { title: "Sell last semester's textbooks", priority: 4 });
 
   // Finished work, so Claude can see how estimates usually go.
-  for (const [title, mine, real] of [
-    ['HIST 210 response paper 3', 90, 140],
-    ['CHEM 101 prelab 4', 60, 75],
-    ['MATH 221 Problem Set 5', 120, 190],
-    ['CS 150 lab 7', 90, 85],
+  for (const [title, mine, real, code] of [
+    ['HIST 210 response paper 3', 90, 140, 'HIST 210'],
+    ['CHEM 101 prelab 4', 60, 75, 'CHEM 101'],
+    ['MATH 221 Problem Set 5', 120, 190, 'MATH 221'],
+    ['CS 150 lab 7', 90, 85, 'CS 150'],
   ]) {
-    const t = c.createTask(db, { title, estimate_minutes: mine });
+    const t = c.createTask(db, { title, estimate_minutes: mine, project_id: course[code].id });
     c.updateTask(db, t.id, { status: 'done', actual_minutes: real });
   }
 

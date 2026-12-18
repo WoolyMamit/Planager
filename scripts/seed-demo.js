@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Fills a database with sample data so you can try Planager.
-//   PLANAGER_DB=./demo.db npm run demo-data
+// Fills a database with sample data so you can try Compass.
+//   COMPASS_DB=./demo.db npm run demo-data
 // Refuses to touch a database that already has tasks.
 
 import { openDb } from '../src/db.js';
 import { addTransaction, createBill, payBill, setEstimates } from '../src/core/budget.js';
-import { addCheckin, createGoal, logGoalProgress } from '../src/core/goals.js';
+import { addCheckin, createProject, logProjectProgress } from '../src/core/projects.js';
 import { createRecurring } from '../src/core/recurring.js';
 import { createBlock, findFreeSlots, scheduleSessions, updateBlock } from '../src/core/schedule.js';
 import { updateSettings } from '../src/core/settings.js';
@@ -14,7 +14,7 @@ import { addDays, currentMonth, todayLocal, weekdayKey } from '../src/core/time.
 
 const db = openDb();
 if (db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n > 0) {
-  console.error(`${db.file} already has tasks. Point PLANAGER_DB at a new file to seed demo data.`);
+  console.error(`${db.file} already has tasks. Point COMPASS_DB at a new file to seed demo data.`);
   process.exit(1);
 }
 
@@ -31,20 +31,20 @@ createRecurring(db, { title: 'Office', freq: 'weekly', weekdays: ['mon', 'tue', 
 createRecurring(db, { title: 'Pottery class', freq: 'weekly', weekdays: ['wed'], start_time: '18:30', end_time: '20:00', start_date: d(-30) });
 createRecurring(db, { title: 'Pay bills and review budget', freq: 'monthly', month_week: -1, month_weekday: 'sun', start_time: '10:00', end_time: '10:45', start_date: d(-30) });
 
-const site = createGoal(db, { title: 'Launch portfolio site', description: 'Get freelance leads by spring. Three solid case studies beat ten thin ones.', target_date: d(40) });
-const spanish = createGoal(db, { title: 'Get comfortable speaking Spanish', description: 'Hold a 20 minute conversation without switching to English. No finish line, just steady practice.' });
+const site = createProject(db, { title: 'Launch portfolio site', description: 'Get freelance leads by spring. Three solid case studies beat ten thin ones.', target_date: d(40) });
+const spanish = createProject(db, { title: 'Get comfortable speaking Spanish', description: 'Hold a 20 minute conversation without switching to English. No finish line, just steady practice.' });
 addCheckin(db, spanish.id, { note: 'Ordered dinner entirely in Spanish. Froze on the bill.', date: d(-9) });
 addCheckin(db, spanish.id, { note: 'Two conversation sessions this week. Past tense still shaky.', date: d(-2) });
-const fund = createGoal(db, { title: 'Emergency fund', target_value: 5000, unit: 'USD', target_date: d(150) });
-logGoalProgress(db, fund.id, { set: 1850 });
+const fund = createProject(db, { title: 'Emergency fund', target_value: 5000, unit: 'USD', target_date: d(150) });
+logProjectProgress(db, fund.id, { set: 1850 });
 
 const t1 = createTask(db, {
   title: 'Write case study: checkout redesign',
   description: 'Write the checkout redesign case study for the portfolio site.\n\n- Problem, constraints, what I tried, results\n- Use the before/after screenshots\n- About 1200 words, plain language',
-  estimate_minutes: 180, due_date: d(6), priority: 1, goal_id: site.id,
+  estimate_minutes: 180, due_date: d(6), priority: 1, project_id: site.id,
 });
-createTask(db, { title: 'Pick a domain and hosting', description: 'Compare two or three hosts. Static site, custom domain, HTTPS.', estimate_minutes: 45, due_date: d(3), goal_id: site.id });
-createTask(db, { title: 'Collect three testimonials', goal_id: site.id });
+createTask(db, { title: 'Pick a domain and hosting', description: 'Compare two or three hosts. Static site, custom domain, HTTPS.', estimate_minutes: 45, due_date: d(3), project_id: site.id });
+createTask(db, { title: 'Collect three testimonials', project_id: site.id });
 createTask(db, { title: 'File quarterly estimated taxes', description: 'Use last quarter income. Pay online before the deadline.', estimate_minutes: 90, due_date: d(9), priority: 1 });
 createTask(db, { title: 'Renew passport', due_date: d(20), priority: 3 });
 createTask(db, { title: 'Clean out garage', estimate_minutes: 240, priority: 4 });

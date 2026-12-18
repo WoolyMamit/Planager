@@ -1,8 +1,8 @@
 // Runs Claude Code (the `claude` command) in the background so Claude can plan
-// from inside Planager on your Claude subscription. Each message is one
+// from inside Compass on your Claude subscription. Each message is one
 // `claude -p` process. Follow-up messages resume the same Claude Code session.
 //
-// Claude gets the Planager tools plus Read, and Read only reaches the folder
+// Claude gets the Compass tools plus Read, and Read only reaches the folder
 // that holds task attachments. WebSearch is added when the settings allow it
 // for the message (by default only budget estimates). Shell, edit and WebFetch
 // are switched off, other MCP servers are ignored, and anything not allowed is
@@ -15,8 +15,9 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { mcpServerEntry } from './claude-config.js';
+import { dataHome, legacyDbPath } from './db.js';
 import { NotFoundError, UserError } from './core/errors.js';
-import { getGoal } from './core/goals.js';
+import { getProject } from './core/projects.js';
 import { getSettings } from './core/settings.js';
 import { getTask } from './core/tasks.js';
 import { int } from './core/validate.js';
@@ -46,7 +47,7 @@ export const STRIPPED_ENV = [
 ];
 
 // Sign-in methods "claude auth status" reports for a Claude subscription. Any
-// other method, including one this version of Planager has never seen, is
+// other method, including one this version of Compass has never seen, is
 // refused, so a run is never billed per use.
 const SUBSCRIPTION_AUTH = ['claude.ai', 'oauth_token'];
 // Key sources in a run's first message that always win over a subscription.
@@ -60,7 +61,7 @@ const RELOGIN = 'Run "claude auth login" in a terminal and choose your Claude ac
  */
 export function billingProblem({ auth_method: method, api_provider: provider, api_key_source: source } = {}) {
   if (SUBSCRIPTION_AUTH.includes(method) && provider === 'firstParty') return null;
-  const lead = 'Planager will not start Claude';
+  const lead = 'Compass will not start Claude';
   if (provider && provider !== 'firstParty') {
     return `${lead}: Claude Code is set up to use ${PROVIDERS[provider] ?? provider}, which bills that account instead of your Claude subscription. Remove that setting from ~/.claude/settings.json.`;
   }
@@ -74,7 +75,7 @@ export function billingProblem({ auth_method: method, api_provider: provider, ap
     return `${lead}: Claude Code's settings have an apiKeyHelper, so it would bill an API key per use instead of your Claude subscription. Remove apiKeyHelper from ~/.claude/settings.json.`;
   }
   if (!provider) return `${lead}: Claude Code did not say which account it bills. Update it with "claude update", then check again.`;
-  return `${lead}: Claude Code reports the sign-in "${method}", which Planager cannot confirm is your Claude subscription. ${RELOGIN}`;
+  return `${lead}: Claude Code reports the sign-in "${method}", which Compass cannot confirm is your Claude subscription. ${RELOGIN}`;
 }
 
 const TOOL_LABELS = {
@@ -95,8 +96,8 @@ const TOOL_LABELS = {
   add_event: (i) => `Add "${i.title ?? 'event'}" to the calendar`,
   update_block: (i) => (i.status ? `Mark a session ${i.status}` : 'Change a calendar block'),
   remove_blocks: () => 'Remove calendar blocks',
-  list_goals: () => 'Read your goals',
-  create_goal: (i) => `Create goal "${i.title ?? ''}"`,
+  list_projects: () => 'Read your projects',
+  create_project: (i) => `Create project "${i.title ?? ''}"`,
   get_budget_summary: () => 'Read your budget',
   add_transaction: () => 'Log a transaction',
   get_task: () => 'Read the task',
@@ -107,9 +108,9 @@ const TOOL_LABELS = {
   list_recurring_events: () => 'Read your recurring events',
   add_recurring_event: (i) => `Add recurring "${i.title ?? 'event'}"`,
   skip_recurring_occurrence: () => 'Skip one occurrence',
-  get_goal: () => 'Read the goal',
-  update_goal: () => 'Update a goal',
-  add_goal_checkin: () => 'Add a goal check-in',
+  get_project: () => 'Read the project',
+  update_project: () => 'Update a project',
+  add_project_checkin: () => 'Add a project check-in',
   set_budget_estimates: (i) => `Save ${Array.isArray(i.estimates) ? i.estimates.length : ''} budget estimates`.replace('  ', ' '),
   update_budget_profile: () => 'Update your budget profile',
   get_spending_history: () => 'Read past spending',
@@ -118,7 +119,7 @@ const TOOL_LABELS = {
 };
 
 function toolLabel(fullName, input = {}) {
-  const name = fullName.replace(/^mcp__planager__/, '');
+  const name = fullName.replace(/^mcp__compass__/, '');
   const fn = TOOL_LABELS[name];
   return fn ? fn(input ?? {}) : name.replaceAll('_', ' ');
 }
@@ -188,7 +189,7 @@ function explainFailure(text) {
     return 'Claude Code is not signed in. Open a terminal, run "claude auth login", then try again.';
   }
   if (/unknown option|unknown argument/i.test(t)) {
-    return 'Your Claude Code is too old for Planager. Run "claude update" in a terminal, then try again.';
+    return 'Your Claude Code is too old for Compass. Run "claude update" in a terminal, then try again.';
   }
   if (/no conversation found/i.test(t)) return 'That conversation is no longer available. Start a new conversation.';
   if (/rate limit|usage limit|limit reached/i.test(t)) return `You have hit a Claude usage limit. ${t.trim()}`;
@@ -203,20 +204,22 @@ function toolResultText(content) {
 
 /**
  * Claude Code's working folder. Claude Code files its session transcripts by
- * folder, so each database gets its own: ~/.planager/assistant for the usual
- * one, ~/.planager/assistant-<hash> for any other.
+ * folder, so each database gets its own: an "assistant" folder next to the
+ * usual planner (~/.compass, or ~/.planager from before the rename), and
+ * ~/.compass/assistant-<hash> for any other.
  */
 export function defaultWorkDir(dbFile, home = os.homedir()) {
-  const base = path.join(home, '.planager');
   const file = path.resolve(dbFile);
-  if (file === path.join(base, 'planager.db')) return path.join(base, 'assistant');
-  return path.join(base, `assistant-${createHash('sha256').update(file).digest('hex').slice(0, 8)}`);
+  for (const usual of [path.join(dataHome(home), 'compass.db'), legacyDbPath(home)]) {
+    if (file === usual) return path.join(path.dirname(usual), 'assistant');
+  }
+  return path.join(dataHome(home), `assistant-${createHash('sha256').update(file).digest('hex').slice(0, 8)}`);
 }
 
 export class Assistant {
   /**
-   * @param {object} db Planager database (db.file must be a real file: Claude
-   *   Code starts its own copy of the Planager MCP server against it).
+   * @param {object} db Compass database (db.file must be a real file: Claude
+   *   Code starts its own copy of the Compass MCP server against it).
    * @param {object} [opts] workDir: Claude Code's working folder. env: base
    *   environment for the child. timeoutMs: per-message limit.
    */
@@ -311,12 +314,12 @@ export class Assistant {
       '--strict-mcp-config',
       '--tools', tools.join(','),
       ...(this.db.filesDir ? ['--add-dir', this.db.filesDir] : []),
-      '--allowedTools', 'mcp__planager', ...(web ? ['WebSearch'] : []),
+      '--allowedTools', 'mcp__compass', ...(web ? ['WebSearch'] : []),
       '--disallowedTools', 'WebFetch',
       '--permission-mode', 'dontAsk',
       '--disable-slash-commands',
       '--append-system-prompt-file', promptFile,
-      '--name', 'Planager',
+      '--name', 'Compass',
     ];
     if (model) args.push('--model', model);
     if (resume) args.push('--resume', resume);
@@ -336,9 +339,9 @@ export class Assistant {
         clean.task_id = t.id;
         label = `Plan: ${t.title}`;
       }
-      if (a.params?.includes('goal_id')) {
-        const g = getGoal(this.db, int(params.goal_id, 'goal_id'));
-        clean.goal_id = g.id;
+      if (a.params?.includes('project_id')) {
+        const g = getProject(this.db, int(params.project_id, 'project_id'));
+        clean.project_id = g.id;
         label = `Next steps: ${g.title}`;
       }
       if (params.month && /^\d{4}-\d{2}$/.test(params.month)) clean.month = params.month;
@@ -388,7 +391,7 @@ export class Assistant {
     try {
       fs.mkdirSync(this.workDir, { recursive: true });
       if (this.db.filesDir) fs.mkdirSync(this.db.filesDir, { recursive: true });
-      fs.writeFileSync(path.join(this.workDir, 'mcp.json'), JSON.stringify({ mcpServers: { planager: mcpServerEntry(path.resolve(this.db.file)) } }, null, 2));
+      fs.writeFileSync(path.join(this.workDir, 'mcp.json'), JSON.stringify({ mcpServers: { compass: mcpServerEntry(path.resolve(this.db.file)) } }, null, 2));
       fs.writeFileSync(path.join(this.workDir, 'system-prompt.md'), ASSISTANT_SYSTEM_PROMPT);
     } catch (err) {
       throw new UserError(`Could not prepare Claude Code's settings in ${this.workDir}: ${err.message}`);
@@ -465,7 +468,7 @@ export class Assistant {
       try {
         this.handle(run, event, state, active);
       } catch (err) {
-        console.error('[planager] could not read a Claude Code event:', err);
+        console.error('[compass] could not read a Claude Code event:', err);
       }
     });
     child.stderr.on('data', (d) => {
@@ -488,7 +491,7 @@ export class Assistant {
           // started with a key that wins over the subscription (added since).
           if (OVERRIDING_KEY_SOURCES.includes(e.apiKeySource) && active && !active.blocked) {
             const method = e.apiKeySource === 'apiKeyHelper' ? 'api_key_helper' : 'api_key';
-            active.blocked = `Stopped. ${billingProblem({ auth_method: method, api_provider: 'firstParty', api_key_source: e.apiKeySource }).replace(/^Planager will not start Claude: /, '')} At most its first request reached that key.`;
+            active.blocked = `Stopped. ${billingProblem({ auth_method: method, api_provider: 'firstParty', api_key_source: e.apiKeySource }).replace(/^Compass will not start Claude: /, '')} At most its first request reached that key.`;
             this.statusCache = null;
             this.kill(active);
             break;
@@ -496,9 +499,9 @@ export class Assistant {
           if (typeof e.session_id === 'string' && SESSION_ID.test(e.session_id)) run.session_id = e.session_id;
           if (run.session_id && this.conversation.run_ids.includes(run.id)) this.conversation.session_id = run.session_id;
           run.model = e.model ?? run.model;
-          const planager = (e.mcp_servers ?? []).find((s) => s.name === 'planager');
-          if (planager && planager.status !== 'connected') {
-            this.push(run, { type: 'error', text: `The Planager tools did not start (status: ${planager.status}). Claude cannot read or change your planner.` });
+          const ours = (e.mcp_servers ?? []).find((s) => s.name === 'compass');
+          if (ours && ours.status !== 'connected') {
+            this.push(run, { type: 'error', text: `The Compass tools did not start (status: ${ours.status}). Claude cannot read or change your planner.` });
           }
         }
         break;
@@ -523,7 +526,7 @@ export class Assistant {
           }
           if (block.type === 'tool_use') {
             const name = typeof block.name === 'string' ? block.name : 'unknown tool';
-            this.push(run, { type: 'tool', id: block.id, name: name.replace(/^mcp__planager__/, ''), label: toolLabel(name, block.input) });
+            this.push(run, { type: 'tool', id: block.id, name: name.replace(/^mcp__compass__/, ''), label: toolLabel(name, block.input) });
           }
         }
         break;
@@ -551,7 +554,7 @@ export class Assistant {
           denied: (Array.isArray(e.permission_denials) ? e.permission_denials : []).map((d) => d?.tool_name).filter((n) => typeof n === 'string'),
         };
         if (run.result.denied.length) {
-          this.push(run, { type: 'notice', text: `Claude tried tools Planager does not allow: ${[...new Set(run.result.denied)].join(', ')}.` });
+          this.push(run, { type: 'notice', text: `Claude tried tools Compass does not allow: ${[...new Set(run.result.denied)].join(', ')}.` });
         }
         if (!ok) {
           const raw = run.result.text || e.subtype || 'Claude Code reported an error.';
@@ -689,7 +692,7 @@ export class Assistant {
     };
   }
 
-  /** Stops a running message when Planager shuts down. */
+  /** Stops a running message when Compass shuts down. */
   shutdown() {
     this.queue = [];
     if (this.active) {

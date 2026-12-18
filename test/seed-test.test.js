@@ -11,7 +11,7 @@ import { MARKER, checkRoot, seed } from '../scripts/seed-test.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planager-seed-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
-const envFor = (name) => ({ PLANAGER_TEST_ROOT: path.join(dir, name) });
+const envFor = (name) => ({ COMPASS_TEST_ROOT: path.join(dir, name) });
 const count = (db, sql) => db.prepare(sql).get().n;
 const sampleCount = fs.readdirSync(new URL('../samples/assignments/', import.meta.url)).length;
 
@@ -29,7 +29,8 @@ describe('test data', () => {
         assert.ok(fs.existsSync(path.join(out.root, 'files', String(f.task_id), f.stored_name)));
       }
       assert.equal(count(db, 'SELECT COUNT(*) AS n FROM recurring_events'), 7);
-      assert.equal(count(db, 'SELECT COUNT(*) AS n FROM goals'), 3);
+      assert.equal(count(db, 'SELECT COUNT(*) AS n FROM projects'), 10);
+      assert.equal(count(db, "SELECT COUNT(*) AS n FROM tasks WHERE status = 'open' AND project_id IS NULL"), 3);
       assert.equal(unconfirmedSessions(db).length, 1);
       assert.ok(count(db, `SELECT COUNT(*) AS n FROM transactions WHERE date > '${todayLocal()}'`) === 0);
       assert.equal(getSettings(db).map.folder, out.mapFolder);
@@ -58,20 +59,23 @@ describe('test data', () => {
 
   it('never deletes a folder it did not make', () => {
     const env = envFor('mine');
-    fs.mkdirSync(env.PLANAGER_TEST_ROOT);
-    fs.writeFileSync(path.join(env.PLANAGER_TEST_ROOT, 'notes.txt'), 'keep me');
+    fs.mkdirSync(env.COMPASS_TEST_ROOT);
+    fs.writeFileSync(path.join(env.COMPASS_TEST_ROOT, 'notes.txt'), 'keep me');
     assert.throws(() => seed({ env, argv: ['--fresh'] }), /did not make/);
-    assert.equal(fs.readFileSync(path.join(env.PLANAGER_TEST_ROOT, 'notes.txt'), 'utf8'), 'keep me');
+    assert.equal(fs.readFileSync(path.join(env.COMPASS_TEST_ROOT, 'notes.txt'), 'utf8'), 'keep me');
   });
 
   it('refuses the real planner folder and folders that hold it', () => {
     const home = os.homedir();
     assert.throws(() => checkRoot(home, {}), /too broad/);
-    assert.throws(() => checkRoot(path.join(home, '.planager'), {}), /real planner/);
-    assert.throws(() => checkRoot(path.join(home, '.planager', 'sub'), {}), /real planner/);
+    for (const folder of ['.compass', '.planager']) {
+      assert.throws(() => checkRoot(path.join(home, folder), {}), /real planner/);
+      assert.throws(() => checkRoot(path.join(home, folder, 'sub'), {}), /real planner/);
+    }
     const custom = path.join(dir, 'real');
+    assert.throws(() => checkRoot(custom, { COMPASS_DB: path.join(custom, 'compass.db') }), /real planner/);
     assert.throws(() => checkRoot(custom, { PLANAGER_DB: path.join(custom, 'planager.db') }), /real planner/);
-    assert.doesNotThrow(() => checkRoot(path.join(dir, 'other'), { PLANAGER_DB: path.join(custom, 'planager.db') }));
+    assert.doesNotThrow(() => checkRoot(path.join(dir, 'other'), { COMPASS_DB: path.join(custom, 'compass.db') }));
   });
 
   it('can leave the map empty, and never copies over notes that exist', () => {

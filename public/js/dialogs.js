@@ -28,9 +28,9 @@ function fileRow(f, { pending = false } = {}) {
  * handed to Claude to plan. Files picked for a new task upload after it saves.
  */
 export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {}) {
-  const [task, goals] = await Promise.all([
+  const [task, projects] = await Promise.all([
     id ? api.get(`/api/tasks/${id}`) : Promise.resolve({ priority: 2, ...defaults }),
-    api.get('/api/goals', { status: 'active' }),
+    api.get('/api/projects', { status: 'active' }),
   ]);
   let files = task.files ?? [];
   const pending = [];
@@ -53,7 +53,7 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
       <label>Priority<select name="priority">${[1, 2, 3, 4].map((p) => option(p, PRIORITY[p], task.priority))}</select></label>
     </div>
     <div class="grid-3">
-      <label>Goal<select name="goal_id">${option('', 'None', task.goal_id)}${goals.map((g) => option(g.id, g.title, task.goal_id))}</select></label>
+      <label>Project<select name="project_id">${option('', 'None', task.project_id)}${projects.map((g) => option(g.id, g.title, task.project_id))}</select></label>
       ${id ? html`<label>Status<select name="status">${['open', 'done', 'dropped'].map((s) => option(s, s[0].toUpperCase() + s.slice(1), task.status))}</select></label>` : ''}
       ${id ? html`<label><span>Actual time <small>(when finished)</small></span>
         <input name="actual" value="${task.actual_minutes ? duration(task.actual_minutes) : ''}" placeholder="e.g. 4h 15m" /></label>` : ''}
@@ -87,7 +87,7 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
         due_date: blankToNull(v.due_date),
         estimate_minutes: parseDuration(v.estimate),
         priority: Number(v.priority),
-        goal_id: blankToNull(v.goal_id) && Number(v.goal_id),
+        project_id: blankToNull(v.project_id) && Number(v.project_id),
       };
       if (id) {
         payload.status = v.status;
@@ -168,7 +168,7 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
       pending.splice(pending.findIndex((f) => `p${f.key}` === key), 1);
     } else {
       const f = files.find((x) => String(x.id) === key);
-      if (!(await confirmDialog(`Remove ${f.name} from this task? The copy Planager keeps is deleted.`, { confirmLabel: 'Remove' }))) return;
+      if (!(await confirmDialog(`Remove ${f.name} from this task? The copy Compass keeps is deleted.`, { confirmLabel: 'Remove' }))) return;
       try {
         await api.del(`/api/files/${key}`);
         files = await api.get(`/api/tasks/${id}/files`);

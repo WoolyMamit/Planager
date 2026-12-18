@@ -2,7 +2,7 @@
 // the context Claude reads before it plans.
 
 import { budgetSummary, listBills } from './budget.js';
-import { listGoals } from './goals.js';
+import { listProjects } from './projects.js';
 import { describeRule, listRecurring, occurrences } from './recurring.js';
 import { listBlocks, unconfirmedSessions } from './schedule.js';
 import { getSettings } from './settings.js';
@@ -19,12 +19,13 @@ export function getCalendar(db, from, to, { clock } = {}) {
   const blocks = listBlocks(db, f, t);
   const tasksDue = db
     .prepare(
-      `SELECT id, title, due_date, status, priority FROM tasks
-       WHERE due_date BETWEEN ? AND ? AND status != 'dropped' ORDER BY due_date, priority`,
+      `SELECT t.id, t.title, t.due_date, t.status, t.priority, t.project_id, p.title AS project_title
+       FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
+       WHERE t.due_date BETWEEN ? AND ? AND t.status != 'dropped' ORDER BY t.due_date, t.priority`,
     )
     .all(f, t);
-  const goals = db
-    .prepare(`SELECT id, title, target_date, status FROM goals WHERE target_date BETWEEN ? AND ? AND status != 'archived'`)
+  const projects = db
+    .prepare(`SELECT id, title, target_date, status, image FROM projects WHERE target_date BETWEEN ? AND ? AND status != 'archived'`)
     .all(f, t);
 
   // Bills and spending, for every month the range touches.
@@ -35,7 +36,7 @@ export function getCalendar(db, from, to, { clock } = {}) {
     Object.assign(spending, budgetSummary(db, m).daily);
   }
   const recurring = occurrences(db, f, t);
-  return { start: f, end: t, today: todayLocal(clock), now: nowLocal(clock), blocks, recurring, tasks_due: tasksDue, goals, bills, spending };
+  return { start: f, end: t, today: todayLocal(clock), now: nowLocal(clock), blocks, recurring, tasks_due: tasksDue, projects, bills, spending };
 }
 
 /** Headline numbers for a month. */
@@ -62,7 +63,7 @@ export function monthSummary(db, month, { clock } = {}) {
     )
     .get(`${first}T00:00`, next);
   const budget = budgetSummary(db, month);
-  const goals = listGoals(db, { status: 'active' });
+  const projects = listProjects(db, { status: 'active' });
   return {
     month,
     tasks: {
@@ -81,9 +82,9 @@ export function monthSummary(db, month, { clock } = {}) {
       bills_unpaid_cents: budget.bills_unpaid_cents,
       uncategorized_count: budget.actual.uncategorized_count,
     },
-    goals: {
-      active: goals.length,
-      invested_minutes_this_month: goals.reduce((sum, g) => sum + (g.invested_minutes_this_month ?? 0), 0),
+    projects: {
+      active: projects.length,
+      invested_minutes_this_month: projects.reduce((sum, g) => sum + (g.invested_minutes_this_month ?? 0), 0),
     },
   };
 }
@@ -116,7 +117,7 @@ export function plannerContext(db, { clock } = {}) {
     unconfirmed_past_sessions: unconfirmedSessions(db, { clock, limit: 10 }).map((b) => ({
       id: b.id, title: b.title, task_id: b.task_id, start: b.start, end: b.end,
     })),
-    active_goals: listGoals(db, { status: 'active' }).map((g) => ({
+    active_projects: listProjects(db, { status: 'active' }).map((g) => ({
       id: g.id, title: g.title, target_date: g.target_date, progress: g.progress, invested_minutes: g.invested_minutes,
     })),
     map_of_user: mapContext(db),

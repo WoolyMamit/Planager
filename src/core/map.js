@@ -38,13 +38,13 @@ export function mapFolder(db) {
 function requireRoot(db) {
   const folder = mapFolder(db);
   if (!folder) {
-    throw new UserError('The map of the user is not set up. The user picks its folder in Planager under Settings, Map of you.');
+    throw new UserError('The map of the user is not set up. The user picks its folder in Compass under Settings, Map of you.');
   }
   let real;
   try {
     real = fs.realpathSync(folder);
   } catch {
-    throw new UserError(`The map folder ${folder} is missing. The user can pick it again in Planager under Settings, Map of you.`);
+    throw new UserError(`The map folder ${folder} is missing. The user can pick it again in Compass under Settings, Map of you.`);
   }
   if (!fs.statSync(real).isDirectory()) throw new UserError(`The map folder ${folder} is not a folder`);
   return { folder, real };
@@ -136,7 +136,7 @@ function cleanReason(reason) {
 /** Write through a temporary file so a crash never leaves half a note. */
 function writeAtomic(full, text) {
   fs.mkdirSync(path.dirname(full), { recursive: true });
-  const tmp = path.join(path.dirname(full), `.planager-${randomBytes(6).toString('hex')}.tmp`);
+  const tmp = path.join(path.dirname(full), `.compass-${randomBytes(6).toString('hex')}.tmp`);
   fs.writeFileSync(tmp, text, { flag: 'wx' });
   try {
     fs.renameSync(tmp, full);

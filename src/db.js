@@ -33,12 +33,26 @@ const { DatabaseSync } = loadSqlite();
 export function filesDir(dbFile) {
   const file = path.resolve(dbFile);
   const base = path.basename(file).replace(/\.db$/i, '');
-  return path.join(path.dirname(file), base === 'planager' ? 'files' : `${base}-files`);
+  return path.join(path.dirname(file), base === 'compass' || base === 'planager' ? 'files' : `${base}-files`);
 }
 
-export function defaultDbPath() {
-  if (process.env.PLANAGER_DB) return path.resolve(process.env.PLANAGER_DB);
-  return path.join(os.homedir(), '.planager', 'planager.db');
+/** Where a new install keeps its data. */
+export const dataHome = (home = os.homedir()) => path.join(home, '.compass');
+/** Where the app kept its data while it was called Planager. */
+export const legacyDbPath = (home = os.homedir()) => path.join(home, '.planager', 'planager.db');
+
+/**
+ * The planner file. COMPASS_DB wins, then PLANAGER_DB from before the rename.
+ * A planner made under the old name stays where it is: moving it while Claude
+ * Desktop has it open could split your data into two files.
+ */
+export function defaultDbPath({ env = process.env, home = os.homedir() } = {}) {
+  const chosen = env.COMPASS_DB || env.PLANAGER_DB;
+  if (chosen) return path.resolve(chosen);
+  const current = path.join(dataHome(home), 'compass.db');
+  const legacy = legacyDbPath(home);
+  if (!fs.existsSync(current) && fs.existsSync(legacy)) return legacy;
+  return current;
 }
 
 export const MIGRATIONS = [
@@ -205,6 +219,21 @@ export const MIGRATIONS = [
     undo_of INTEGER
   );
   `,
+
+  // v4 (Compass V2): goals are now projects. Same rows under new names, so
+  // tasks, check-ins and measures carry over. Each project can show a picture:
+  // '' picks built-in art for it, 'art:<name>' is built-in art the user chose,
+  // 'file:<name>' is their own image in the images folder.
+  `
+  ALTER TABLE goals RENAME TO projects;
+  ALTER TABLE goal_checkins RENAME TO project_checkins;
+  ALTER TABLE project_checkins RENAME COLUMN goal_id TO project_id;
+  ALTER TABLE tasks RENAME COLUMN goal_id TO project_id;
+  DROP INDEX goal_checkins_goal;
+  CREATE INDEX project_checkins_project ON project_checkins(project_id, date);
+  CREATE INDEX tasks_project ON tasks(project_id);
+  ALTER TABLE projects ADD COLUMN image TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 const DEFAULT_CATEGORIES = [
@@ -268,8 +297,8 @@ function backupBeforeUpgrade(db) {
     backupDatabase(reader, { reason: `before-v${MIGRATIONS.length}` });
   } catch (err) {
     throw new Error(
-      `Planager needs to upgrade its database and makes a backup first, but the backup failed, so nothing was changed. ` +
-        `Make sure the folder next to ${db.file} can be written to, then start Planager again. (${err.message})`,
+      `Compass needs to upgrade its database and makes a backup first, but the backup failed, so nothing was changed. ` +
+        `Make sure the folder next to ${db.file} can be written to, then start Compass again. (${err.message})`,
       { cause: err },
     );
   } finally {

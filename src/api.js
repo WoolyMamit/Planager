@@ -4,7 +4,8 @@
 import * as budget from './core/budget.js';
 import { UserError } from './core/errors.js';
 import * as files from './core/files.js';
-import * as goals from './core/goals.js';
+import * as images from './core/images.js';
+import * as projects from './core/projects.js';
 import * as map from './core/map.js';
 import * as recurring from './core/recurring.js';
 import { getCalendar, monthSummary } from './core/overview.js';
@@ -26,14 +27,14 @@ function decodeParam(part) {
 }
 
 export const routes = [
-  ['GET', '/api/health', () => ({ ok: true, app: 'planager' })],
+  ['GET', '/api/health', () => ({ ok: true, app: 'compass' })],
   ['GET', '/api/version', (db) => ({ version: dataVersion(db) })],
 
   ['GET', '/api/calendar', (db, { query }) => getCalendar(db, query.start, query.end)],
   ['GET', '/api/summary', (db, { query }) => monthSummary(db, query.month || currentMonth())],
 
   ['GET', '/api/tasks', (db, { query }) =>
-    tasks.listTasks(db, { status: query.status || 'open', unscheduledOnly: bool(query.unscheduled), goalId: query.goal_id || null })],
+    tasks.listTasks(db, { status: query.status || 'open', unscheduledOnly: bool(query.unscheduled), projectId: query.project_id || null })],
   ['POST', '/api/tasks', (db, { body }) => tasks.createTask(db, body)],
   ['GET', '/api/tasks/:id', (db, { params }) => tasks.getTask(db, params.id)],
   ['PATCH', '/api/tasks/:id', (db, { params, body }) => tasks.updateTask(db, params.id, body)],
@@ -43,6 +44,8 @@ export const routes = [
   ['POST', '/api/tasks/:id/files', (db, { params, query, raw, headers }) =>
     files.addTaskFile(db, params.id, { name: query.name, data: raw, mime: headers['x-file-type'] }), { raw: true }],
   ['DELETE', '/api/files/:id', (db, { params }) => files.deleteTaskFile(db, params.id)],
+  // Pictures for the banner and project cards. GET /api/images/<name> is served by server.js.
+  ['POST', '/api/images', (db, { raw }) => images.saveImage(db, raw), { raw: true }],
   ['GET', '/api/estimation-history', (db) => tasks.estimationHistory(db)],
 
   ['GET', '/api/recurring', (db) => recurring.listRecurring(db)],
@@ -61,14 +64,14 @@ export const routes = [
     schedule.removeBlocks(db, { from: body.start_date, to: body.end_date, onlyClaude: body.only_claude !== false })],
   ['GET', '/api/free-slots', (db, { query }) => schedule.findFreeSlots(db, query.start, query.end)],
 
-  ['GET', '/api/goals', (db, { query }) => goals.listGoals(db, { status: query.status || 'all' })],
-  ['POST', '/api/goals', (db, { body }) => goals.createGoal(db, body)],
-  ['GET', '/api/goals/:id', (db, { params }) => goals.getGoal(db, params.id)],
-  ['PATCH', '/api/goals/:id', (db, { params, body }) => goals.updateGoal(db, params.id, body)],
-  ['POST', '/api/goals/:id/progress', (db, { params, body }) => goals.logGoalProgress(db, params.id, body)],
-  ['POST', '/api/goals/:id/checkins', (db, { params, body }) => goals.addCheckin(db, params.id, body)],
-  ['DELETE', '/api/checkins/:id', (db, { params }) => goals.deleteCheckin(db, params.id)],
-  ['DELETE', '/api/goals/:id', (db, { params }) => goals.deleteGoal(db, params.id)],
+  ['GET', '/api/projects', (db, { query }) => projects.listProjects(db, { status: query.status || 'all' })],
+  ['POST', '/api/projects', (db, { body }) => projects.createProject(db, body)],
+  ['GET', '/api/projects/:id', (db, { params }) => projects.getProject(db, params.id)],
+  ['PATCH', '/api/projects/:id', (db, { params, body }) => projects.updateProject(db, params.id, body)],
+  ['POST', '/api/projects/:id/progress', (db, { params, body }) => projects.logProjectProgress(db, params.id, body)],
+  ['POST', '/api/projects/:id/checkins', (db, { params, body }) => projects.addCheckin(db, params.id, body)],
+  ['DELETE', '/api/checkins/:id', (db, { params }) => projects.deleteCheckin(db, params.id)],
+  ['DELETE', '/api/projects/:id', (db, { params }) => projects.deleteProject(db, params.id)],
 
   ['GET', '/api/budget', (db, { query }) => budget.budgetSummary(db, query.month || currentMonth())],
   ['GET', '/api/categories', (db, { query }) => budget.listCategories(db, { includeArchived: bool(query.archived) })],

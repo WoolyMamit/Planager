@@ -11,7 +11,7 @@ import {
   plural, PRIORITY, raw, toast, toastError, todayISO,
 } from '../ui.js';
 
-const DESKTOP_PROMPT = 'Use Planager to plan my unscheduled tasks for the next 7 days. Build a work plan for each one and schedule the sessions.';
+const DESKTOP_PROMPT = 'Use Compass to plan my unscheduled tasks for the next 7 days. Build a work plan for each one and schedule the sessions.';
 const FILTERS = [['open', 'Open'], ['unplanned', 'Not planned'], ['done', 'Finished']];
 let filter = 'open';
 let editingPlan = false;
@@ -112,7 +112,7 @@ function detail(t, busy) {
             ${dueChip(t.due_date, t.status)}
             ${t.status !== 'open' ? html`<span class="chip">${t.status}</span>` : ''}
             ${t.priority !== 2 ? html`<span class="chip prio-chip-${t.priority}">${PRIORITY[t.priority]}${t.priority === 4 ? '' : ' priority'}</span>` : ''}
-            ${t.goal_title ? html`<a class="chip chip-goal" href="#/goals/${t.goal_id}">Goal: ${t.goal_title}</a>` : ''}
+            ${t.project_title ? html`<a class="chip chip-project" href="#/projects/${t.project_id}" title="Project">${t.project_title}</a>` : ''}
           </div>
         </div>
         <div class="row gap-s wrap">
@@ -298,7 +298,7 @@ export async function render(root, { params, rerender }) {
       rerender();
     },
     'remove-file': async (el) => {
-      if (!(await confirmDialog(`Remove ${el.dataset.name}? The copy Planager keeps is deleted.`, { confirmLabel: 'Remove' }))) return;
+      if (!(await confirmDialog(`Remove ${el.dataset.name}? The copy Compass keeps is deleted.`, { confirmLabel: 'Remove' }))) return;
       await api.del(`/api/files/${el.dataset.id}`);
       rerender();
     },

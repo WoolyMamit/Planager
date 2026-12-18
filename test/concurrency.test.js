@@ -45,7 +45,7 @@ function race(count, body) {
 describe('several processes on one database', () => {
   it('upgrades an old database once when several processes open it together', async () => {
     const file = path.join(dir, 'old.db');
-    // A version 1 database, as an older Planager left it.
+    // A version 1 database, as an older Compass left it.
     const { DatabaseSync } = await import('node:sqlite');
     const raw = new DatabaseSync(file);
     raw.exec('PRAGMA journal_mode = WAL');
@@ -83,20 +83,20 @@ describe('several processes on one database', () => {
     assert.match(counts[0], /^categories \d+$/);
   });
 
-  it('counts every goal progress add made at the same time', async () => {
-    const file = path.join(dir, 'goals.db');
+  it('counts every project progress add made at the same time', async () => {
+    const file = path.join(dir, 'projects.db');
     const db = openDb(file);
-    const { createGoal } = await import('../src/core/goals.js');
-    const goal = createGoal(db, { title: 'Read', target_value: 1000 });
+    const { createProject } = await import('../src/core/projects.js');
+    const project = createProject(db, { title: 'Read', target_value: 1000 });
     const results = await race(4, `
       const { openDb } = await import(${JSON.stringify(src('db.js'))});
-      const { logGoalProgress } = await import(${JSON.stringify(src('core/goals.js'))});
+      const { logProjectProgress } = await import(${JSON.stringify(src('core/projects.js'))});
       const db = openDb(${JSON.stringify(file)});
-      for (let i = 0; i < 50; i++) logGoalProgress(db, ${goal.id}, { add: 1 });
+      for (let i = 0; i < 50; i++) logProjectProgress(db, ${project.id}, { add: 1 });
       console.log('done');
     `);
     for (const r of results) assert.match(r.out, /done$/, r.out);
-    assert.equal(db.prepare('SELECT current_value AS v FROM goals WHERE id = ?').get(goal.id).v, 200);
+    assert.equal(db.prepare('SELECT current_value AS v FROM projects WHERE id = ?').get(project.id).v, 200);
     db.close();
   });
 

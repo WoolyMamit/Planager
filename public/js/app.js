@@ -3,16 +3,16 @@ import { initAssistant, isOpen as assistantOpen, toggleAssistant } from './assis
 import { openTaskDialog } from './dialogs.js';
 import { applyAppearance, setCurrency, toast, todayISO } from './ui.js';
 import * as calendar from './views/calendar.js';
-import * as goals from './views/goals.js';
 import * as money from './views/money.js';
+import * as overview from './views/overview.js';
+import * as projects from './views/projects.js';
 import * as settingsView from './views/settings.js';
 import * as tasks from './views/tasks.js';
-import * as today from './views/today.js';
 
-const VIEWS = { today, calendar, tasks, goals, money, settings: settingsView };
-const ORDER = ['today', 'calendar', 'tasks', 'goals', 'money', 'settings'];
-// Addresses from before the pages were merged still land in the right place.
-const OLD = { month: ['calendar', 'month'], week: ['calendar', 'week'], budget: ['money', 'month'] };
+const VIEWS = { overview, calendar, tasks, projects, money, settings: settingsView };
+const ORDER = ['overview', 'calendar', 'tasks', 'projects', 'money', 'settings'];
+// Addresses from earlier versions still land in the right place.
+const OLD = { month: ['calendar', 'month'], week: ['calendar', 'week'], budget: ['money', 'month'], today: ['overview'], goals: ['projects'] };
 const main = document.getElementById('main');
 let settings = null;
 let currentView = null;
@@ -27,9 +27,9 @@ async function reloadSettings() {
 }
 
 function parseRoute() {
-  let [name = 'today', ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  if (OLD[name]) [name, params] = [OLD[name][0], [OLD[name][1], ...params]];
-  return { name: VIEWS[name] ? name : 'today', params };
+  let [name = 'overview', ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (OLD[name]) [name, params] = [OLD[name][0], [...OLD[name].slice(1), ...params]];
+  return { name: VIEWS[name] ? name : 'overview', params };
 }
 
 async function render() {
@@ -37,7 +37,11 @@ async function render() {
   if (currentView && currentView !== name) VIEWS[currentView].leave?.();
   const sameView = currentView === name;
   currentView = name;
-  document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === name));
+  document.querySelectorAll('[data-view]').forEach((a) => {
+    a.classList.toggle('active', a.dataset.view === name);
+    if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
 
   // Render off-screen, then swap, so a refresh never flashes an empty page.
   const el = document.createElement('div');
@@ -117,22 +121,19 @@ function bindShell() {
     if (nav) location.hash = `#/${nav}`;
   });
   // Claude started or finished something: views that show its progress refresh.
-  window.addEventListener('planager:assistant', () => {
-    if (['today', 'tasks', 'calendar'].includes(currentView) && !busy()) render();
+  window.addEventListener('compass:assistant', () => {
+    if (['overview', 'tasks', 'calendar', 'projects'].includes(currentView) && !busy()) render();
   });
-  // The sidebar clock.
-  const tick = () => {
-    const d = new Date();
-    document.querySelector('.clock-time').textContent = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    document.querySelector('.clock-date').textContent = d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-  };
-  tick();
-  setInterval(tick, 15_000);
-  // Refresh "today" markers if the app stays open past midnight.
+  // Refresh "today" markers past midnight, and the Overview's greeting and
+  // sky when the hour changes.
   let day = todayISO();
+  let hour = new Date().getHours();
   setInterval(() => {
-    if (todayISO() !== day && !busy()) {
+    const h = new Date().getHours();
+    const turned = todayISO() !== day || (currentView === 'overview' && h !== hour);
+    if (turned && !busy()) {
       day = todayISO();
+      hour = h;
       render();
     }
   }, 60_000);
@@ -151,6 +152,6 @@ start().catch((err) => {
   main.innerHTML = '';
   const p = document.createElement('p');
   p.className = 'card text-danger';
-  p.textContent = `Planager could not start: ${err.message}. Is the server still running?`;
+  p.textContent = `Compass could not start: ${err.message}. Is the server still running?`;
   main.append(p);
 });

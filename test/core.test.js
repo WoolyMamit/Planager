@@ -6,7 +6,7 @@ import {
 } from '../src/core/budget.js';
 import { UserError } from '../src/core/errors.js';
 import { cents, int } from '../src/core/validate.js';
-import { addCheckin, createGoal, getGoal, logGoalProgress, updateGoal } from '../src/core/goals.js';
+import { addCheckin, createProject, getProject, logProjectProgress, updateProject } from '../src/core/projects.js';
 import { getCalendar, plannerContext } from '../src/core/overview.js';
 import { createRecurring, occurrences, skipOccurrence } from '../src/core/recurring.js';
 import { createBlock, findFreeSlots, removeBlocks, scheduleSessions, unconfirmedSessions, updateBlock } from '../src/core/schedule.js';
@@ -180,20 +180,20 @@ describe('scheduling sessions', () => {
   });
 });
 
-describe('goals', () => {
+describe('projects', () => {
   it('computes progress from linked tasks and counts time invested', () => {
-    const goal = createGoal(db, { title: 'Ship side project' }, { clock });
-    assert.equal(goal.measurable, false);
-    assert.equal(goal.progress, null);
-    const a = createTask(db, { title: 'A', goal_id: goal.id }, { clock });
-    const b = createTask(db, { title: 'B', goal_id: goal.id }, { clock });
+    const project = createProject(db, { title: 'Ship side project' }, { clock });
+    assert.equal(project.measurable, false);
+    assert.equal(project.progress, null);
+    const a = createTask(db, { title: 'A', project_id: project.id }, { clock });
+    const b = createTask(db, { title: 'B', project_id: project.id }, { clock });
     const s = createBlock(db, { kind: 'task', task_id: a.id, start: '2026-12-14T18:00', end: '2026-12-14T19:30' });
     updateBlock(db, s.id, { status: 'done' });
     updateTask(db, a.id, { status: 'done' }, { clock });
     // Done with no sessions, so the entered actual time counts instead.
     updateTask(db, b.id, { status: 'done', actual_minutes: 45 }, { clock });
-    const c = createTask(db, { title: 'C', goal_id: goal.id }, { clock });
-    const g = getGoal(db, goal.id, { clock });
+    const c = createTask(db, { title: 'C', project_id: project.id }, { clock });
+    const g = getProject(db, project.id, { clock });
     assert.equal(g.progress, 0.667);
     assert.equal(g.invested_minutes, 135);
     assert.equal(g.invested_minutes_this_month, 90);
@@ -201,25 +201,25 @@ describe('goals', () => {
     assert.equal(g.tasks[0].id, c.id);
   });
 
-  it('tracks goals without a finish line through check-ins', () => {
-    const goal = createGoal(db, { title: 'Get better at piano' }, { clock });
-    assert.throws(() => logGoalProgress(db, goal.id, { add: 1 }), /no measure/);
-    addCheckin(db, goal.id, { note: 'Learned the left hand of the nocturne' }, { clock });
-    const g = addCheckin(db, goal.id, { note: 'Played it through once', date: '2026-12-16' }, { clock });
+  it('tracks projects without a finish line through check-ins', () => {
+    const project = createProject(db, { title: 'Get better at piano' }, { clock });
+    assert.throws(() => logProjectProgress(db, project.id, { add: 1 }), /no measure/);
+    addCheckin(db, project.id, { note: 'Learned the left hand of the nocturne' }, { clock });
+    const g = addCheckin(db, project.id, { note: 'Played it through once', date: '2026-12-16' }, { clock });
     assert.equal(g.checkin_count, 2);
     assert.equal(g.last_checkin, '2026-12-16');
     assert.equal(g.last_note, 'Played it through once');
     assert.equal(g.checkins[0].note, 'Played it through once');
-    assert.throws(() => addCheckin(db, goal.id, { note: '  ' }, { clock }), UserError);
+    assert.throws(() => addCheckin(db, project.id, { note: '  ' }, { clock }), UserError);
   });
 
-  it('logs progress on a measured goal', () => {
-    const goal = createGoal(db, { title: 'Save', target_value: 1000, unit: 'USD' }, { clock });
-    assert.equal(goal.measurable, true);
-    logGoalProgress(db, goal.id, { add: 250 });
-    assert.equal(getGoal(db, goal.id).progress, 0.25);
-    // Dropping the target turns it back into an open-ended goal.
-    assert.equal(updateGoal(db, goal.id, { target_value: null }).measurable, false);
+  it('logs progress on a measured project', () => {
+    const project = createProject(db, { title: 'Save', target_value: 1000, unit: 'USD' }, { clock });
+    assert.equal(project.measurable, true);
+    logProjectProgress(db, project.id, { add: 250 });
+    assert.equal(getProject(db, project.id).progress, 0.25);
+    // Dropping the target turns it back into an open-ended project.
+    assert.equal(updateProject(db, project.id, { target_value: null }).measurable, false);
   });
 });
 
@@ -396,19 +396,37 @@ describe('day labels for Claude', () => {
 });
 
 describe('appearance', () => {
-  it('defaults to verdigris and accepts the three themes', () => {
-    assert.equal(getSettings(db).appearance.theme, 'verdigris');
-    assert.equal(updateSettings(db, { appearance: { theme: 'neon' } }).appearance.theme, 'neon');
-    assert.equal(updateSettings(db, { appearance: { theme: 'parchment', effects: false } }).appearance.effects, false);
+  it('defaults to midnight and accepts the three themes', () => {
+    assert.equal(getSettings(db).appearance.theme, 'midnight');
+    assert.equal(updateSettings(db, { appearance: { theme: 'aurora' } }).appearance.theme, 'aurora');
+    assert.equal(updateSettings(db, { appearance: { theme: 'chart', effects: false } }).appearance.effects, false);
   });
 
-  it('maps themes saved before the redesign and rejects unknown ones', () => {
+  it('maps themes saved by earlier versions and rejects unknown ones', () => {
     const save = db.prepare("INSERT INTO settings (key, value) VALUES ('appearance', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
-    for (const [old, now] of [['green', 'verdigris'], ['amber', 'neon'], ['enamel', 'parchment'], ['nonsense', 'verdigris']]) {
+    for (const [old, now] of [
+      ['verdigris', 'midnight'], ['neon', 'aurora'], ['parchment', 'chart'],
+      ['green', 'midnight'], ['amber', 'aurora'], ['enamel', 'chart'], ['nonsense', 'midnight'],
+    ]) {
       save.run(JSON.stringify({ theme: old, effects: true }));
       assert.equal(getSettings(db).appearance.theme, now);
+      assert.equal(getSettings(db).appearance.banner, '');
     }
-    assert.throws(() => updateSettings(db, { appearance: { theme: 'green' } }), UserError);
+    assert.throws(() => updateSettings(db, { appearance: { theme: 'verdigris' } }), UserError);
+  });
+
+  it('takes built-in banner art and refuses anything else without a stored image', () => {
+    assert.equal(updateSettings(db, { appearance: { banner: 'art:comet' } }).appearance.banner, 'art:comet');
+    assert.equal(updateSettings(db, { appearance: { banner: '' } }).appearance.banner, '');
+    for (const bad of ['art:sunflower', 'file:abc.png', 'file:../../x.png', 'https://example.com/a.png']) {
+      assert.throws(() => updateSettings(db, { appearance: { banner: bad } }), UserError, bad);
+    }
+  });
+
+  it('keeps a name for the greeting, trimmed and short', () => {
+    assert.equal(getSettings(db).profile.name, '');
+    assert.equal(updateSettings(db, { profile: { name: '  Sam ' } }).profile.name, 'Sam');
+    assert.throws(() => updateSettings(db, { profile: { name: 'x'.repeat(61) } }), UserError);
   });
 });
 

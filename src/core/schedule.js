@@ -11,8 +11,9 @@ import { has, int, oneOf, str } from './validate.js';
 const BLOCK_SELECT = `
   SELECT b.id, b.kind, b.task_id, b.title, b.start_at AS start, b.end_at AS end, b.notes,
          b.source, b.status, b.pinned, b.created_at,
-         t.title AS task_title, t.due_date AS task_due_date, t.status AS task_status, t.priority AS task_priority
-  FROM blocks b LEFT JOIN tasks t ON t.id = b.task_id
+         t.title AS task_title, t.due_date AS task_due_date, t.status AS task_status, t.priority AS task_priority,
+         t.project_id AS project_id, p.title AS project_title
+  FROM blocks b LEFT JOIN tasks t ON t.id = b.task_id LEFT JOIN projects p ON p.id = t.project_id
 `;
 
 const withDuration = (b) => ({ ...b, minutes: minutesBetween(b.start, b.end) });

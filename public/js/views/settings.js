@@ -1,17 +1,18 @@
-// Settings: how Planager looks, how Claude connects and plans, the map of you
+// Settings: how Compass looks, how Claude connects and plans, the map of you
 // (Claude's notes about you), and a few general options. Your fixed schedule
 // and task hours live in Calendar, Routine.
 
 import { api } from '../api.js';
 import { openAssistant } from '../assistant.js';
+import { openBannerPicker } from '../pictures.js';
 import {
   applyAppearance, copyText, fmtDate, fmtTime, html, onActions, openDialog, option, plural, raw, toast, toastError,
 } from '../ui.js';
 
 const THEMES = [
-  ['verdigris', 'Verdigris', 'Night teal, brass and lamplight'],
-  ['neon', 'Red neon', 'Oxblood dark with neon signs'],
-  ['parchment', 'Parchment', 'Light paper and ink, best in daylight'],
+  ['midnight', 'Midnight', 'Deep navy, brass and starlight'],
+  ['aurora', 'Aurora', 'Green and violet northern night'],
+  ['chart', 'Star chart', 'Light paper and ink, best in daylight'],
 ];
 
 const MODELS = [['', 'Claude Code default'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku (fastest, lightest on limits)']];
@@ -32,9 +33,9 @@ function setupSteps() {
     <ol class="steps">
       <li>Install Claude Code (see the Claude Code docs for your system).</li>
       <li>In a terminal, run <code>claude auth login</code> and pick your Claude account (Pro or Max), not the Console option. Check with <code>claude auth status --text</code>.</li>
-      <li>Press <strong>Check again</strong>, then open <strong>Ask Claude</strong> in the sidebar or press <strong>C</strong>.</li>
+      <li>Press <strong>Check again</strong>, then press <strong>Ask Claude</strong> at the top right, or press <strong>C</strong>.</li>
     </ol>
-    <p class="muted small">Planager only starts Claude when Claude Code is signed in with your Claude subscription, so the panel uses your plan's limits and is never billed per use. It also keeps API keys and cloud account settings in your environment away from Claude Code.</p>`;
+    <p class="muted small">Compass only starts Claude when Claude Code is signed in with your Claude subscription, so the panel uses your plan's limits and is never billed per use. It also keeps API keys and cloud account settings in your environment away from Claude Code.</p>`;
 }
 
 function claudeCodeStatus(st) {
@@ -58,6 +59,12 @@ function claudeCodeStatus(st) {
 }
 
 const noMd = (s) => s.replace(/\.md$/i, '');
+
+function bannerLabel(ref) {
+  if (!ref) return 'night sky that follows the time of day';
+  if (ref.startsWith('file:')) return 'your own image';
+  return `built-in ${ref.slice(4)} sky`;
+}
 const obsidianLink = (fullPath) => `obsidian://open?path=${encodeURIComponent(fullPath)}`;
 const when = (at) => `${fmtDate(at.slice(0, 10), { month: 'short', day: 'numeric' })} ${fmtTime(at)}`;
 
@@ -174,14 +181,25 @@ export async function render(root, { rerender, reloadSettings }) {
             <span class="muted small">${note}</span>
           </label>`)}
       </div>
-      <label class="check"><input type="checkbox" name="effects" ${look.effects ? raw('checked') : ''} /> Atmosphere <small class="muted">(film grain, vignette and glow)</small></label>
+      <label class="check"><input type="checkbox" name="effects" ${look.effects ? raw('checked') : ''} /> Atmosphere <small class="muted">(twinkling stars and soft glow)</small></label>
+      <div class="row gap-s wrap settings-banner">
+        <span class="muted small">Overview picture: ${bannerLabel(look.banner)}</span>
+        <button class="btn btn-small" type="button" data-action="banner">Change picture</button>
+      </div>
     </section>
+
+    <form class="card" data-form="profile">
+      <header class="card-head"><h2>You</h2></header>
+      <label class="field-narrow"><span>Your name <small>(for the greeting on Overview)</small></span>
+        <input name="name" maxlength="60" value="${settings.profile.name}" placeholder="First name" autocomplete="given-name" /></label>
+      <div class="row gap-s end"><button class="btn btn-primary" type="submit">Save</button></div>
+    </form>
 
     <form class="card" data-form="assistant" id="claude-code">
       <header class="card-head">
         <div>
-          <h2>Claude in Planager</h2>
-          <p class="muted small">The Ask Claude panel runs Claude Code on this computer with your Claude subscription. It can use Planager and read files you attach to tasks, nothing else.</p>
+          <h2>Claude in Compass</h2>
+          <p class="muted small">The Ask Claude panel runs Claude Code on this computer with your Claude subscription. It can use Compass and read files you attach to tasks, nothing else.</p>
         </div>
       </header>
       <div class="cc-status-slot">${claudeCodeStatus(null)}</div>
@@ -233,12 +251,15 @@ export async function render(root, { rerender, reloadSettings }) {
         <span class="badge ${claude.installed ? 'badge-ok' : 'badge-warn'}">${claude.installed ? 'Connected' : 'Not connected'}</span>
       </header>
       ${claude.error ? html`<p class="text-danger small">${claude.error}</p>` : ''}
+      ${claude.old_name
+        ? html`<p class="small">Claude Desktop still knows Compass by its old name, Planager. It keeps working. To use the new name, run <code>npm run setup-claude</code> and restart Claude Desktop. Claude asks permission for each tool again after that.</p>`
+        : ''}
       <details>
         <summary>How to plan from Claude Desktop</summary>
         <ol class="steps">
-          <li>In a terminal in the Planager folder, run <code>npm run setup-claude</code>. It adds Planager to <code>${claude.config_path}</code> and backs up the old file.</li>
+          <li>In a terminal in the Compass folder, run <code>npm run setup-claude</code>. It adds Compass to <code>${claude.config_path}</code> and backs up the old file.</li>
           <li>Fully quit Claude Desktop (from the menu bar or tray) and open it again.</li>
-          <li>In a new chat, ask: “Use Planager to plan my week.” Claude asks permission the first time it uses each tool.</li>
+          <li>In a new chat, ask: “Use Compass to plan my week.” Claude asks permission the first time it uses each tool.</li>
         </ol>
         <p class="muted small">To edit the config by hand, merge this into <code>${claude.config_path}</code>:</p>
         <pre class="code">${claude.snippet}</pre>
@@ -284,6 +305,7 @@ export async function render(root, { rerender, reloadSettings }) {
     });
   saveForm('assistant', (f) => ({ assistant: { model: f.get('model'), claude_path: String(f.get('claude_path')).trim(), web_search: f.get('web_search') } }));
   saveForm('planning', (f) => ({ planning: Object.fromEntries([...f].map(([k, v]) => [k, k === 'preferences' ? v : Number(v)])) }), 'Planning preferences saved');
+  saveForm('profile', (f) => ({ profile: { name: String(f.get('name')).trim() } }), 'Name saved');
   saveForm('general', (f) => ({ week_start: f.get('week_start'), currency: String(f.get('currency')).toUpperCase() }));
   saveForm('map', (f) => ({ map: { folder: String(f.get('folder')).trim() } }), 'Map folder saved');
 
@@ -291,6 +313,10 @@ export async function render(root, { rerender, reloadSettings }) {
     'copy-snippet': () => copyText(claude.snippet),
     'cc-recheck': () => showStatus(true),
     'cc-open': () => openAssistant(),
+    banner: () => openBannerPicker(settings.appearance.banner, async () => {
+      await reloadSettings();
+      rerender();
+    }),
     'map-interview': () => openAssistant({ action: 'map_interview' }),
     'map-tidy': () => openAssistant({ action: 'map_tidy' }),
     'map-see': async (el) => {

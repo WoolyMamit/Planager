@@ -1,5 +1,5 @@
-// `npm run update`: brings this copy of Planager up to date from GitHub.
-// It refuses while Planager is running, backs up the database, only ever
+// `npm run update`: brings this copy of Compass up to date from GitHub.
+// It refuses while Compass is running, backs up the database, only ever
 // fast-forwards (never merges or overwrites your own commits), and reinstalls
 // dependencies only when they changed.
 
@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { backupDatabase } from './backup.js';
-import { claudeConfigPath } from './claude-config.js';
+import { claudeConfigPath, LEGACY_SERVER_NAME, SERVER_NAME } from './claude-config.js';
 import { defaultDbPath, openDb } from './db.js';
 
 /** A reason to stop that the person can act on. Printed without a stack trace. */
@@ -21,18 +21,19 @@ function run(cmd, args, cwd, { inherit = false, shell = false } = {}) {
   return { ok: r.status === 0, out: (r.stdout ?? '').trimEnd(), err: (r.stderr ?? '').trim() };
 }
 
-async function planagerRunning(port) {
+async function appRunning(port) {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) });
-    return (await r.json()).app === 'planager';
+    return ['compass', 'planager'].includes((await r.json()).app);
   } catch {
     return false;
   }
 }
 
-function claudeDesktopUsesPlanager() {
+function claudeDesktopUsesCompass() {
   try {
-    return 'planager' in (JSON.parse(fs.readFileSync(claudeConfigPath(), 'utf8')).mcpServers ?? {});
+    const servers = JSON.parse(fs.readFileSync(claudeConfigPath(), 'utf8')).mcpServers ?? {};
+    return SERVER_NAME in servers || LEGACY_SERVER_NAME in servers;
   } catch {
     return false;
   }
@@ -41,7 +42,7 @@ function claudeDesktopUsesPlanager() {
 export async function runUpdate({
   repoDir,
   dbFile = defaultDbPath(),
-  port = Number(process.env.PLANAGER_PORT) || 4747,
+  port = Number(process.env.COMPASS_PORT || process.env.PLANAGER_PORT) || 4747,
   npm = 'npm',
   log = console.log,
 } = {}) {
@@ -49,12 +50,12 @@ export async function runUpdate({
 
   if (!git('rev-parse', '--is-inside-work-tree').ok) {
     throw new UpdateStop(
-      'This Planager folder is not a git clone (it was probably downloaded as a ZIP), so it cannot update itself.\n' +
-        'Clone it once with the git clone command in the README. Your data lives in ~/.planager, not in this folder, so nothing is lost.',
+      'This Compass folder is not a git clone (it was probably downloaded as a ZIP), so it cannot update itself.\n' +
+        'Clone it once with the git clone command in the README. Your data lives in your home folder (~/.compass, or ~/.planager from before the rename), not in this folder, so nothing is lost.',
     );
   }
-  if (await planagerRunning(port)) {
-    throw new UpdateStop('Planager is running. Stop it first (Ctrl+C in the terminal running it), then run npm run update again.');
+  if (await appRunning(port)) {
+    throw new UpdateStop('Compass is running. Stop it first (Ctrl+C in the terminal running it), then run npm run update again.');
   }
 
   log('Checking GitHub for a newer version.');
@@ -116,7 +117,7 @@ export async function runUpdate({
 
   const commits = git('log', '--oneline', '--no-decorate', '-n', '20', `${from}..${to}`).out;
   log(`\nUpdated. What changed:\n${commits.split('\n').map((l) => `  ${l.slice(l.indexOf(' ') + 1)}`).join('\n')}`);
-  log('\nStart Planager with: npm start');
-  if (claudeDesktopUsesPlanager()) log('Claude Desktop uses Planager: fully quit it (not just the window) and reopen it so it picks up the new version.');
+  log('\nStart Compass with: npm start');
+  if (claudeDesktopUsesCompass()) log('Claude Desktop uses Compass: fully quit it (not just the window) and reopen it so it picks up the new version.');
   return { updated: true, from, to, backup, installed: needInstall };
 }

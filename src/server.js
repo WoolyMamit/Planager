@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Planager web app: serves the UI and a JSON API on 127.0.0.1 only.
+// Compass web app: serves the UI and a JSON API on 127.0.0.1 only.
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,6 +10,7 @@ import { matchRoute } from './api.js';
 import { Assistant } from './assistant.js';
 import { UserError } from './core/errors.js';
 import { MAX_FILE_BYTES, getTaskFile } from './core/files.js';
+import { imageFile } from './core/images.js';
 import { openDb, transaction } from './db.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
@@ -102,6 +103,26 @@ function sendFile(res, db, id) {
 }
 
 /**
+ * Sends a stored banner or project picture. Only the four checked image
+ * types are ever stored, and the fixed type, nosniff and sandbox keep the
+ * browser from treating one as anything else. Names are content hashes, so
+ * a name always means the same bytes.
+ */
+function sendImage(res, db, name) {
+  const { file, type } = imageFile(db, name);
+  fs.readFile(file, (err, data) => {
+    if (err) return send(res, 404, { error: 'no such image' });
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=31536000, immutable',
+    });
+    res.end(data);
+  });
+}
+
+/**
  * A localhost server can still be reached by web pages you visit (via DNS
  * rebinding or cross-site form posts). Only accept requests addressed to
  * localhost, from our own origin, and JSON for anything that writes.
@@ -156,11 +177,13 @@ export function createServer(db, port, { assistant = new Assistant(db) } = {}) {
       if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
 
       const fileMatch = req.method === 'GET' && /^\/api\/files\/(\d+)$/.exec(url.pathname);
-      const route = fileMatch ? null : matchRoute(req.method, url.pathname);
-      if (!route && !fileMatch) return send(res, 404, { error: `no route for ${req.method} ${url.pathname}` });
+      const imageMatch = req.method === 'GET' && /^\/api\/images\/([^/]+)$/.exec(url.pathname);
+      const route = fileMatch || imageMatch ? null : matchRoute(req.method, url.pathname);
+      if (!route && !fileMatch && !imageMatch) return send(res, 404, { error: `no route for ${req.method} ${url.pathname}` });
       const bad = badWrite(req, route);
       if (bad) return send(res, 403, { error: bad });
       if (fileMatch) return sendFile(res, db, fileMatch[1]);
+      if (imageMatch) return sendImage(res, db, imageMatch[1]);
       const writes = ['POST', 'PATCH', 'PUT'].includes(req.method);
       const raw = writes && route.raw ? await readBody(req, MAX_FILE_BYTES + 1) : null;
       const body = writes && !route.raw ? await readJson(req) : {};
@@ -175,7 +198,7 @@ export function createServer(db, port, { assistant = new Assistant(db) } = {}) {
       if (err instanceof TooLarge) return send(res, 413, { error: err.message }, { Connection: 'close' });
       if (err instanceof UserError) return send(res, err.name === 'NotFoundError' ? 404 : 400, { error: err.message, details: err.details });
       console.error(err);
-      send(res, 500, { error: 'internal error, see the terminal running Planager' });
+      send(res, 500, { error: 'internal error, see the terminal running Compass' });
     }
   });
   server.assistant = assistant;
@@ -198,29 +221,29 @@ function openBrowser(url) {
 async function alreadyRunning(port) {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) });
-    return (await r.json()).app === 'planager';
+    return ['compass', 'planager'].includes((await r.json()).app);
   } catch {
     return false;
   }
 }
 
 async function main() {
-  const port = Number(process.env.PLANAGER_PORT) || 4747;
+  const port = Number(process.env.COMPASS_PORT || process.env.PLANAGER_PORT) || 4747;
   const open = !process.argv.includes('--no-open');
   const url = `http://localhost:${port}`;
   const db = openDb();
   const server = createServer(db, port);
   server.on('error', async (err) => {
     if (err.code === 'EADDRINUSE' && (await alreadyRunning(port))) {
-      console.log(`Planager is already running at ${url}`);
+      console.log(`Compass is already running at ${url}`);
       if (open) openBrowser(url);
       process.exit(0);
     }
-    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is in use. Set PLANAGER_PORT to pick another.` : err);
+    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is in use. Set COMPASS_PORT to pick another.` : err);
     process.exit(1);
   });
   server.listen(port, '127.0.0.1', () => {
-    console.log(`Planager is running at ${url}`);
+    console.log(`Compass is running at ${url}`);
     console.log(`Data file: ${db.file}`);
     console.log('Press Ctrl+C to stop.');
     if (open) openBrowser(url);

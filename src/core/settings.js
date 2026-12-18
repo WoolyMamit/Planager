@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { UserError } from './errors.js';
+import { checkImageRef, pruneImages } from './images.js';
 import { centsOrZero, has } from './validate.js';
 import { WEEKDAYS, parseClock } from './time.js';
 
@@ -42,10 +43,17 @@ export const DEFAULT_SETTINGS = {
     household: '',
     notes: '',
   },
-  // Look of the app: night teal ("verdigris"), red neon, or light parchment.
+  // Look of the app: midnight (the default), aurora, or star chart (light).
+  // banner: the Overview picture. '' is built-in art that follows the time of
+  // day, 'art:<preset>' fixed built-in art, 'file:<name>' your own image.
   appearance: {
-    theme: 'verdigris',
+    theme: 'midnight',
     effects: true,
+    banner: '',
+  },
+  // How the Overview greets you. Empty: no name.
+  profile: {
+    name: '',
   },
   // Calendar display options. Daily spending is hidden unless you turn it on.
   calendar: {
@@ -61,8 +69,11 @@ export const DEFAULT_SETTINGS = {
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-export const THEMES = ['verdigris', 'neon', 'parchment'];
-const LEGACY_THEMES = { green: 'verdigris', amber: 'neon', enamel: 'parchment' };
+export const THEMES = ['midnight', 'aurora', 'chart'];
+// Themes from earlier versions map to their nearest match.
+const LEGACY_THEMES = {
+  verdigris: 'midnight', neon: 'aurora', parchment: 'chart', green: 'midnight', amber: 'aurora', enamel: 'chart',
+};
 
 export function getSettings(db) {
   const settings = clone(DEFAULT_SETTINGS);
@@ -74,7 +85,6 @@ export function getSettings(db) {
         ? { ...settings[key], ...parsed }
         : parsed;
   }
-  // Themes from before the fantasy-noir redesign map to their nearest match.
   const theme = LEGACY_THEMES[settings.appearance.theme] ?? settings.appearance.theme;
   settings.appearance.theme = THEMES.includes(theme) ? theme : DEFAULT_SETTINGS.appearance.theme;
   return settings;
@@ -199,6 +209,7 @@ export function updateSettings(db, patch) {
   if (!patch || typeof patch !== 'object') throw new UserError('settings update must be an object');
   const current = getSettings(db);
   const next = {};
+  let changedBanner = false;
   for (const [key, value] of Object.entries(patch)) {
     switch (key) {
       case 'availability':
@@ -227,7 +238,15 @@ export function updateSettings(db, patch) {
       case 'appearance': {
         const a = { ...current.appearance, ...(value ?? {}) };
         if (!THEMES.includes(a.theme)) throw new UserError(`theme must be one of ${THEMES.join(', ')}`);
-        next.appearance = { theme: a.theme, effects: !!a.effects };
+        next.appearance = { theme: a.theme, effects: !!a.effects, banner: a.banner === current.appearance.banner ? a.banner : checkImageRef(db, a.banner, 'banner') };
+        changedBanner = next.appearance.banner !== current.appearance.banner;
+        break;
+      }
+      case 'profile': {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new UserError('profile must be an object');
+        const name = String({ ...current.profile, ...value }.name ?? '').trim();
+        if (name.length > 60) throw new UserError('name can be up to 60 characters');
+        next.profile = { name };
         break;
       }
       case 'calendar': {
@@ -250,5 +269,6 @@ export function updateSettings(db, patch) {
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
   );
   for (const [key, value] of Object.entries(next)) upsert.run(key, JSON.stringify(value));
+  if (changedBanner) pruneImages(db);
   return getSettings(db);
 }

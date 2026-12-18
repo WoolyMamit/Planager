@@ -165,7 +165,7 @@ describe('map notes', () => {
     assert.deepEqual([latest.undone, older.undoable], [true, true]);
     assert.throws(() => undoChange(db, latest.id), userError(/already undone/));
 
-    // The user edits the note in Obsidian: Planager will not overwrite that.
+    // The user edits the note in Obsidian: Compass will not overwrite that.
     fs.writeFileSync(path.join(folder, 'Energy.md'), 'edited by hand\n');
     assert.equal(listChanges(db).find((c) => c.id === older.id).undoable, false);
     assert.throws(() => undoChange(db, older.id), userError(/has changed since/));

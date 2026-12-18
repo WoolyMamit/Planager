@@ -35,7 +35,7 @@ describe('MCP server', () => {
   before(async () => {
     client = new Client({ name: 'test', version: '1.0.0' });
     await client.connect(
-      new StdioClientTransport({ command: process.execPath, args: [serverPath], env: { ...process.env, PLANAGER_DB: dbFile }, stderr: 'pipe' }),
+      new StdioClientTransport({ command: process.execPath, args: [serverPath], env: { ...process.env, COMPASS_DB: dbFile }, stderr: 'pipe' }),
     );
   });
 
@@ -48,17 +48,17 @@ describe('MCP server', () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
-      'add_event', 'add_goal_checkin', 'add_recurring_event', 'add_transaction', 'append_to_map_note', 'categorize_transactions',
-      'create_goal', 'create_map_note', 'create_task', 'delete_map_note', 'find_free_slots', 'get_budget_summary',
-      'get_estimation_history', 'get_goal', 'get_planner_context', 'get_schedule', 'get_spending_history', 'get_task',
-      'list_goals', 'list_map_notes', 'list_recurring_events', 'list_tasks', 'list_transactions', 'read_map_notes',
+      'add_event', 'add_project_checkin', 'add_recurring_event', 'add_transaction', 'append_to_map_note', 'categorize_transactions',
+      'create_map_note', 'create_project', 'create_task', 'delete_map_note', 'find_free_slots', 'get_budget_summary',
+      'get_estimation_history', 'get_planner_context', 'get_project', 'get_schedule', 'get_spending_history', 'get_task',
+      'list_map_notes', 'list_projects', 'list_recurring_events', 'list_tasks', 'list_transactions', 'read_map_notes',
       'read_task_file', 'remove_blocks', 'replace_in_map_note', 'rewrite_map_note', 'schedule_sessions', 'search_map',
-      'set_budget_estimates', 'skip_recurring_occurrence', 'update_block', 'update_budget_profile', 'update_goal', 'update_task',
+      'set_budget_estimates', 'skip_recurring_occurrence', 'update_block', 'update_budget_profile', 'update_project', 'update_task',
     ]);
     const { prompts } = await client.listPrompts();
     assert.deepEqual(prompts.map((p) => p.name).sort(), [
-      'estimate_budget', 'get_to_know_me', 'goal_next_steps', 'plan_my_tasks', 'plan_task', 'reschedule_missed', 'review_ledger',
-      'tidy_my_map', 'weekly_review',
+      'estimate_budget', 'get_to_know_me', 'plan_my_tasks', 'plan_task', 'project_next_steps', 'reschedule_missed',
+      'review_ledger', 'tidy_my_map', 'weekly_review',
     ]);
     assert.match(client.getInstructions(), /The map of the user is a folder of Markdown notes/);
     const prompt = await client.getPrompt({ name: 'plan_my_tasks', arguments: { days: '5' } });
@@ -72,11 +72,11 @@ describe('MCP server', () => {
   });
 
   it('leaves nothing half done when a tool call fails partway', async () => {
-    const g = await call('create_goal', { title: 'Swim', target_value: 20, unit: 'km' });
+    const g = await call('create_project', { title: 'Swim', target_value: 20, unit: 'km' });
     // The add succeeds, then the empty title is refused. A retry must not count the add twice.
-    const res = await call('update_goal', { goal_id: g.data.id, add: 5, title: '' });
+    const res = await call('update_project', { project_id: g.data.id, add: 5, title: '' });
     assert.equal(res.isError, true);
-    const after = await call('get_goal', { id: g.data.id });
+    const after = await call('get_project', { id: g.data.id });
     assert.equal(after.data.current_value, 0);
     assert.equal(after.data.title, 'Swim');
   });

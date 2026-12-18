@@ -72,10 +72,11 @@ describe('finding Claude Code', () => {
     assert.deepEqual(env, { PATH: '/bin', OTHER: 'z' });
   });
 
-  it('keeps its working folder under ~/.planager', () => {
+  it('keeps its working folder next to the usual planner, old name or new', () => {
     const home = path.join(dir, 'home');
+    assert.equal(defaultWorkDir(path.join(home, '.compass', 'compass.db'), home), path.join(home, '.compass', 'assistant'));
     assert.equal(defaultWorkDir(path.join(home, '.planager', 'planager.db'), home), path.join(home, '.planager', 'assistant'));
-    assert.match(defaultWorkDir(path.join(dir, 'demo.db'), home), /[\\/]\.planager[\\/]assistant-[0-9a-f]{8}$/);
+    assert.match(defaultWorkDir(path.join(dir, 'demo.db'), home), /[\\/]\.compass[\\/]assistant-[0-9a-f]{8}$/);
   });
 
   it('settings reject a relative claude path', () => {
@@ -196,13 +197,13 @@ describe('runs', () => {
     for (const f of ['-p', '--strict-mcp-config', '--include-partial-messages', '--disable-slash-commands']) assert.ok(a.includes(f), f);
     assert.equal(a[a.indexOf('--tools') + 1], 'Read');
     assert.equal(a[a.indexOf('--add-dir') + 1], db.filesDir);
-    assert.equal(a[a.indexOf('--allowedTools') + 1], 'mcp__planager');
+    assert.equal(a[a.indexOf('--allowedTools') + 1], 'mcp__compass');
     assert.ok(!a.includes('WebSearch'), 'a typed message gets no web search by default');
     assert.equal(a[a.indexOf('--disallowedTools') + 1], 'WebFetch');
     assert.equal(a[a.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.ok(!a.includes('--resume'));
     const mcp = JSON.parse(fs.readFileSync(a[a.indexOf('--mcp-config') + 1], 'utf8'));
-    assert.equal(mcp.mcpServers.planager.env.PLANAGER_DB, path.resolve(db.file));
+    assert.equal(mcp.mcpServers.compass.env.COMPASS_DB, path.resolve(db.file));
     assert.match(fs.readFileSync(a[a.indexOf('--append-system-prompt-file') + 1], 'utf8'), /planning assistant/);
   });
 
@@ -288,7 +289,7 @@ describe('runs', () => {
       assert.throws(() => assistant.start({ action: 'plan_task', params: {} }), UserError);
       assistant.cancel(blocker.id);
       await waitFor(run.id);
-      assert.ok(readLog().at(-1).prompt.startsWith(`Plan task ${task.id} in Planager`));
+      assert.ok(readLog().at(-1).prompt.startsWith(`Plan task ${task.id} in Compass`));
       assert.deepEqual(assistant.getConversation().busy_tasks, []);
     } finally {
       assistant.shutdown();
@@ -303,22 +304,22 @@ describe('runs', () => {
     const est = await waitFor(assistant.start({ action: 'estimate_budget' }).id);
     assert.equal(est.meta.web, true);
     let call = readLog().at(-1);
-    assert.deepEqual(webArgs(call.args), { tools: 'Read,WebSearch', allowed: ['mcp__planager', 'WebSearch'] });
+    assert.deepEqual(webArgs(call.args), { tools: 'Read,WebSearch', allowed: ['mcp__compass', 'WebSearch'] });
     assert.match(call.prompt, /at least three different sources/);
     assert.match(call.prompt, /plain average/);
 
     await waitFor(assistant.start({ action: 'plan_week' }).id);
-    assert.deepEqual(webArgs(readLog().at(-1).args), { tools: 'Read', allowed: ['mcp__planager'] });
+    assert.deepEqual(webArgs(readLog().at(-1).args), { tools: 'Read', allowed: ['mcp__compass'] });
 
     updateSettings(db, { assistant: { web_search: 'off' } });
     await waitFor(assistant.start({ action: 'estimate_budget' }).id);
     call = readLog().at(-1);
-    assert.deepEqual(webArgs(call.args), { tools: 'Read', allowed: ['mcp__planager'] });
+    assert.deepEqual(webArgs(call.args), { tools: 'Read', allowed: ['mcp__compass'] });
     assert.match(call.prompt, /no web access/);
 
     updateSettings(db, { assistant: { web_search: 'always' } });
     await waitFor(assistant.start({ prompt: 'what does a bus pass cost here?' }).id);
-    assert.deepEqual(webArgs(readLog().at(-1).args), { tools: 'Read,WebSearch', allowed: ['mcp__planager', 'WebSearch'] });
+    assert.deepEqual(webArgs(readLog().at(-1).args), { tools: 'Read,WebSearch', allowed: ['mcp__compass', 'WebSearch'] });
 
     assert.throws(() => updateSettings(db, { assistant: { web_search: 'sometimes' } }), UserError);
     assert.ok(readLog().every((c) => !c.args.includes('WebFetch') || c.args[c.args.indexOf('WebFetch') - 1] === '--disallowedTools'));

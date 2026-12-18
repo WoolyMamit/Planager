@@ -1,4 +1,4 @@
-// Every call to the Planager server goes through here, so a desktop shell can
+// Every call to the Compass server goes through here, so a desktop shell can
 // swap the transport later without touching the views.
 
 async function request(method, url, body) {

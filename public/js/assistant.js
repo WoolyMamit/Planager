@@ -1,4 +1,4 @@
-// The Claude side panel. Messages go to the Planager server, which runs
+// The Claude side panel. Messages go to the Compass server, which runs
 // Claude Code in the background. This file only shows the conversation and
 // polls for progress, so it works the same in a browser or a desktop shell.
 
@@ -110,7 +110,7 @@ export function busyTaskIds() {
 
 // Lets views show "Claude is planning" and refresh when a run ends.
 function changed() {
-  window.dispatchEvent(new CustomEvent('planager:assistant'));
+  window.dispatchEvent(new CustomEvent('compass:assistant'));
 }
 
 export async function openAssistant({ action, params, prompt } = {}) {
@@ -249,7 +249,7 @@ function renderAll() {
   if (!convo.runs.length) {
     logEl.innerHTML = String(html`
       <div class="assistant-empty">
-        <p>Claude can read and change your tasks, calendar, goals and budget here. It reads files you attach to tasks and nothing else on your computer, and it cannot browse the web.</p>
+        <p>Claude can read and change your tasks, calendar, projects and budget here. It reads files you attach to tasks and nothing else on your computer, and it cannot browse the web.</p>
         <p class="muted small">Messages run on your Claude subscription through Claude Code and count toward its usage limits. Send more while Claude works and they wait their turn.</p>
       </div>`);
   } else {

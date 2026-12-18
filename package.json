@@ -1,6 +1,6 @@
 {
-  "name": "planager",
-  "version": "0.1.0",
+  "name": "compass",
+  "version": "2.0.0",
   "private": true,
   "description": "Local monthly planner (tasks, goals, budget) that Claude Desktop can schedule into over MCP",
   "type": "module",

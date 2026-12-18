@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Planager MCP server. Claude Desktop starts this process and talks to it over
+// Compass MCP server. Claude Desktop starts this process and talks to it over
 // stdin/stdout. It reads and writes the same database as the web app, so
 // anything Claude schedules shows up in the app within a few seconds.
 //
@@ -11,7 +11,7 @@ import { z } from 'zod';
 import * as budget from './core/budget.js';
 import { UserError } from './core/errors.js';
 import * as files from './core/files.js';
-import * as goals from './core/goals.js';
+import * as projects from './core/projects.js';
 import * as map from './core/map.js';
 import { CALENDAR_MAX_DAYS, plannerContext } from './core/overview.js';
 import * as recurring from './core/recurring.js';
@@ -21,12 +21,12 @@ import * as tasks from './core/tasks.js';
 import { addDays, checkRange, currentMonth, spanLabel, todayLocal } from './core/time.js';
 import { openDb, transaction } from './db.js';
 import {
-  MCP_INSTRUCTIONS, estimateBudgetPrompt, goalStepsPrompt, mapInterviewPrompt, mapTidyPrompt, planPrompt, planTaskPrompt,
+  MCP_INSTRUCTIONS, estimateBudgetPrompt, projectStepsPrompt, mapInterviewPrompt, mapTidyPrompt, planPrompt, planTaskPrompt,
   reschedulePrompt, reviewLedgerPrompt, weeklyReviewPrompt,
 } from './prompts.js';
 
 const db = openDb();
-const server = new McpServer({ name: 'planager', version: '0.1.0' }, { instructions: MCP_INSTRUCTIONS });
+const server = new McpServer({ name: 'compass', version: '2.0.0' }, { instructions: MCP_INSTRUCTIONS });
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
 const userPrompt = (text) => ({ messages: [{ role: 'user', content: { type: 'text', text } }] });
@@ -45,7 +45,7 @@ function tool(name, config, fn, { raw = false } = {}) {
       return raw ? out : ok(out);
     } catch (err) {
       if (err instanceof UserError) return fail(err.message);
-      console.error(`[planager] ${name} failed:`, err);
+      console.error(`[compass] ${name} failed:`, err);
       return fail(`Internal error in ${name}: ${err.message}`);
     }
   });
@@ -74,7 +74,7 @@ const compactTask = (t) => ({
   next_session: t.next_session,
   unconfirmed_sessions: t.unconfirmed_sessions || undefined,
   files: t.file_count || undefined,
-  goal: t.goal_id ? { id: t.goal_id, title: t.goal_title } : undefined,
+  project: t.project_id ? { id: t.project_id, title: t.project_title } : undefined,
   has_plan: !!t.plan,
 });
 
@@ -116,7 +116,7 @@ tool(
     description:
       "Start here. Returns the current local date/time, the user's weekly availability (when work may be scheduled), planning preferences " +
       '(session length limits, buffer, daily cap, free-text preferences), recurring events that block time, how accurate past estimates were, ' +
-      'task counts, overdue tasks, past sessions never confirmed, and active goals.',
+      'task counts, overdue tasks, past sessions never confirmed, and active projects.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
   },
@@ -136,12 +136,12 @@ tool(
       status: z.enum(['open', 'done', 'dropped', 'all']).optional().describe('Default "open"'),
       unscheduled_only: z.boolean().optional().describe('Only open tasks that still need time on the calendar'),
       due_before: date('Only tasks due on or before this date').optional(),
-      goal_id: z.number().int().optional(),
+      project_id: z.number().int().optional(),
     },
     annotations: { readOnlyHint: true },
   },
-  ({ status, unscheduled_only, due_before, goal_id }) =>
-    tasks.listTasks(db, { status, unscheduledOnly: unscheduled_only, dueBefore: due_before, goalId: goal_id }).map(compactTask),
+  ({ status, unscheduled_only, due_before, project_id }) =>
+    tasks.listTasks(db, { status, unscheduledOnly: unscheduled_only, dueBefore: due_before, projectId: project_id }).map(compactTask),
 );
 
 tool(
@@ -186,7 +186,7 @@ tool(
     if (r.kind === 'image') return { content: [{ type: 'text', text: header }, { type: 'image', data: r.base64, mimeType: r.file.mime }] };
     const how = r.kind === 'pdf'
       ? `This is a PDF. Read it with your Read tool at ${r.file.path} if you have one. Otherwise ask the user to attach it to this chat.`
-      : 'Planager cannot extract text from this file type. Ask the user what it contains, or to save it as PDF or text.';
+      : 'Compass cannot extract text from this file type. Ask the user what it contains, or to save it as PDF or text.';
     return { content: [{ type: 'text', text: `${header}\n${how}` }] };
   },
   { raw: true },
@@ -210,7 +210,8 @@ tool(
   {
     title: 'Create task',
     description:
-      'Adds a task. Use when the user mentions something they need to do, or to split a large task or a goal into concrete steps (link them to the goal).',
+      'Adds a task. Use when the user mentions something they need to do, or to split a large task or a project into concrete steps. ' +
+      'If the task belongs to an active project (the course code in its title, say), set project_id.',
     inputSchema: {
       title: z.string(),
       description: z.string().optional(),
@@ -219,7 +220,7 @@ tool(
       claude_estimate_minutes: z.number().int().min(5).optional().describe('Your estimate'),
       estimate_note: z.string().optional().describe('Why you estimated that'),
       priority: z.number().int().min(1).max(4).optional().describe('1 high, 2 medium (default), 3 low, 4 someday'),
-      goal_id: z.number().int().optional(),
+      project_id: z.number().int().optional(),
     },
   },
   (args) => compactTask(tasks.createTask(db, args)),
@@ -244,7 +245,7 @@ tool(
       actual_minutes: z.number().int().min(1).nullable().optional().describe('How long it really took, when the user tells you'),
       priority: z.number().int().min(1).max(4).optional(),
       status: z.enum(['open', 'done', 'dropped']).optional(),
-      goal_id: z.number().int().nullable().optional(),
+      project_id: z.number().int().nullable().optional(),
       plan: z.string().optional().describe('The work plan, simple markdown'),
     },
   },
@@ -428,37 +429,40 @@ tool(
   ({ recurring_id, date: day, restore }) => recurring.skipOccurrence(db, recurring_id, day, { restore }),
 );
 
-// ---------------- goals ----------------
+// ---------------- projects ----------------
 
 tool(
-  'list_goals',
+  'list_projects',
   {
-    title: 'List goals',
+    title: 'List projects',
     description:
-      'Goals are directions the user is working toward, often without a clear finish line. Each has a description, linked task counts, ' +
-      'time invested through linked tasks, check-in count and the last check-in date. progress is set only when there is a measure or linked tasks.',
+      'Projects group the user\'s tasks by what they belong to: a course, a club, an application, a personal effort. Some have a target_date, ' +
+      'some never finish. Each has a description, linked task counts, time invested through linked tasks, check-in count and the last ' +
+      'check-in date. progress is set only when there is a measure or linked tasks.',
     inputSchema: { status: z.enum(['active', 'completed', 'archived', 'all']).optional().describe('Default "active"') },
     annotations: { readOnlyHint: true },
   },
-  ({ status }) => goals.listGoals(db, { status: status ?? 'active' }),
+  ({ status }) => projects.listProjects(db, { status: status ?? 'active' }),
 );
 
 tool(
-  'get_goal',
+  'get_project',
   {
-    title: 'Get goal',
-    description: 'One goal with its linked tasks and recent check-in notes (how the user says it is going).',
+    title: 'Get project',
+    description: 'One project with its linked tasks and recent check-in notes (how the user says it is going).',
     inputSchema: { id: z.number().int() },
     annotations: { readOnlyHint: true },
   },
-  ({ id }) => goals.getGoal(db, id),
+  ({ id }) => projects.getProject(db, id),
 );
 
 tool(
-  'create_goal',
+  'create_project',
   {
-    title: 'Create goal',
-    description: 'Adds a goal. A measure (target_value and unit) is optional: only for goals with a natural number, like saving 2000 USD.',
+    title: 'Create project',
+    description:
+      'Adds a project, such as a course, a club or an application. A measure (target_value and unit) is optional: only for projects with a ' +
+      'natural number, like saving 2000 USD. Create one only when the user asks or agrees.',
     inputSchema: {
       title: z.string(),
       description: z.string().optional().describe('What it means and what progress looks like'),
@@ -467,16 +471,16 @@ tool(
       target_date: date('Target date').optional(),
     },
   },
-  (args) => goals.createGoal(db, args),
+  (args) => projects.createProject(db, args),
 );
 
 tool(
-  'update_goal',
+  'update_project',
   {
-    title: 'Update goal',
-    description: 'Edits a goal, logs a measure (add or set), or changes its status (completed when the user says it is achieved).',
+    title: 'Update project',
+    description: 'Edits a project, logs a measure (add or set), or changes its status (completed when the user says it is finished).',
     inputSchema: {
-      goal_id: z.number().int(),
+      project_id: z.number().int(),
       title: z.string().optional(),
       description: z.string().optional(),
       target_date: z.string().nullable().optional(),
@@ -485,23 +489,23 @@ tool(
       status: z.enum(['active', 'completed', 'archived']).optional(),
     },
   },
-  ({ goal_id, add, set, ...patch }) => {
-    let goal = null;
-    if (add !== undefined || set !== undefined) goal = goals.logGoalProgress(db, goal_id, { add, set });
-    if (Object.values(patch).some((v) => v !== undefined)) goal = goals.updateGoal(db, goal_id, patch);
-    if (!goal) throw new UserError('nothing to update');
-    return goal;
+  ({ project_id, add, set, ...patch }) => {
+    let project = null;
+    if (add !== undefined || set !== undefined) project = projects.logProjectProgress(db, project_id, { add, set });
+    if (Object.values(patch).some((v) => v !== undefined)) project = projects.updateProject(db, project_id, patch);
+    if (!project) throw new UserError('nothing to update');
+    return project;
   },
 );
 
 tool(
-  'add_goal_checkin',
+  'add_project_checkin',
   {
-    title: 'Add goal check-in',
-    description: 'Records a dated note on how a goal is going, in the user\'s words. Use it when the user reflects on a goal.',
-    inputSchema: { goal_id: z.number().int(), note: z.string(), date: date('Date').optional().describe('Default today') },
+    title: 'Add project check-in',
+    description: 'Records a dated note on how a project is going, in the user\'s words. Use it when the user reflects on a project.',
+    inputSchema: { project_id: z.number().int(), note: z.string(), date: date('Date').optional().describe('Default today') },
   },
-  ({ goal_id, note, date: day }) => goals.addCheckin(db, goal_id, { note, date: day }),
+  ({ project_id, note, date: day }) => projects.addCheckin(db, project_id, { note, date: day }),
 );
 
 // ---------------- budget ----------------
@@ -621,7 +625,7 @@ tool(
 // ---------------- map of the user ----------------
 // Notes Claude keeps about the user in a folder of their Obsidian vault. The
 // tools stay inside that folder, and every change is recorded so the user can
-// see it and undo it in Planager. Only the app can choose the folder.
+// see it and undo it in Compass. Only the app can choose the folder.
 
 const notePath = z.string().describe('Path inside the map folder, like "Energy.md" or "Work/Focus.md" (at most 2 folders deep)');
 const reason = z.string().describe('One short sentence, shown to the user next to the change');
@@ -709,7 +713,7 @@ tool(
   'delete_map_note',
   {
     title: 'Delete a map note',
-    description: 'Removes a map note. The user can undo it in Planager. Other notes that link to it keep a dead link, so update them.',
+    description: 'Removes a map note. The user can undo it in Compass. Other notes that link to it keep a dead link, so update them.',
     inputSchema: { path: notePath, reason },
     annotations: { destructiveHint: true },
   },
@@ -742,7 +746,7 @@ server.registerPrompt(
 
 server.registerPrompt(
   'weekly_review',
-  { title: 'Weekly review', description: 'Review the past week (sessions, estimates, goals, budget) and set up the next one.', argsSchema: {} },
+  { title: 'Weekly review', description: 'Review the past week (sessions, estimates, projects, budget) and set up the next one.', argsSchema: {} },
   () => userPrompt(weeklyReviewPrompt()),
 );
 
@@ -769,9 +773,9 @@ server.registerPrompt(
 );
 
 server.registerPrompt(
-  'goal_next_steps',
-  { title: 'Next steps for a goal', description: 'Suggest concrete tasks that move a goal forward.', argsSchema: { goal_id: z.string() } },
-  ({ goal_id }) => userPrompt(goalStepsPrompt(goal_id)),
+  'project_next_steps',
+  { title: 'Next steps for a project', description: 'Suggest concrete tasks that move a project forward.', argsSchema: { project_id: z.string() } },
+  ({ project_id }) => userPrompt(projectStepsPrompt(project_id)),
 );
 
 server.registerPrompt(
@@ -787,4 +791,4 @@ server.registerPrompt(
 );
 
 await server.connect(new StdioServerTransport());
-console.error(`[planager] MCP server ready, data file: ${db.file}`);
+console.error(`[compass] MCP server ready, data file: ${db.file}`);
