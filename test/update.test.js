@@ -210,6 +210,26 @@ describe('npm run update', () => {
     }
   });
 
+  it('installs missing dependencies even when the code is already up to date', async () => {
+    // New code that needs a package, as after a plain git pull with no npm install.
+    publish('package.json', '{"name":"x","version":"1.0.0","dependencies":{"left-pad":"1.0.0"}}\n');
+    assert.equal((await update()).installed, true);
+    fs.rmSync(npmMarker());
+    // The fake npm installs nothing, so the package is still missing next time.
+    const again = await update();
+    assert.equal(again.updated, false);
+    assert.equal(again.installed, true);
+    assert.ok(again.lines.some((l) => /some dependencies are missing/.test(l)));
+    assert.equal(fs.readFileSync(npmMarker(), 'utf8').trim(), 'ci');
+    fs.rmSync(npmMarker());
+    // Once it is there, nothing is installed.
+    fs.mkdirSync(path.join(user, 'node_modules', 'left-pad'), { recursive: true });
+    fs.writeFileSync(path.join(user, 'node_modules', 'left-pad', 'package.json'), '{}');
+    const done = await update();
+    assert.deepEqual(done.lines.at(-1), 'Already up to date.');
+    assert.equal(fs.existsSync(npmMarker()), false);
+  });
+
   it('explains what to do in a folder that is not a git clone', async () => {
     const plain = fs.mkdtempSync(path.join(root, 'zip-'));
     await assert.rejects(update({ repoDir: plain }), (err) => err instanceof UpdateStop && /not a git clone/.test(err.message));

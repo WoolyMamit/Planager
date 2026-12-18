@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { backupDatabase } from './backup.js';
 import { defaultDbPath, openDb } from './db.js';
+import { missingDependencies } from './deps.js';
 
 /** A reason to stop that the person can act on. Printed without a stack trace. */
 export class UpdateStop extends Error {}
@@ -58,7 +59,20 @@ export async function runUpdate({
   }
   const from = git('rev-parse', 'HEAD').out;
   const to = git('rev-parse', '@{u}').out;
+  const install = (backup = null) => {
+    log('Installing dependencies (npm ci).');
+    const installed = run(npm, ['ci'], repoDir, { inherit: true, shell: process.platform === 'win32' });
+    if (!installed.ok) {
+      throw new UpdateStop(`npm ci failed. Run npm ci yourself and read its error.${backup ? `\nYour data backup is at ${backup}` : ''}`);
+    }
+  };
   if (from === to) {
+    // Code that arrived some other way (a plain git pull) can need packages that were never installed.
+    if (missingDependencies(repoDir).length) {
+      log('Already up to date, but some dependencies are missing.');
+      install();
+      return { updated: false, installed: true };
+    }
     log('Already up to date.');
     return { updated: false };
   }
@@ -98,14 +112,8 @@ export async function runUpdate({
   if (!merged.ok) throw new UpdateStop(`git could not update the files:\n${merged.err}`);
 
   const depsChanged = !!git('diff', '--name-only', from, to, '--', 'package.json', 'package-lock.json').out;
-  const needInstall = depsChanged || restoredLock || !fs.existsSync(path.join(repoDir, 'node_modules'));
-  if (needInstall) {
-    log('Installing dependencies (npm ci).');
-    const installed = run(npm, ['ci'], repoDir, { inherit: true, shell: process.platform === 'win32' });
-    if (!installed.ok) {
-      throw new UpdateStop(`The code is updated, but npm ci failed. Run npm ci yourself and read its error.${backup ? `\nYour data backup is at ${backup}` : ''}`);
-    }
-  }
+  const needInstall = depsChanged || restoredLock || !fs.existsSync(path.join(repoDir, 'node_modules')) || missingDependencies(repoDir).length > 0;
+  if (needInstall) install(backup);
 
   const commits = git('log', '--oneline', '--no-decorate', '-n', '20', `${from}..${to}`).out;
   log(`\nUpdated. What changed:\n${commits.split('\n').map((l) => `  ${l.slice(l.indexOf(' ') + 1)}`).join('\n')}`);

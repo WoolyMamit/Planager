@@ -8,8 +8,10 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import electron from 'electron';
+import { requireDependencies } from '../src/deps.js';
 import { testPaths } from './seed-test.js';
+
+requireDependencies();
 
 const { root, db } = testPaths();
 if (!fs.existsSync(db)) {
@@ -23,7 +25,7 @@ const port = process.env.COMPASS_TEST_PORT || process.env.PLANAGER_TEST_PORT || 
 const browser = process.argv.includes('--browser');
 const rest = process.argv.slice(2).filter((a) => a !== '--browser');
 console.log(`Test planner: ${db}`);
-const [command, args] = browser ? [process.execPath, [server, ...rest]] : [electron, [appDir, ...rest]];
+const [command, args] = browser ? [process.execPath, [server, ...rest]] : [(await import('electron')).default, [appDir, ...rest]];
 const child = spawn(command, args, {
   stdio: 'inherit',
   // COMPASS_DB wins over PLANAGER_DB, so set both names: a stray one in your

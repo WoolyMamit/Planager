@@ -9,7 +9,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "electron .",
+    "start": "node scripts/start.js",
     "serve": "node src/server.js",
     "update": "node scripts/update.js",
     "mcp": "node src/mcp.js",

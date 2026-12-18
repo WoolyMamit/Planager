@@ -76,6 +76,8 @@ What it does, in order:
 
 Then open Compass again with `npm start`. A new version that changes the database layout upgrades it on first start, after taking its own backup.
 
+If you get new code another way, with `git pull` for example, run `npm install` before `npm start`. `npm start` says so if you forget, and `npm run update` installs anything missing even when the code is already current.
+
 This needs a copy made with `git clone`. A folder downloaded as a ZIP cannot update itself: clone once as shown above. Your data lives in `~/.compass` (or `~/.planager`, see below), not in the code folder, so nothing is lost.
 
 ## Use Claude inside Compass (Claude Code)
