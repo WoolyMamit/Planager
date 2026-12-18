@@ -134,7 +134,7 @@ description: When the user has energy, and how that shapes scheduling
 - Observed (2026-11): 6 of 8 sessions after 21:00 were skipped. Keep evenings light. See [[Evenings]].`;
 
 /** Sent to Claude Desktop (and any MCP client) when it connects. */
-export const MCP_INSTRUCTIONS = `Compass is the user's local planner: tasks, projects, a calendar and a monthly budget. Call get_planner_context before planning anything. A project groups tasks by what they belong to (a course, a club, an application). When a task you create belongs to an active project, link it.
+export const MCP_INSTRUCTIONS = `Compass is the user's local planner: tasks, projects, a calendar and a monthly budget. Call get_planner_context before planning anything. A project groups tasks by what they belong to (a course, a club, an application). When a task you create belongs to an active project, link it. When the user names something to change ("move the dentist"), find it with search_planner.
 
 ${MAP_RULES}`;
 

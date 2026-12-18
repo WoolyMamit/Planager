@@ -10,6 +10,7 @@ import * as map from './core/map.js';
 import * as recurring from './core/recurring.js';
 import { getCalendar, monthSummary } from './core/overview.js';
 import * as schedule from './core/schedule.js';
+import { search } from './core/search.js';
 import { getSettings, updateSettings } from './core/settings.js';
 import * as tasks from './core/tasks.js';
 import { currentMonth } from './core/time.js';
@@ -31,6 +32,7 @@ export const routes = [
   ['GET', '/api/version', (db) => ({ version: dataVersion(db) })],
 
   ['GET', '/api/calendar', (db, { query }) => getCalendar(db, query.start, query.end)],
+  ['GET', '/api/search', (db, { query }) => search(db, query.q, { limit: query.limit === undefined ? 5 : Number(query.limit) })],
   ['GET', '/api/summary', (db, { query }) => monthSummary(db, query.month || currentMonth())],
 
   ['GET', '/api/tasks', (db, { query }) =>

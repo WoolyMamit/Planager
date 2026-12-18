@@ -52,7 +52,7 @@ describe('MCP server', () => {
       'create_map_note', 'create_project', 'create_task', 'delete_map_note', 'find_free_slots', 'get_budget_summary',
       'get_estimation_history', 'get_planner_context', 'get_project', 'get_schedule', 'get_spending_history', 'get_task',
       'list_map_notes', 'list_projects', 'list_recurring_events', 'list_tasks', 'list_transactions', 'read_map_notes',
-      'read_task_file', 'remove_blocks', 'replace_in_map_note', 'rewrite_map_note', 'schedule_sessions', 'search_map',
+      'read_task_file', 'remove_blocks', 'replace_in_map_note', 'rewrite_map_note', 'schedule_sessions', 'search_map', 'search_planner',
       'set_budget_estimates', 'skip_recurring_occurrence', 'update_block', 'update_budget_profile', 'update_project', 'update_task',
     ]);
     const { prompts } = await client.listPrompts();
@@ -69,6 +69,18 @@ describe('MCP server', () => {
     const est = await client.getPrompt({ name: 'estimate_budget', arguments: {} });
     assert.match(est.messages[0].content.text, /If you have a web search tool, use it\./);
     assert.match(est.messages[0].content.text, /If you cannot search/);
+  });
+
+  it('finds items by name for Claude, without screen-only fields', async () => {
+    const t = await call('create_task', { title: 'Call the café about the deposit' });
+    const r = await call('search_planner', { query: 'cafe deposit' });
+    assert.equal(r.isError, false);
+    const hit = r.data.groups.find((g) => g.group === 'tasks').items[0];
+    assert.equal(hit.id, t.data.id);
+    assert.equal('title_marks' in hit, false);
+    const short = await call('search_planner', { query: 'x' });
+    assert.equal(short.isError, true);
+    assert.match(client.getInstructions(), /search_planner/);
   });
 
   it('leaves nothing half done when a tool call fails partway', async () => {

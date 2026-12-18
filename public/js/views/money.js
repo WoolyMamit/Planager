@@ -14,6 +14,7 @@ const TABS = [['month', 'This month'], ['plan', 'Plan'], ['setup', 'Setup']];
 const dollars = (cents) => (cents ? (cents / 100).toFixed(2) : '');
 let ledgerFilter = 'all';
 let ledgerSearch = '';
+let appliedSearch = null;
 
 function readout(label, value, foot = '', tone = '') {
   return html`<div class="readout ${tone}"><div class="readout-label">${label}</div><div class="readout-value">${value}</div>${foot ? html`<div class="readout-foot">${foot}</div>` : ''}</div>`;
@@ -214,6 +215,17 @@ function setupTab(profile, bills, fixedTotal) {
 
 export async function render(root, { params, rerender, reloadSettings }) {
   const tab = TABS.some(([id]) => id === params[0]) ? params[0] : 'month';
+  // A ledger entry opened from Search arrives as #/money/month/<month>/<words>.
+  // Apply the words once, so clearing the ledger's own search box sticks.
+  if (tab === 'month' && params[2] !== undefined && params[2] !== appliedSearch) {
+    appliedSearch = params[2];
+    try {
+      ledgerSearch = decodeURIComponent(params[2]);
+    } catch {
+      ledgerSearch = params[2];
+    }
+    ledgerFilter = 'all';
+  }
   const monthParam = tab === 'setup' ? null : params[1];
   const month = monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : todayISO().slice(0, 7);
   const [summary, categories, txs, bills] = await Promise.all([

@@ -151,13 +151,14 @@ If you move the Compass folder or switch Node versions (for example with nvm), r
 
 ## Day-to-day use
 
-Five pages in the bar along the top, plus Settings. Keys **1** to **6** switch between them, **N** adds a task and **C** opens Claude.
+Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to **6** switch between them, **N** adds a task, **C** opens Claude, and **/** or **Ctrl+K** (Cmd+K on a Mac) jumps to Search.
 
 - **Overview** (the home page): a banner with the date, a greeting and what today holds, with **+ New task** and **Plan my week**. Below it, on the left: past sessions you have not marked done or skipped (**Did this happen?**), today's schedule, tasks due in the next two weeks (finished ones stay, crossed out, so progress shows) and picture tiles for your active projects. On the right: the month at a glance (dots for planned work, events, due tasks, deadlines and bills, and a day opens the week), what is coming up in the next 30 days, tasks with no plan yet (each with **Plan it**) and bills due.
 - **Calendar**: **Month**, **Week** and **Routine** views. Routine is your usual week: the fixed schedule and the task hours Claude may book into.
 - **Tasks**: grouped as Overdue, This week, Later, No date and Someday. Filters for Open, Not planned and Finished.
 - **Projects**: one picture card per project with its deadline, progress, last check-in and a **Check in** button.
 - **Money**: **This month** (what is left, what you spent, the ledger and bills), **Plan** (an estimate per category) and **Setup** (income, situation, fixed bills).
+- **Search** (the box at the top): type two letters or more and the best matches show under it, grouped as Tasks, Projects, Calendar, Money and Map of you. Arrow keys and Enter open one. Enter with none picked, or **Show all**, opens every result on its own page. It looks through task titles, descriptions, plans, file names and projects, project descriptions and check-ins, one-off events, repeating events, work session notes, bills, and the ledger (description, amount and category). Map notes are searched too once the map is set up, and open in Obsidian. Case and accents do not matter, and every word you type has to appear. A ledger entry opens its month with the ledger filtered to it.
 - **Settings**: appearance and the Overview picture, your name, the Claude connection, how Claude plans, the map of you, week start and currency.
 
 **Set up once**, in Calendar, **Routine**:
@@ -204,6 +205,7 @@ The calendar hides daily spending unless you tick **Show spending** under the mo
 | Tool | Purpose |
 | --- | --- |
 | `get_planner_context` | Current time, availability, fixed schedule, planning preferences, overdue tasks, unconfirmed sessions, projects |
+| `search_planner` | Find a task, project, event, bill, ledger entry or map note by words in it, so Claude can act on something you name |
 | `list_tasks`, `get_task`, `create_task`, `update_task` | Read and manage tasks, including the work plan and Claude's estimate |
 | `read_task_file` | Read a task's attachment. Text and images directly. PDFs through Claude Code's Read tool in the panel |
 | `get_estimation_history` | How your real times compared with your estimates on finished tasks |
@@ -281,7 +283,7 @@ npm test
 The tests cover the scheduling rules, recurring events, estimates and budget math, the HTTP server's request checks and file uploads, start the real MCP server over stdio the way Claude Desktop does, and drive the in-app assistant against a fake `claude` command (`test/fixtures/fake-claude.mjs`), so they need no sign-in and use none of your limits.
 
 ```
-src/core/       domain logic shared by both servers (tasks, files, schedule, recurring, projects, images, budget, settings)
+src/core/       domain logic shared by both servers (tasks, files, schedule, recurring, projects, images, budget, search, settings)
 src/db.js       SQLite schema and migrations
 src/server.js   web server and JSON API (src/api.js)
 src/mcp.js      MCP server (used by Claude Desktop and by Claude Code)
@@ -300,6 +302,7 @@ samples/       assignment files and map notes for the test planner
 - A repeating event cannot cross midnight. Split an overnight shift into two events.
 - Month cells do not show the fixed schedule, to keep them readable. The Week view, the day panel and Routine do.
 - Routine draws repeating events that fall on the same weekdays every week. Monthly events, and daily ones that skip days, are listed under it instead.
+- Search matches the words you type, not their meaning or misspellings: "sevilla" does not find "Seville", and "dentist" does not find "teeth cleaning". It reads file names, not what is inside the files, and it does not search Claude conversations, which Compass does not keep.
 - A task belongs to one project at most. Work that serves two aims counts toward one of them.
 - Backups copy the database only. Copy `images/` and `files/` yourself if you want pictures and attachments in a backup too.
 - No bank import. Transactions are entered by hand or through Claude. A CSV import is the obvious next step.

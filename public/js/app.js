@@ -1,15 +1,17 @@
 import { api } from './api.js';
 import { initAssistant, isOpen as assistantOpen, toggleAssistant } from './assistant.js';
 import { openTaskDialog } from './dialogs.js';
+import { initSearch } from './search.js';
 import { applyAppearance, setCurrency, toast, todayISO } from './ui.js';
 import * as calendar from './views/calendar.js';
 import * as money from './views/money.js';
 import * as overview from './views/overview.js';
 import * as projects from './views/projects.js';
+import * as searchView from './views/search.js';
 import * as settingsView from './views/settings.js';
 import * as tasks from './views/tasks.js';
 
-const VIEWS = { overview, calendar, tasks, projects, money, settings: settingsView };
+const VIEWS = { overview, calendar, tasks, projects, money, settings: settingsView, search: searchView };
 const ORDER = ['overview', 'calendar', 'tasks', 'projects', 'money', 'settings'];
 // Addresses from earlier versions still land in the right place.
 const OLD = { month: ['calendar', 'month'], week: ['calendar', 'week'], budget: ['money', 'month'], today: ['overview'], goals: ['projects'] };
@@ -19,6 +21,7 @@ let currentView = null;
 let rendering = null;
 let lastVersion = null;
 let pendingUpdate = false;
+let searchBox = null;
 
 async function reloadSettings() {
   settings = await api.get('/api/settings');
@@ -48,7 +51,7 @@ async function render() {
   el.className = `view view-${name}`;
   const job = (rendering = (async () => {
     try {
-      await VIEWS[name].render(el, { params, settings, rerender: render, reloadSettings });
+      await VIEWS[name].render(el, { params, settings, rerender: render, reloadSettings, search: searchBox });
     } catch (err) {
       el.innerHTML = '';
       const p = document.createElement('p');
@@ -107,7 +110,14 @@ function bindShell() {
   window.addEventListener('hashchange', render);
   document.getElementById('update-pill').addEventListener('click', render);
   document.addEventListener('keydown', (e) => {
-    if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog[open]')) return;
+    // Ctrl+K (Cmd+K on a Mac) works even while typing elsewhere. / only when not typing.
+    if ((e.key === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey) || (e.key === '/' && !e.target.matches('input, textarea, select') && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+      e.preventDefault();
+      searchBox?.focus();
+      return;
+    }
+    if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'n') {
       e.preventDefault();
       openTaskDialog({ onSaved: render });
@@ -142,6 +152,7 @@ function bindShell() {
 async function start() {
   await reloadSettings();
   bindShell();
+  searchBox = initSearch();
   initAssistant();
   await render();
   lastVersion = (await api.get('/api/version')).version;

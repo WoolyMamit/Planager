@@ -16,6 +16,7 @@ import * as map from './core/map.js';
 import { CALENDAR_MAX_DAYS, plannerContext } from './core/overview.js';
 import * as recurring from './core/recurring.js';
 import * as schedule from './core/schedule.js';
+import { search } from './core/search.js';
 import { updateSettings } from './core/settings.js';
 import * as tasks from './core/tasks.js';
 import { addDays, checkRange, currentMonth, spanLabel, todayLocal } from './core/time.js';
@@ -121,6 +122,30 @@ tool(
     annotations: { readOnlyHint: true },
   },
   () => plannerContext(db),
+);
+
+tool(
+  'search_planner',
+  {
+    title: 'Search the planner',
+    description:
+      'Finds items by words in them, across tasks (title, description, plan, file names, project), projects and their check-ins, ' +
+      'one-off events, repeating events, work session notes, bills, ledger entries (description, amount, category) and map notes. ' +
+      'Ignores case and accents. Every word must appear. Use it to find an item and its id when the user names something ' +
+      '("move the dentist", "the Venmo charge") instead of listing everything. Results come in groups, best match first.',
+    inputSchema: {
+      query: z.string().describe('Words to find, e.g. "dentist" or "chem lab". An amount like 23.18 finds ledger entries and bills.'),
+      limit: z.number().int().min(1).max(50).optional().describe('Results per group. Default 10'),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  ({ query, limit }) => {
+    const result = search(db, query, { limit: limit ?? 10 });
+    if (result.too_short) throw new UserError('query needs at least 2 characters');
+    // Highlight ranges are for the screen. Leave them out to save tokens.
+    const strip = ({ title_marks: _t, snippet_marks: _s, image: _i, full_path: _f, ...item }) => item;
+    return { ...result, groups: result.groups.map((g) => ({ ...g, items: g.items.map(strip) })) };
+  },
 );
 
 // ---------------- tasks ----------------
