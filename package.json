@@ -2,16 +2,17 @@
   "name": "compass",
   "version": "2.0.0",
   "private": true,
-  "description": "Local monthly planner (tasks, goals, budget) that Claude Desktop can schedule into over MCP",
+  "description": "Local monthly planner for tasks, projects and a budget, as a desktop app, with optional help from Claude",
   "type": "module",
+  "main": "electron/main.js",
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node src/server.js",
+    "start": "electron .",
+    "serve": "node src/server.js",
     "update": "node scripts/update.js",
     "mcp": "node src/mcp.js",
-    "setup-claude": "node scripts/setup-claude.js",
     "test": "node --test \"test/**/*.test.js\"",
     "demo-data": "node scripts/seed-demo.js",
     "test-data": "node scripts/seed-test.js",
@@ -19,6 +20,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "electron": "^45.8.2",
     "zod": "^4.0.0"
   }
 }

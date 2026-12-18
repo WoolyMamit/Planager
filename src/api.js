@@ -14,7 +14,6 @@ import { search } from './core/search.js';
 import { getSettings, updateSettings } from './core/settings.js';
 import * as tasks from './core/tasks.js';
 import { currentMonth } from './core/time.js';
-import { claudeSetupInfo } from './claude-config.js';
 import { dataVersion } from './db.js';
 
 const bool = (v) => v === 'true' || v === '1';
@@ -94,7 +93,6 @@ export const routes = [
 
   ['GET', '/api/settings', (db) => getSettings(db)],
   ['PATCH', '/api/settings', (db, { body }) => updateSettings(db, body)],
-  ['GET', '/api/claude-setup', (db) => claudeSetupInfo(db.file)],
 
   // The map of you: Claude's notes about you, and its changes to them.
   ['GET', '/api/map', (db) => map.mapStatus(db)],

@@ -163,6 +163,6 @@ start().catch((err) => {
   main.innerHTML = '';
   const p = document.createElement('p');
   p.className = 'card text-danger';
-  p.textContent = `Compass could not start: ${err.message}. Is the server still running?`;
+  p.textContent = `Compass could not start: ${err.message}. Close Compass and open it again.`;
   main.append(p);
 });

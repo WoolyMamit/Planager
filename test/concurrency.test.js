@@ -1,5 +1,5 @@
-// Several processes on one database, as in real use: the app, Claude Desktop's
-// MCP server and the in-app assistant's MCP server all open the same file.
+// Several processes on one database, as in real use: the app and the tool
+// servers the Ask Claude panel starts all open the same file.
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

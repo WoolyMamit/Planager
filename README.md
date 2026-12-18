@@ -1,6 +1,6 @@
 # Compass
 
-A monthly planner that runs on your own computer: tasks, projects and a budget on one calendar. Compass was called Planager before version 2. See [Coming from Planager](#coming-from-planager) if you used it.
+A monthly planner that runs as a desktop app on your own computer: tasks, projects and a budget on one calendar. Compass was called Planager before version 2. See [Coming from Planager](#coming-from-planager) if you used it.
 
 - **Tasks.** Each has a description, attached files, a due date and your time estimate. Book work sessions for it on the calendar, drag them to move or resize, and mark them done or skipped.
 - **Fixed schedule.** Repeating blocks (daily, weekly or monthly at set times) such as classes and shifts.
@@ -8,34 +8,27 @@ A monthly planner that runs on your own computer: tasks, projects and a budget o
 - **Money.** Built around one month: income, fixed bills, what you expect to spend per category, and a ledger of what you actually spend.
 - **Search** across all of it.
 
-**Claude is optional help.** Everything above works without it. If you have a Claude subscription, Claude can plan a task or your whole week into your free time, check your estimates against how long things really took, estimate a budget from local prices, sort your ledger, and keep a **map of you**: Markdown notes about how you live and work that it reads before it plans (put the folder in your Obsidian vault to read and edit them). Buttons that hand work to Claude are marked ✦ and say Claude. There are two ways to use it, either or both:
-
-- **Inside Compass** (the **Ask Claude** panel). Compass runs Claude Code in the background on your Claude Pro or Max subscription. No API key, no per-message billing.
-- **From Claude Desktop**, which connects to Compass over MCP.
+**Claude is optional help.** Everything above works without it. If you have a Claude subscription, Claude can plan a task or your whole week into your free time, check your estimates against how long things really took, estimate a budget from local prices, sort your ledger, and keep a **map of you**: Markdown notes about how you live and work that it reads before it plans (put the folder in your Obsidian vault to read and edit them). Buttons that hand work to Claude are marked ✦ and say Claude. Claude works inside Compass, in the **Ask Claude** panel: Compass runs Claude Code in the background on your Claude Pro or Max subscription. No API key, no per-message billing.
 
 ## How the Claude connection works
 
 ```
- Ask Claude panel ──> src/server.js ──(runs `claude -p`)──> Claude Code ──(starts)──> src/mcp.js ──┐
-                                                                                                  │
- Claude Desktop ──────────────────────────────────────────────(starts)──────────────> src/mcp.js ──┼──> ~/.compass/compass.db
-                                                                                                  │
- Your browser ──(http://localhost:4747)──> src/server.js ─────────────────────────────────────────┘
+ Compass window ──> app server (inside the app, 127.0.0.1:4747) ───────────────────────────────┐
+                        │                                                                     ├──> ~/.compass/compass.db
+                        └──(runs `claude -p`)──> Claude Code ──(starts)──> tool server (src/mcp.js) ┘
 ```
 
-- Both routes end at the same MCP server (`src/mcp.js`) and the same tools: list tasks, find free slots, schedule sessions, and so on.
-- All processes share one SQLite file. Anything Claude schedules shows up in the open app within about 3 seconds.
-- For the in-app panel, each message you send starts one `claude -p` process. Follow-up messages resume the same Claude Code session, so Claude remembers the conversation.
-- Claude Desktop starts the MCP server itself, so the web app does not need to be running for Claude Desktop to plan.
+- The window shows the app's own server, which runs inside the app and only on this computer.
+- The Ask Claude panel starts one `claude -p` process per message. Follow-up messages resume the same Claude Code session, so Claude remembers the conversation.
+- Claude Code reaches your planner only through Compass's tool server: list tasks, find free slots, schedule sessions, and so on. Both share one SQLite file, so anything Claude schedules shows up in the window within about 3 seconds.
 
 ## Requirements
 
 - **Node.js 22.13 or newer** (Node 24 LTS recommended). Check with `node --version`. Compass uses Node's built-in SQLite, so nothing native has to compile.
-- For the optional Claude features, one of:
-  - **Claude Code** signed in with a Claude Pro or Max account (for the in-app panel), or
-  - **Claude Desktop** (macOS or Windows).
+- For the optional Claude features:
+  - **Claude Code** signed in with a Claude Pro or Max account.
 
-  Everything else works without either.
+  Everything else works without it.
 
 ## Install and run
 
@@ -55,13 +48,15 @@ npm install
 npm start
 ```
 
-Your browser opens at http://localhost:4747. Leave the terminal open while you use the app. Press Ctrl+C to stop it.
+The Compass window opens. Closing it quits Compass. The first `npm start` downloads Electron, the engine the app runs on (about 100 MB), so it takes a minute. There is no installer yet: open a terminal in the Compass folder and run `npm start` each time.
+
+On Linux, if Electron stops with a message about the SUID sandbox, run `sudo chown root:root node_modules/electron/dist/chrome-sandbox` and then `sudo chmod 4755 node_modules/electron/dist/chrome-sandbox`.
 
 The repository still carries its old name, Planager. If it is renamed on GitHub, the old address keeps working for `git clone` and `npm run update`, because GitHub redirects a renamed repository.
 
 ## Update
 
-Stop Compass (Ctrl+C), then from the Compass folder run:
+Quit Compass, then from the Compass folder run:
 
 ```bash
 npm run update
@@ -77,9 +72,9 @@ What it does, in order:
 4. Copies your database to the `backups` folder next to it (the newest 10 are kept).
 5. Updates the code. It only fast-forwards to what is on GitHub, so it never creates a merge.
 6. Runs `npm ci`, but only when the dependencies changed.
-7. Lists what changed. If Claude Desktop is connected, it reminds you to fully quit and reopen it, because Claude Desktop keeps running the old MCP server until then.
+7. Lists what changed.
 
-Then start Compass again with `npm start`. A new version that changes the database layout upgrades it on first start, after taking its own backup.
+Then open Compass again with `npm start`. A new version that changes the database layout upgrades it on first start, after taking its own backup.
 
 This needs a copy made with `git clone`. A folder downloaded as a ZIP cannot update itself: clone once as shown above. Your data lives in `~/.compass` (or `~/.planager`, see below), not in the code folder, so nothing is lost.
 
@@ -129,26 +124,6 @@ Troubleshooting:
 | Your Claude Code is too old | Run `claude update`. |
 | That conversation is no longer available | Press **New chat**. |
 
-## Connect Claude Desktop (optional)
-
-1. From the Compass folder, run:
-
-   ```bash
-   npm run setup-claude
-   ```
-
-   This adds a `compass` entry to Claude Desktop's config file and saves a backup of the old one. If an older `planager` entry points at this same app, it is replaced. The config file lives at:
-   - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
-   - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
-
-   The entry uses the absolute path of the Node binary you ran it with, because Claude Desktop does not load your shell profile and often cannot find `node` on its own. To see the JSON without changing anything, run `npm run setup-claude -- --print`.
-
-2. **Fully quit** Claude Desktop (menu bar or system tray, not just the window) and open it again.
-
-3. In a new chat, ask: "Use Compass to plan my week." Compass also ships prompts that appear in Claude Desktop's **+** menu under Compass (the exact spot varies by Claude Desktop version): `plan_task`, `plan_my_tasks`, `weekly_review`, `reschedule_missed`, `project_next_steps`, `estimate_budget`, `review_ledger`, `get_to_know_me` and `tidy_my_map`. Claude asks permission the first time it uses each tool. Claude Desktop reads task attachments through the `read_task_file` tool. Text and images come through directly. For a PDF, Claude asks you to attach it to the chat, because Claude Desktop cannot open files on your disk by itself.
-
-If you move the Compass folder or switch Node versions (for example with nvm), run `npm run setup-claude` again.
-
 ## Day-to-day use
 
 Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to **6** switch between them, **N** adds a task, **C** opens Claude, and **/** or **Ctrl+K** (Cmd+K on a Mac) jumps to Search.
@@ -159,7 +134,7 @@ Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to
 - **Projects**: one picture card per project with its deadline, progress, last check-in and a **Check in** button.
 - **Money**: **This month** (what is left, what you spent, the ledger and bills), **Plan** (an estimate per category) and **Setup** (income, situation, fixed bills).
 - **Search** (the box at the top): type two letters or more and the best matches show under it, grouped as Tasks, Projects, Calendar, Money and Map of you. Arrow keys and Enter open one. Enter with none picked, or **Show all**, opens every result on its own page. It looks through task titles, descriptions, plans, file names and projects, project descriptions and check-ins, one-off events, repeating events, work session notes, bills, and the ledger (description, amount and category). Map notes are searched too once the map is set up, and open in Obsidian. Case and accents do not matter, and every word you type has to appear. A ledger entry opens its month with the ledger filtered to it.
-- **Settings**: appearance and the Overview picture, your name, week start and currency. Then, under **Claude (optional)**: the Claude connection, how Claude plans, the map of you and Claude Desktop.
+- **Settings**: appearance and the Overview picture, your name, week start and currency. Then, under **Claude (optional)**: the Claude connection, how Claude plans and the map of you.
 
 **Set up once**, in Calendar, **Routine**:
 
@@ -184,7 +159,7 @@ Claude planning one task at a time books the best free time first come, first se
 3. From then on Claude reads the notes that matter before it plans, estimates or suggests next steps. It records patterns it sees (sessions you skip after 21:00, work that runs long) with the evidence, marks what you said versus what it inferred, and removes what turns out wrong. The weekly review adds patterns. **Tidy my map** merges, corrects and links the notes.
 4. Each change shows under **Claude's changes** with Claude's reason. **See change** shows the lines removed and added. **Undo** puts the note back, newest change first. Compass will not undo over an edit you made in Obsidian since. When you undo something, Claude is told, so it does not write it back.
 
-Claude Desktop uses the same map through the same tools, and gets the rules for it when it connects. Clearing the folder field turns the map off. The notes stay where they are.
+Clearing the folder field turns the map off. The notes stay where they are.
 
 **Projects** group the tasks behind one thing: a course, a club, an application, a habit you are building ("get comfortable speaking Spanish"). Give one a deadline if it has one, such as the final exam. Link tasks to it (in the task's **Project** field) and its progress shows as tasks done, with the time you spend on them counted as invested. Use **Check in** to log a short note. If the project does have a number (save $5,000), add it as an optional measure and progress follows that instead. **Next steps from Claude** proposes a few small tasks and waits for your go-ahead before creating them.
 
@@ -201,7 +176,7 @@ A task belongs to one project at most. Pick the most specific one: a problem set
 
 The calendar hides daily spending unless you tick **Show spending** under the month grid.
 
-### What Claude can do (MCP tools)
+### What Claude can do (its tools)
 
 | Tool | Purpose |
 | --- | --- |
@@ -223,10 +198,11 @@ The calendar hides daily spending unless you tick **Show spending** under the mo
 ## Your data
 
 - Everything lives in `~/.compass/` (on Windows, `C:\Users\<you>\.compass\`): the database `compass.db`, task attachments in `files/` and your pictures in `images/`. If you used Planager, your data stays in `~/.planager/planager.db` and Compass keeps using it there (see below). Back up by copying the folder while Compass is stopped.
-- Compass also copies the database into `backups/` in that folder before every `npm run update` and before upgrading the database layout, keeping the newest 10. These copies hold the database only, not attachments or pictures. To restore one, stop Compass and fully quit Claude Desktop, delete `compass.db-wal` and `compass.db-shm` (or the `planager.db` ones) if they exist, then copy the backup over the database file.
-- The web server listens on 127.0.0.1 only. It rejects requests addressed to other host names and cross-site writes, so web pages you visit cannot read or change your planner.
+- Compass also copies the database into `backups/` in that folder before every `npm run update` and before upgrading the database layout, keeping the newest 10. These copies hold the database only, not attachments or pictures. To restore one, quit Compass, delete `compass.db-wal` and `compass.db-shm` (or the `planager.db` ones) if they exist, then copy the backup over the database file.
+- The app's server listens on 127.0.0.1 only. It rejects requests addressed to other host names and cross-site writes, so web pages you visit cannot read or change your planner.
+- The window cannot leave the app. Links to web pages open in your browser, links to map notes open in Obsidian, and an attachment opens in the app for its type (PDFs, images, text and office documents). Any other attachment, a script or a program for example, is shown in its folder instead of being run.
 - Attachments are served back as downloads (images inline) with a sandbox policy, so an uploaded HTML or SVG file cannot run script against the app. Pictures are checked by their first bytes, so only real PNG, JPEG, WebP and GIF files are stored, and they are served with the same sandbox.
-- **When Claude uses a tool, the tool's result becomes part of your Claude conversation.** Planning a task sends its description and the files Claude reads to Anthropic. Budget estimates send your location, income and bills, and ledger sorting sends your transactions. Web searches send your city and the item searched for to Anthropic's search provider. In Claude Desktop you can deny individual tools at their permission prompts. The in-app panel has no prompts, so do not attach or ask about anything you want kept local.
+- **When Claude uses a tool, the tool's result becomes part of your Claude conversation.** Planning a task sends its description and the files Claude reads to Anthropic. Budget estimates send your location, income and bills, and ledger sorting sends your transactions. Web searches send your city and the item searched for to Anthropic's search provider. The panel has no per-tool permission prompts, so do not attach or ask about anything you want kept local.
 - **The map of you is plain files.** Its change history (the text before and after each change) is kept in the database so Undo works, trimmed to the newest 500 changes. If your vault syncs through iCloud, Obsidian Sync or git, the notes sync with it. Claude is told never to store passwords, account or card numbers, ID numbers, or medical details you did not ask it to keep. Map notes Claude reads go to Anthropic like any other tool result.
 - Claude Code saves its conversations on your computer like any other Claude Code session, including tool results. Panel conversations run from the `assistant` folder next to the database, so their transcripts land in Claude Code's projects folder for that path (`~/.claude/projects/`). From that folder, `claude --resume` lists them under the name "Compass".
 
@@ -234,8 +210,8 @@ Environment variables:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `COMPASS_DB` | `~/.compass/compass.db` | Data file. If you change it, run `npm run setup-claude` with the same value so Claude uses the same file. |
-| `COMPASS_PORT` | `4747` | Web app port |
+| `COMPASS_DB` | `~/.compass/compass.db` | Data file |
+| `COMPASS_PORT` | `4747` | Port of the app's built-in server |
 | `COMPASS_TEST_ROOT` | `~/.compass-test` | Folder for the test planner (`npm run test-data`, `npm run test-app`) |
 | `COMPASS_TEST_PORT` | `4748` | Test app port |
 
@@ -245,8 +221,8 @@ The old `PLANAGER_` names still work when the `COMPASS_` one is not set.
 
 Compass is Planager version 2. Nothing has to move:
 
-- **Your data stays where it is.** If `~/.planager/planager.db` exists and `~/.compass/compass.db` does not, Compass opens the old file in place, with its attachments and backups beside it. On first start it backs the database up, then upgrades it: goals become projects, with their tasks, check-ins and progress kept. To move to the new folder anyway, stop Compass and Claude Desktop and move the whole `~/.planager` folder's contents to `~/.compass`, renaming `planager.db` to `compass.db` (and its `-wal` and `-shm` files, if any). Then run `npm run setup-claude` before you open Claude Desktop. Its entry names the old file, and until it is updated Claude would start a new, empty planner there.
-- **Claude Desktop keeps working** under the old name. Settings says so. To switch to the new name, run `npm run setup-claude` and restart Claude Desktop. Claude asks permission for each tool again after that, because the tools now carry the new name.
+- **Your data stays where it is.** If `~/.planager/planager.db` exists and `~/.compass/compass.db` does not, Compass opens the old file in place, with its attachments and backups beside it. On first start it backs the database up, then upgrades it: goals become projects, with their tasks, check-ins and progress kept. To move to the new folder anyway, stop Compass and Claude Desktop and move the whole `~/.planager` folder's contents to `~/.compass`, renaming `planager.db` to `compass.db` (and its `-wal` and `-shm` files, if any). If Claude Desktop still has a Compass or Planager entry (see the next point), remove it first: it names the old file and would start a new, empty planner there.
+- **Claude Desktop is no longer supported.** Claude works in the Ask Claude panel instead. If you set up Claude Desktop before, open its config file (macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows: `%APPDATA%\Claude\claude_desktop_config.json`), delete the `planager` or `compass` entry under `mcpServers`, and restart Claude Desktop. Until you do, Claude Desktop can still read and change your planner.
 - **Your theme carries over:** Verdigris becomes Midnight, Red neon becomes Aurora and Parchment becomes Star chart.
 - **Old addresses still open the right page.** `#/today` opens Overview and `#/goals` opens Projects.
 - **The test planner starts fresh** in `~/.compass-test`. Run `npm run test-data` once.
@@ -263,7 +239,7 @@ npm run test-data
 npm run test-app
 ```
 
-The test app runs at http://localhost:4748. Ask Claude from its panel, not from Claude Desktop, which stays connected to your real planner. `npm run test-data -- --fresh` starts it over with dates moved to today.
+The test planner opens in a second window titled **Compass (test planner)**, on port 4748, so it can run next to your real one. `npm run test-data -- --fresh` starts it over with dates moved to today. Add `-- --browser` to open it in your browser instead.
 
 **Small demo.** A lighter set with no files, written to whatever `COMPASS_DB` names. macOS/Linux shell syntax shown. In Windows PowerShell, run `$env:COMPASS_DB="./demo.db"` first and drop the prefix.
 
@@ -275,23 +251,26 @@ COMPASS_DB=./demo.db npm run demo-data
 COMPASS_DB=./demo.db npm start
 ```
 
+**In a browser, for debugging.** `npm run serve` runs the same app at http://localhost:4747 without the desktop window. Quit the desktop app first, since both use that port.
+
 ## Development
 
 ```bash
 npm test
 ```
 
-The tests cover the scheduling rules, recurring events, estimates and budget math, the HTTP server's request checks and file uploads, start the real MCP server over stdio the way Claude Desktop does, and drive the in-app assistant against a fake `claude` command (`test/fixtures/fake-claude.mjs`), so they need no sign-in and use none of your limits.
+The tests cover the scheduling rules, recurring events, estimates and budget math, the HTTP server's request checks and file uploads, start the real tool server over stdio the way Claude Code does, and drive the in-app assistant against a fake `claude` command (`test/fixtures/fake-claude.mjs`), so they need no sign-in and use none of your limits.
 
 ```
 src/core/       domain logic shared by both servers (tasks, files, schedule, recurring, projects, images, budget, search, settings)
 src/db.js       SQLite schema and migrations
 src/server.js   web server and JSON API (src/api.js)
-src/mcp.js      MCP server (used by Claude Desktop and by Claude Code)
+src/mcp.js      tool server (MCP) that Claude Code uses in the Ask Claude panel
+electron/      the desktop app: window, links, attachments, start and quit
 src/assistant.js  runs Claude Code headless for the Ask Claude panel
 src/prompts.js  planning prompts shared by both routes
 public/        the UI (plain ES modules, no build step). public/js/art.js draws the built-in pictures as SVG. Fonts are Marcellus SC, Alegreya Sans and Alegreya under the SIL Open Font License, see public/fonts/
-scripts/       setup-claude, demo and test data, update
+scripts/       demo and test data, update
 samples/       assignment files and map notes for the test planner
 ```
 
@@ -299,7 +278,7 @@ samples/       assignment files and map notes for the test planner
 
 - Web averages are only as good as the sources. Price sites measure different things (median rent versus average listing, a single adult versus a family), and a plain average of three does not fix that. Read the sources in each note. With web search off, Claude's estimates come from general knowledge. Either way the ledger is what corrects them after a month or two.
 - Estimate corrections need history. With fewer than about three finished tasks that have both an estimate and a real time, Claude says it is guessing.
-- Claude reads text, images and PDFs. Word, Excel and other office files are stored but cannot be read, so export them to PDF first. PDFs are read in the in-app panel through Claude Code. In Claude Desktop, attach the PDF to the chat when Claude asks.
+- Claude reads text, images and PDFs. Word, Excel and other office files are stored but cannot be read, so export them to PDF first. PDFs are read through Claude Code.
 - A repeating event cannot cross midnight. Split an overnight shift into two events.
 - Month cells do not show the fixed schedule, to keep them readable. The Week view, the day panel and Routine do.
 - Routine draws repeating events that fall on the same weekdays every week. Monthly events, and daily ones that skip days, are listed under it instead.
@@ -307,10 +286,11 @@ samples/       assignment files and map notes for the test planner
 - A task belongs to one project at most. Work that serves two aims counts toward one of them.
 - Backups copy the database only. Copy `images/` and `files/` yourself if you want pictures and attachments in a backup too.
 - No bank import. Transactions are entered by hand or through Claude. A CSV import is the obvious next step.
-- No two-way sync with Google or Outlook calendars. If Claude Desktop has a calendar connector enabled, `plan_my_tasks` tells Claude to copy conflicts into Compass as events before it plans.
+- No sync with Google or Outlook calendars. Add outside commitments as events.
 - Times are local wall-clock times on one machine. There is no multi-device sync.
-- The panel's conversation lives in the server's memory: restarting Compass clears the panel, although Claude Code keeps the session on disk.
-- The panel cannot hold back individual tools. If you need that, use Claude Desktop with its permission prompts.
+- No installer or Start menu entry yet. Compass runs from its folder with `npm start`.
+- The panel's conversation lives in the app's memory: quitting Compass clears the panel, although Claude Code keeps the session on disk.
+- The panel cannot hold back individual tools. Every Compass tool is available to Claude there.
 - The map is only as good as what Claude is told and sees. A guess recorded from a thin week can steer plans until it is corrected, which is why every note says what it rests on and every change can be undone. Read the map now and then.
 - Edits you make in Obsidian are not in Claude's change list, and Undo works only on Claude's own changes. For those, turn on Obsidian's File recovery core plugin, which keeps snapshots of your notes (by default at least 5 minutes apart, for 7 days) on that computer.
 - Renaming or moving a map note in Compass is not possible. Claude creates a new note and deletes the old one, and links to the old name break until Claude updates them. Rename in Obsidian instead, which updates links.

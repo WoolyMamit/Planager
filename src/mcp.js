@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Compass MCP server. Claude Desktop starts this process and talks to it over
-// stdin/stdout. It reads and writes the same database as the web app, so
-// anything Claude schedules shows up in the app within a few seconds.
+// Compass's tool server. The Ask Claude panel runs Claude Code, which starts
+// this process as an MCP server and talks to it over stdin/stdout. It reads
+// and writes the same database as the app, so anything Claude schedules shows
+// up in the app within a few seconds.
 //
 // Never write to stdout here except through the MCP transport: use console.error.
 
@@ -21,16 +22,12 @@ import { updateSettings } from './core/settings.js';
 import * as tasks from './core/tasks.js';
 import { addDays, checkRange, currentMonth, spanLabel, todayLocal } from './core/time.js';
 import { openDb, transaction } from './db.js';
-import {
-  MCP_INSTRUCTIONS, estimateBudgetPrompt, projectStepsPrompt, mapInterviewPrompt, mapTidyPrompt, planPrompt, planTaskPrompt,
-  reschedulePrompt, reviewLedgerPrompt, weeklyReviewPrompt,
-} from './prompts.js';
+import { MCP_INSTRUCTIONS } from './prompts.js';
 
 const db = openDb();
 const server = new McpServer({ name: 'compass', version: '2.0.0' }, { instructions: MCP_INSTRUCTIONS });
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
-const userPrompt = (text) => ({ messages: [{ role: 'user', content: { type: 'text', text } }] });
 const fail = (message) => ({ isError: true, content: [{ type: 'text', text: message }] });
 
 /**
@@ -210,7 +207,7 @@ tool(
     if (r.kind === 'text') return { content: [{ type: 'text', text: `${header}${r.truncated ? ', truncated to the first 200,000 characters' : ''}\n\n${r.text}` }] };
     if (r.kind === 'image') return { content: [{ type: 'text', text: header }, { type: 'image', data: r.base64, mimeType: r.file.mime }] };
     const how = r.kind === 'pdf'
-      ? `This is a PDF. Read it with your Read tool at ${r.file.path} if you have one. Otherwise ask the user to attach it to this chat.`
+      ? `This is a PDF. Read it with your Read tool at ${r.file.path} if you have one. Otherwise tell the user you could not read it.`
       : 'Compass cannot extract text from this file type. Ask the user what it contains, or to save it as PDF or text.';
     return { content: [{ type: 'text', text: `${header}\n${how}` }] };
   },
@@ -743,76 +740,6 @@ tool(
     annotations: { destructiveHint: true },
   },
   (args) => map.deleteNote(db, args),
-);
-
-// ---------------- prompts ----------------
-
-const promptArg = (desc) => z.string().optional().describe(desc);
-
-server.registerPrompt(
-  'plan_task',
-  {
-    title: 'Plan one task',
-    description: 'Read a task (description, files, due date), estimate it, build a work plan and put the sessions on the calendar.',
-    argsSchema: { task_id: z.string().describe('The task id') },
-  },
-  ({ task_id }) => userPrompt(planTaskPrompt(task_id)),
-);
-
-server.registerPrompt(
-  'plan_my_tasks',
-  {
-    title: 'Plan all my tasks',
-    description: 'Plan every task that still needs time, across the next days.',
-    argsSchema: { days: promptArg('How many days ahead to plan (default 7)'), focus: promptArg('Anything to emphasize') },
-  },
-  ({ days, focus }) => userPrompt(planPrompt({ days, focus })),
-);
-
-server.registerPrompt(
-  'weekly_review',
-  { title: 'Weekly review', description: 'Review the past week (sessions, estimates, projects, budget) and set up the next one.', argsSchema: {} },
-  () => userPrompt(weeklyReviewPrompt()),
-);
-
-server.registerPrompt(
-  'reschedule_missed',
-  { title: 'Reschedule missed sessions', description: 'Confirm which past sessions happened and reschedule the rest.', argsSchema: {} },
-  () => userPrompt(reschedulePrompt()),
-);
-
-server.registerPrompt(
-  'estimate_budget',
-  { title: 'Estimate my budget', description: 'Estimate monthly variable expenses from your profile, fixed bills and past spending.', argsSchema: {} },
-  () => userPrompt(estimateBudgetPrompt()),
-);
-
-server.registerPrompt(
-  'review_ledger',
-  {
-    title: 'Sort my ledger',
-    description: 'Categorize ledger entries and compare actual spending to the estimates.',
-    argsSchema: { month: promptArg('YYYY-MM, default this month') },
-  },
-  ({ month }) => userPrompt(reviewLedgerPrompt({ month })),
-);
-
-server.registerPrompt(
-  'project_next_steps',
-  { title: 'Next steps for a project', description: 'Suggest concrete tasks that move a project forward.', argsSchema: { project_id: z.string() } },
-  ({ project_id }) => userPrompt(projectStepsPrompt(project_id)),
-);
-
-server.registerPrompt(
-  'get_to_know_me',
-  { title: 'Get to know me', description: 'Claude asks you questions one at a time and keeps the answers in your map.', argsSchema: {} },
-  () => userPrompt(mapInterviewPrompt()),
-);
-
-server.registerPrompt(
-  'tidy_my_map',
-  { title: 'Tidy my map', description: 'Merge, correct and link the notes in your map.', argsSchema: {} },
-  () => userPrompt(mapTidyPrompt()),
 );
 
 await server.connect(new StdioServerTransport());

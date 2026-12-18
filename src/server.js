@@ -245,7 +245,7 @@ async function main() {
   server.listen(port, '127.0.0.1', () => {
     console.log(`Compass is running at ${url}`);
     console.log(`Data file: ${db.file}`);
-    console.log('Press Ctrl+C to stop.');
+    console.log('Press Ctrl+C to stop. The desktop app is npm start.');
     if (open) openBrowser(url);
   });
   const stop = () => {

@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { mcpServerEntry } from './claude-config.js';
+import { mcpServerEntry, nodeModeEnv } from './tool-server.js';
 import { dataHome, legacyDbPath } from './db.js';
 import { NotFoundError, UserError } from './core/errors.js';
 import { getProject } from './core/projects.js';
@@ -168,7 +168,8 @@ function commandFor(file, args) {
 }
 
 export function childEnv(env = process.env) {
-  const out = { ...env };
+  // Inside the desktop app, a claude installed as a .js file runs on the app's binary acting as Node.
+  const out = { ...env, ...nodeModeEnv() };
   for (const key of Object.keys(out)) if (STRIPPED_ENV.includes(key.toUpperCase())) delete out[key];
   return out;
 }

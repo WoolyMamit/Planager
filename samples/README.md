@@ -10,12 +10,11 @@ npm run test-data
 npm run test-app
 ```
 
-The test app opens at http://localhost:4748, so it can run next to your real one on 4747. Everything lives in `~/.compass-test` (set `COMPASS_TEST_ROOT` to use another folder). A test planner made before the rename, in `~/.planager-test`, is not reused: run `npm run test-data` once to make the new one.
+The test planner opens in its own window, titled Compass (test planner), on port 4748, so it can run next to your real one. Everything lives in `~/.compass-test` (set `COMPASS_TEST_ROOT` to use another folder). A test planner made before the rename, in `~/.planager-test`, is not reused: run `npm run test-data` once to make the new one.
 
 Before you start:
 
-- **Ask Claude from the test app's Ask Claude panel, not from Claude Desktop.** Claude Desktop is connected to your real planner, so a test request made there plans into your real data.
-- **Dates are relative to the day you seed.** Due dates, last night's session and this month's ledger all move with it. To start over, stop the test app (Ctrl+C) and run `npm run test-data -- --fresh`. That deletes `~/.compass-test` and nothing else. It refuses any folder it did not make.
+- **Dates are relative to the day you seed.** Due dates, last night's session and this month's ledger all move with it. To start over, close the test window and run `npm run test-data -- --fresh`. That deletes `~/.compass-test` and nothing else. It refuses any folder it did not make.
 - **To watch the map change in Obsidian,** open `~/.compass-test/Map of you` as a vault, or put the notes inside an existing vault: `npm run test-data -- --fresh --map "~/Obsidian/My vault/Test map"`. A folder that already has notes is used as it is, never overwritten.
 - `--empty-map` sets up the map folder with no notes in it, for trying Get to know me from nothing.
 - Each Claude run counts against your Claude plan's limits like any Claude Code session. Test conversations are kept apart from your real ones (`~/.compass/assistant-<id>`).
@@ -62,6 +61,5 @@ Income and bills are set. One bill, renters insurance, is overdue once its day h
 
 ## Not covered
 
-- Claude Desktop, which stays connected to your real planner.
 - Scanned PDFs. These PDFs have a text layer.
 - Very large files. Uploads are limited to 25 MB.

@@ -1,5 +1,5 @@
-// Prompt text shared by the MCP server (Claude Desktop prompts) and the
-// in-app assistant (Claude Code running headless).
+// Prompt text for the Ask Claude panel (Claude Code running headless) and the
+// instructions its tool server sends when Claude Code connects.
 
 const READ_FILES =
   "read it: use your Read tool on the file's path if you have one (it handles PDFs and images), otherwise read_task_file. " +
@@ -72,7 +72,7 @@ const WEB_STEP = `For the categories that depend on local prices (${PRICED_CATEG
 
 /**
  * web: true when Compass gave Claude web search for this run, false when it
- * did not, undefined from Claude Desktop (where it depends on the chat).
+ * did not, undefined when unknown (Claude then uses search only if it has it).
  */
 export function estimateBudgetPrompt({ web } = {}) {
   const sourceStep =
@@ -113,7 +113,7 @@ export function projectStepsPrompt(projectId) {
 3. Ask me which ones to add, then stop. Do not create tasks until I say so. When I confirm, create them linked to the project and plan each one the way you would plan a single task.`;
 }
 
-/** How Claude keeps the map of the user. Shared by the in-app assistant and Claude Desktop. */
+/** How Claude keeps the map of the user. Part of the tool server's instructions. */
 export const MAP_RULES = `The map of the user is a folder of Markdown notes you keep about the user. They browse and edit it in Obsidian. Use it to plan the way they actually live and work.
 - Reading: get_planner_context lists the notes under map_of_user with a one-line description each. Before you plan, estimate or advise, read the notes that bear on the request with read_map_notes. search_map finds notes by their words.
 - What to write: lasting things that change how you should plan for this user. For example their routines and energy through the day, how they work best, what derails them, commitments and constraints, the reasons behind their projects, and money habits. Skip one-off details and anything Compass already stores (tasks, sessions, projects, ledger entries, settings).
@@ -133,7 +133,7 @@ description: When the user has energy, and how that shapes scheduling
 - Stated (2026-12-16): mornings are slow. Nothing demanding before 10:00.
 - Observed (2026-11): 6 of 8 sessions after 21:00 were skipped. Keep evenings light. See [[Evenings]].`;
 
-/** Sent to Claude Desktop (and any MCP client) when it connects. */
+/** Sent to Claude Code when it connects to the tool server. */
 export const MCP_INSTRUCTIONS = `Compass is the user's local planner: tasks, projects, a calendar and a monthly budget. Call get_planner_context before planning anything. A project groups tasks by what they belong to (a course, a club, an application). When a task you create belongs to an active project, link it. When the user names something to change ("move the dentist"), find it with search_planner.
 
 ${MAP_RULES}`;

@@ -200,11 +200,11 @@ describe('npm run update', () => {
     git(user, 'reset', '-q', '--hard', 'HEAD~1');
   });
 
-  it('refuses while Compass is running', async () => {
+  it('refuses while Compass is open', async () => {
     const fake = http.createServer((req, res) => res.end(JSON.stringify({ ok: true, app: 'planager' })));
     await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
     try {
-      await assert.rejects(update({ port: fake.address().port }), (err) => err instanceof UpdateStop && /Compass is running/.test(err.message));
+      await assert.rejects(update({ port: fake.address().port }), (err) => err instanceof UpdateStop && /Compass is open. Quit it first/.test(err.message));
     } finally {
       await new Promise((resolve) => fake.close(resolve));
     }

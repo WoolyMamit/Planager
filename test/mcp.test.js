@@ -44,7 +44,7 @@ describe('MCP server', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('lists the tools and prompts', async () => {
+  it('lists the tools and sends its instructions', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
@@ -55,20 +55,7 @@ describe('MCP server', () => {
       'read_task_file', 'remove_blocks', 'replace_in_map_note', 'rewrite_map_note', 'schedule_sessions', 'search_map', 'search_planner',
       'set_budget_estimates', 'skip_recurring_occurrence', 'update_block', 'update_budget_profile', 'update_project', 'update_task',
     ]);
-    const { prompts } = await client.listPrompts();
-    assert.deepEqual(prompts.map((p) => p.name).sort(), [
-      'estimate_budget', 'get_to_know_me', 'plan_my_tasks', 'plan_task', 'project_next_steps', 'reschedule_missed',
-      'review_ledger', 'tidy_my_map', 'weekly_review',
-    ]);
     assert.match(client.getInstructions(), /The map of the user is a folder of Markdown notes/);
-    const prompt = await client.getPrompt({ name: 'plan_my_tasks', arguments: { days: '5' } });
-    assert.match(prompt.messages[0].content.text, /next 5 days/);
-    const one = await client.getPrompt({ name: 'plan_task', arguments: { task_id: '7' } });
-    assert.match(one.messages[0].content.text, /^Plan task 7 /);
-    // Claude Desktop may or may not have web search in a given chat.
-    const est = await client.getPrompt({ name: 'estimate_budget', arguments: {} });
-    assert.match(est.messages[0].content.text, /If you have a web search tool, use it\./);
-    assert.match(est.messages[0].content.text, /If you cannot search/);
   });
 
   it('finds items by name for Claude, without screen-only fields', async () => {

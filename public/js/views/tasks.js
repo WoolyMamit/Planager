@@ -7,11 +7,10 @@ import { busyTaskIds, openAssistant, planTask } from '../assistant.js';
 import { openBlockDialog, openDoneDialog, openTaskDialog } from '../dialogs.js';
 import { renderMarkdown } from '../markdown.js';
 import {
-  addDays, bindDropZone, confirmDialog, copyText, dueChip, duration, fileSize, fmtDate, fmtRange, html, onActions,
+  addDays, bindDropZone, confirmDialog, dueChip, duration, fileSize, fmtDate, fmtRange, html, onActions,
   plural, PRIORITY, raw, toast, toastError, todayISO,
 } from '../ui.js';
 
-const DESKTOP_PROMPT = 'Use Compass to plan my unscheduled tasks for the next 7 days. Build a work plan for each one and schedule the sessions.';
 const FILTERS = [['open', 'Open'], ['unplanned', 'Not scheduled'], ['done', 'Finished']];
 let filter = 'open';
 let editingPlan = false;
@@ -170,11 +169,10 @@ function detail(t, busy) {
 
 export async function render(root, { params, rerender }) {
   const selectedId = params[0] ? Number(params[0]) : null;
-  const [open, done, selected, desktop] = await Promise.all([
+  const [open, done, selected] = await Promise.all([
     api.get('/api/tasks', { status: 'open' }),
     filter === 'done' ? api.get('/api/tasks', { status: 'done' }) : Promise.resolve([]),
     selectedId ? api.get(`/api/tasks/${selectedId}`).catch(() => null) : Promise.resolve(null),
-    api.get('/api/claude-setup').catch(() => ({})),
   ]);
   const busy = busyTaskIds();
   const unplanned = open.filter((t) => !isScheduled(t));
@@ -217,10 +215,9 @@ export async function render(root, { params, rerender }) {
           ${FILTERS.map(([id, label]) => html`<button type="button" data-action="filter" data-filter="${id}" aria-pressed="${String(filter === id)}">${label}${counts[id] ? html` <span class="count">${counts[id]}</span>` : ''}</button>`)}
         </div>
         ${body}
-        ${hasClaudeSessions || desktop.installed
+        ${hasClaudeSessions
           ? html`<details class="claude-tools"><summary>More Claude tools</summary><div class="row gap-s wrap small-actions">
-              ${desktop.installed ? html`<button class="btn btn-small" data-action="copy-prompt">Copy a planning request for Claude Desktop</button>` : ''}
-              ${hasClaudeSessions ? html`<button class="btn btn-small btn-ghost-danger" data-action="clear-claude">Remove Claude's upcoming sessions</button>` : ''}
+              <button class="btn btn-small btn-ghost-danger" data-action="clear-claude">Remove Claude's upcoming sessions</button>
             </div></details>`
           : ''}
       </div>
@@ -315,7 +312,6 @@ export async function render(root, { params, rerender }) {
       if (block) openBlockDialog({ block, onSaved: rerender });
     },
     'add-session': (el) => openBlockDialog({ kind: 'task', taskId: Number(el.dataset.id), date: todayISO(), onSaved: rerender }),
-    'copy-prompt': () => copyText(DESKTOP_PROMPT),
     'clear-claude': async () => {
       if (!(await confirmDialog('Remove every upcoming session Claude planned? Pinned and finished sessions, your own sessions and events stay.', { confirmLabel: 'Remove' }))) return;
       const today = todayISO();

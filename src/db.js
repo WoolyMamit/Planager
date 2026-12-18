@@ -1,4 +1,4 @@
-// SQLite storage shared by the web app and the Claude Desktop MCP server.
+// SQLite storage shared by the app and the tool server the Ask Claude panel uses.
 // Both processes open the same file. WAL mode plus a busy timeout lets them
 // read and write at the same time, and every change runs in transaction()
 // so one process never overwrites what another just wrote.
@@ -12,7 +12,7 @@ import { backupDatabase } from './backup.js';
 const require = createRequire(import.meta.url);
 
 // node:sqlite prints an ExperimentalWarning on load. It is harmless, but it
-// clutters the terminal and Claude Desktop's MCP log, so filter just that one.
+// clutters the terminal and Claude Code's MCP log, so filter just that one.
 function loadSqlite() {
   const original = process.emitWarning;
   process.emitWarning = function (warning, ...rest) {
@@ -262,7 +262,7 @@ function schemaVersion(db) {
 
 function migrate(db) {
   if (schemaVersion(db) >= MIGRATIONS.length) return;
-  // After an update the app and Claude Desktop's MCP server can open the old
+  // After an update the app and the panel's tool server can open the old
   // database at the same moment. Each upgrade step must run once, so take the
   // write lock first and read the version again under it. A process that waited
   // finds the work done and goes on.
@@ -339,7 +339,7 @@ export function openDb(file = defaultDbPath()) {
  * Runs fn inside a transaction. node:sqlite has no built-in helper for this.
  * BEGIN IMMEDIATE takes the write lock before fn reads anything, so a change
  * worked out from what fn read cannot be overwritten by another process (the
- * app, Claude Desktop and the in-app assistant all write to this file). Calls
+ * app and the panel's tool server both write to this file). Calls
  * nest: an inner one becomes a savepoint of the outer. fn must be synchronous.
  */
 export function transaction(db, fn) {

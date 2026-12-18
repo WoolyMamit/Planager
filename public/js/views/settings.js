@@ -1,13 +1,13 @@
 // Settings: how Compass looks, your name and a few general options first.
-// Then, under Claude (optional): the Ask Claude connection, how Claude plans,
-// the map of you (Claude's notes about you) and Claude Desktop. Your fixed
-// schedule and task hours live in Calendar, Routine.
+// Then, under Claude (optional): the Ask Claude connection, how Claude plans
+// and the map of you (Claude's notes about you). Your fixed schedule and task
+// hours live in Calendar, Routine.
 
 import { api } from '../api.js';
 import { openAssistant } from '../assistant.js';
 import { openBannerPicker } from '../pictures.js';
 import {
-  applyAppearance, copyText, fmtDate, fmtTime, html, onActions, openDialog, option, plural, raw, toast, toastError,
+  applyAppearance, fmtDate, fmtTime, html, onActions, openDialog, option, plural, raw, toast, toastError,
 } from '../ui.js';
 
 const THEMES = [
@@ -164,7 +164,7 @@ function mapCard(m) {
 }
 
 export async function render(root, { rerender, reloadSettings }) {
-  const [settings, claude, mapInfo] = await Promise.all([api.get('/api/settings'), api.get('/api/claude-setup'), api.get('/api/map')]);
+  const [settings, mapInfo] = await Promise.all([api.get('/api/settings'), api.get('/api/map')]);
   const look = settings.appearance;
   const p = settings.planning;
 
@@ -248,29 +248,7 @@ export async function render(root, { rerender, reloadSettings }) {
       <div class="row gap-s end"><button class="btn btn-primary" type="submit">Save</button></div>
     </form>
 
-    ${mapCard(mapInfo)}
-
-    <section class="card" id="claude">
-      <header class="card-head">
-        <h2>Claude Desktop <small class="muted">(optional)</small></h2>
-        <span class="badge ${claude.installed ? 'badge-ok' : 'badge-warn'}">${claude.installed ? 'Connected' : 'Not connected'}</span>
-      </header>
-      ${claude.error ? html`<p class="text-danger small">${claude.error}</p>` : ''}
-      ${claude.old_name
-        ? html`<p class="small">Claude Desktop still knows Compass by its old name, Planager. It keeps working. To use the new name, run <code>npm run setup-claude</code> and restart Claude Desktop. Claude asks permission for each tool again after that.</p>`
-        : ''}
-      <details>
-        <summary>How to plan from Claude Desktop</summary>
-        <ol class="steps">
-          <li>In a terminal in the Compass folder, run <code>npm run setup-claude</code>. It adds Compass to <code>${claude.config_path}</code> and backs up the old file.</li>
-          <li>Fully quit Claude Desktop (from the menu bar or tray) and open it again.</li>
-          <li>In a new chat, ask: “Use Compass to plan my week.” Claude asks permission the first time it uses each tool.</li>
-        </ol>
-        <p class="muted small">To edit the config by hand, merge this into <code>${claude.config_path}</code>:</p>
-        <pre class="code">${claude.snippet}</pre>
-        <button class="btn btn-small" type="button" data-action="copy-snippet">Copy</button>
-      </details>
-    </section>`);
+    ${mapCard(mapInfo)}`);
 
   const statusSlot = root.querySelector('.cc-status-slot');
   const showStatus = async (refresh = false) => {
@@ -315,7 +293,6 @@ export async function render(root, { rerender, reloadSettings }) {
   saveForm('map', (f) => ({ map: { folder: String(f.get('folder')).trim() } }), 'Map folder saved');
 
   onActions(root, {
-    'copy-snippet': () => copyText(claude.snippet),
     'cc-recheck': () => showStatus(true),
     'cc-open': () => openAssistant(),
     banner: () => openBannerPicker(settings.appearance.banner, async () => {

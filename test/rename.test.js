@@ -7,7 +7,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { claudeSetupInfo, installIntoClaudeConfig, MCP_ENTRY } from '../src/claude-config.js';
 import { deleteProject, getProject } from '../src/core/projects.js';
 import { getTask } from '../src/core/tasks.js';
 import { defaultDbPath, filesDir, MIGRATIONS, openDb } from '../src/db.js';
@@ -85,52 +84,6 @@ describe('goals become projects', () => {
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE '%goal%'").get().n, 0);
     } finally {
       db.close();
-    }
-  });
-});
-
-describe('Claude Desktop entry', () => {
-  const ours = { command: 'node', args: ['/Users/me/Planager/src/mcp.js'], env: { PLANAGER_DB: '/x.db' } };
-  const other = { command: 'python', args: ['server.py'] };
-
-  it('replaces the old "planager" entry and keeps other servers', () => {
-    const file = path.join(dir, 'cfg1', 'claude_desktop_config.json');
-    touch(file);
-    fs.writeFileSync(file, JSON.stringify({ mcpServers: { planager: ours, weather: other }, theme: 'dark' }));
-    const result = installIntoClaudeConfig('/data/compass.db', file);
-    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-    assert.equal(result.replaced_old, true);
-    assert.deepEqual(Object.keys(config.mcpServers).sort(), ['compass', 'weather']);
-    assert.deepEqual(config.mcpServers.compass.args, [MCP_ENTRY]);
-    assert.equal(config.mcpServers.compass.env.COMPASS_DB, '/data/compass.db');
-    assert.equal(config.theme, 'dark');
-    assert.ok(fs.existsSync(result.backup));
-  });
-
-  it('leaves a "planager" entry alone if it is some other program', () => {
-    const file = path.join(dir, 'cfg2', 'claude_desktop_config.json');
-    touch(file);
-    fs.writeFileSync(file, JSON.stringify({ mcpServers: { planager: other } }));
-    const result = installIntoClaudeConfig('/data/compass.db', file);
-    assert.equal(result.replaced_old, false);
-    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers).sort(), ['compass', 'planager']);
-  });
-
-  it('reports a setup from before the rename as working, under the old name', () => {
-    const saved = process.env.XDG_CONFIG_HOME;
-    process.env.XDG_CONFIG_HOME = path.join(dir, 'xdg');
-    try {
-      const file = path.join(dir, 'xdg', 'Claude', 'claude_desktop_config.json');
-      touch(file);
-      fs.writeFileSync(file, JSON.stringify({ mcpServers: { planager: { ...ours, args: [MCP_ENTRY] } } }));
-      const info = claudeSetupInfo('/data/compass.db');
-      if (process.platform === 'linux') {
-        assert.equal(info.installed, true);
-        assert.equal(info.old_name, true);
-      }
-    } finally {
-      if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
-      else process.env.XDG_CONFIG_HOME = saved;
     }
   });
 });

@@ -7,7 +7,6 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { backupDatabase } from './backup.js';
-import { claudeConfigPath, LEGACY_SERVER_NAME, SERVER_NAME } from './claude-config.js';
 import { defaultDbPath, openDb } from './db.js';
 
 /** A reason to stop that the person can act on. Printed without a stack trace. */
@@ -30,14 +29,7 @@ async function appRunning(port) {
   }
 }
 
-function claudeDesktopUsesCompass() {
-  try {
-    const servers = JSON.parse(fs.readFileSync(claudeConfigPath(), 'utf8')).mcpServers ?? {};
-    return SERVER_NAME in servers || LEGACY_SERVER_NAME in servers;
-  } catch {
-    return false;
-  }
-}
+
 
 export async function runUpdate({
   repoDir,
@@ -55,7 +47,7 @@ export async function runUpdate({
     );
   }
   if (await appRunning(port)) {
-    throw new UpdateStop('Compass is running. Stop it first (Ctrl+C in the terminal running it), then run npm run update again.');
+    throw new UpdateStop('Compass is open. Quit it first (close its window, or press Ctrl+C where npm run serve is running), then run npm run update again.');
   }
 
   log('Checking GitHub for a newer version.');
@@ -117,7 +109,6 @@ export async function runUpdate({
 
   const commits = git('log', '--oneline', '--no-decorate', '-n', '20', `${from}..${to}`).out;
   log(`\nUpdated. What changed:\n${commits.split('\n').map((l) => `  ${l.slice(l.indexOf(' ') + 1)}`).join('\n')}`);
-  log('\nStart Compass with: npm start');
-  if (claudeDesktopUsesCompass()) log('Claude Desktop uses Compass: fully quit it (not just the window) and reopen it so it picks up the new version.');
+  log('\nOpen Compass with: npm start');
   return { updated: true, from, to, backup, installed: needInstall };
 }
