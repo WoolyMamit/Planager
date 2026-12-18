@@ -17,9 +17,15 @@ const THEMES = [
 const MODELS = [['', 'Claude Code default'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku (fastest, lightest on limits)']];
 const WEB_MODES = [['budget', 'Budget estimates only'], ['always', 'Every message'], ['off', 'Never']];
 
-const AUTH_LABEL = { oauth_token: 'with your Claude account', 'claude.ai': 'with your Claude account', api_key: 'with an API key (billed per use)' };
+const AUTH_LABEL = {
+  oauth_token: 'with your Claude account',
+  'claude.ai': 'with your Claude account',
+  api_key: 'with an API key (billed per use)',
+  api_key_helper: 'with an API key helper (billed per use)',
+  third_party: 'through a cloud account (billed there)',
+};
 
-const isReady = (st) => st && st.installed && st.logged_in;
+const isReady = (st) => st && st.installed && st.logged_in && st.subscription;
 
 function setupSteps() {
   return html`
@@ -28,12 +34,18 @@ function setupSteps() {
       <li>In a terminal, run <code>claude auth login</code> and pick your Claude account (Pro or Max), not the Console option. Check with <code>claude auth status --text</code>.</li>
       <li>Press <strong>Check again</strong>, then open <strong>Ask Claude</strong> in the sidebar or press <strong>C</strong>.</li>
     </ol>
-    <p class="muted small">Planager removes <code>ANTHROPIC_API_KEY</code> and <code>ANTHROPIC_AUTH_TOKEN</code> from Claude Code's environment, so it always uses your subscription sign-in.</p>`;
+    <p class="muted small">Planager only starts Claude when Claude Code is signed in with your Claude subscription, so the panel uses your plan's limits and is never billed per use. It also keeps API keys and cloud account settings in your environment away from Claude Code.</p>`;
 }
 
 function claudeCodeStatus(st) {
   if (!st) return html`<p class="muted small">Checking Claude Code...</p>`;
-  const badge = !st.installed ? ['badge-warn', 'Not found'] : !st.logged_in ? ['badge-warn', 'Not signed in'] : ['badge-ok', 'Ready'];
+  const badge = !st.installed
+    ? ['badge-warn', 'Not found']
+    : !st.logged_in
+      ? ['badge-warn', 'Not signed in']
+      : !st.subscription
+        ? ['badge-warn', 'Not your subscription']
+        : ['badge-ok', 'Ready'];
   return html`
     <p><span class="badge ${badge[0]}">${badge[1]}</span>
       ${st.installed ? html` <span class="muted small">Claude Code ${st.version ?? ''}${st.logged_in ? `, signed in ${AUTH_LABEL[st.auth_method] ?? ''}` : ''}</span>` : ''}</p>

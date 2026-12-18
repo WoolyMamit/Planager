@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Assistant, childEnv, defaultWorkDir, findClaude } from '../src/assistant.js';
+import { Assistant, billingProblem, childEnv, defaultWorkDir, findClaude } from '../src/assistant.js';
 import { UserError } from '../src/core/errors.js';
 import { updateSettings } from '../src/core/settings.js';
 import { openDb } from '../src/db.js';
@@ -65,8 +65,10 @@ describe('finding Claude Code', () => {
     assert.equal(findClaude({ env: { PATH: bin }, home: dir }), path.join(bin, name));
   });
 
-  it('keeps API keys out of the child environment', () => {
-    const env = childEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'x', ANTHROPIC_AUTH_TOKEN: 'y', OTHER: 'z' });
+  it('keeps API keys and cloud provider switches out of the child environment', () => {
+    const env = childEnv({
+      PATH: '/bin', ANTHROPIC_API_KEY: 'x', ANTHROPIC_AUTH_TOKEN: 'y', CLAUDE_CODE_USE_BEDROCK: '1', claude_code_use_vertex: '1', OTHER: 'z',
+    });
     assert.deepEqual(env, { PATH: '/bin', OTHER: 'z' });
   });
 
@@ -103,6 +105,75 @@ describe('status', () => {
     const s = await assistant.status({ refresh: true });
     assert.equal(s.installed, false);
     assert.match(s.problem, /No runnable file/);
+  });
+});
+
+describe('billing', () => {
+  const sub = { api_provider: 'firstParty' };
+  it('accepts only a Claude subscription sign-in', () => {
+    assert.equal(billingProblem({ ...sub, auth_method: 'claude.ai' }), null);
+    assert.equal(billingProblem({ ...sub, auth_method: 'oauth_token' }), null);
+    // A stored Console key that is not in use does not count against it.
+    assert.equal(billingProblem({ ...sub, auth_method: 'oauth_token', api_key_source: '/login managed key' }), null);
+  });
+
+  it('refuses keys, cloud providers and anything it does not know', () => {
+    assert.match(billingProblem({ ...sub, auth_method: 'api_key', api_key_source: 'ANTHROPIC_API_KEY' }), /API key .*settings\.json/);
+    assert.match(billingProblem({ ...sub, auth_method: 'api_key', api_key_source: '/login managed key' }), /Console account/);
+    assert.match(billingProblem({ ...sub, auth_method: 'api_key_helper' }), /apiKeyHelper/);
+    assert.match(billingProblem({ auth_method: 'third_party', api_provider: 'bedrock' }), /Amazon Bedrock/);
+    assert.match(billingProblem({ auth_method: 'claude.ai', api_provider: 'vertex' }), /Google Cloud/);
+    assert.match(billingProblem({ ...sub, auth_method: 'something_new' }), /cannot confirm/);
+    assert.match(billingProblem({ auth_method: 'claude.ai' }), /did not say which account/);
+    assert.match(billingProblem({}), /will not start Claude/);
+  });
+
+  it('reports a sign-in that bills per use as a problem', async () => {
+    const s = await makeAssistant({ FAKE_AUTH_METHOD: 'api_key', FAKE_API_KEY_SOURCE: 'ANTHROPIC_API_KEY' }).status();
+    assert.equal(s.logged_in, true);
+    assert.equal(s.subscription, false);
+    assert.match(s.problem, /API key/);
+    const ok = await assistant.status();
+    assert.equal(ok.subscription, true);
+  });
+
+  it('never starts a run that would bill an API key or a cloud account', async () => {
+    for (const env of [
+      { FAKE_AUTH_METHOD: 'api_key', FAKE_API_KEY_SOURCE: 'ANTHROPIC_API_KEY' },
+      { FAKE_AUTH_METHOD: 'api_key_helper' },
+      { FAKE_AUTH_METHOD: 'third_party', FAKE_API_PROVIDER: 'bedrock' },
+      { FAKE_AUTH_METHOD: 'brand_new_method' },
+    ]) {
+      const a = makeAssistant(env);
+      const first = a.start({ prompt: 'plan please' });
+      const queued = a.start({ prompt: 'and this' });
+      for (const id of [first.id, queued.id]) {
+        const run = await waitFor(id, a);
+        assert.equal(run.status, 'error', JSON.stringify(env));
+        assert.match(run.events.at(-1).text, /will not start Claude/);
+      }
+    }
+    assert.ok(!fs.existsSync(log), 'Claude Code was never run with a prompt');
+  });
+
+  it('stops a run whose first message shows an API key, before it answers', async () => {
+    const a = makeAssistant({ FAKE_INIT_KEY_SOURCE: 'ANTHROPIC_API_KEY' });
+    const started = Date.now();
+    const run = await waitFor(a.start({ prompt: 'plan please' }).id, a);
+    assert.equal(run.status, 'error');
+    assert.match(run.events.at(-1).text, /^Stopped\. Claude Code found an Anthropic API key/);
+    assert.equal(textOf(run), '');
+    assert.ok(Date.now() - started < 4000, 'stopped right away, not after the fake would have answered');
+    // The next run checks the sign-in afresh.
+    assert.equal(a.statusCache, null);
+  });
+
+  it('honors a cancel that arrives while the sign-in is being checked', async () => {
+    const run = assistant.start({ prompt: 'plan please' });
+    assistant.cancel(run.id);
+    const done = await waitFor(run.id);
+    assert.equal(done.status, 'cancelled');
+    assert.ok(!fs.existsSync(log), 'Claude Code was never run with a prompt');
   });
 });
 

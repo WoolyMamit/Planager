@@ -32,8 +32,50 @@ const MAX_QUEUE = 10;
 const SESSION_ID = /^[\w-]{1,128}$/;
 
 // Removed from Claude Code's environment so it signs in with your Claude
-// subscription instead of quietly billing an API key set for something else.
-export const STRIPPED_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+// subscription instead of quietly billing an API key or a cloud account
+// (Amazon, Google, Microsoft) set up for something else.
+export const STRIPPED_ENV = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CODE_USE_MANTLE',
+  'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+  'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
+];
+
+// Sign-in methods "claude auth status" reports for a Claude subscription. Any
+// other method, including one this version of Planager has never seen, is
+// refused, so a run is never billed per use.
+const SUBSCRIPTION_AUTH = ['claude.ai', 'oauth_token'];
+// Key sources in a run's first message that always win over a subscription.
+const OVERRIDING_KEY_SOURCES = ['ANTHROPIC_API_KEY', 'apiKeyHelper'];
+const PROVIDERS = { bedrock: 'Amazon Bedrock', vertex: 'Google Cloud', foundry: 'Microsoft Foundry' };
+const RELOGIN = 'Run "claude auth login" in a terminal and choose your Claude account.';
+
+/**
+ * Why Claude Code, signed in as described, would not use your Claude
+ * subscription. Null when it would. Takes the fields status() reports.
+ */
+export function billingProblem({ auth_method: method, api_provider: provider, api_key_source: source } = {}) {
+  if (SUBSCRIPTION_AUTH.includes(method) && provider === 'firstParty') return null;
+  const lead = 'Planager will not start Claude';
+  if (provider && provider !== 'firstParty') {
+    return `${lead}: Claude Code is set up to use ${PROVIDERS[provider] ?? provider}, which bills that account instead of your Claude subscription. Remove that setting from ~/.claude/settings.json.`;
+  }
+  if (method === 'api_key' && source === '/login managed key') {
+    return `${lead}: Claude Code is signed in with an Anthropic Console account, which is billed per use. ${RELOGIN}`;
+  }
+  if (method === 'api_key') {
+    return `${lead}: Claude Code found an Anthropic API key in its settings and would bill it per use instead of your Claude subscription. Remove ANTHROPIC_API_KEY from the "env" section of ~/.claude/settings.json.`;
+  }
+  if (method === 'api_key_helper') {
+    return `${lead}: Claude Code's settings have an apiKeyHelper, so it would bill an API key per use instead of your Claude subscription. Remove apiKeyHelper from ~/.claude/settings.json.`;
+  }
+  if (!provider) return `${lead}: Claude Code did not say which account it bills. Update it with "claude update", then check again.`;
+  return `${lead}: Claude Code reports the sign-in "${method}", which Planager cannot confirm is your Claude subscription. ${RELOGIN}`;
+}
 
 const TOOL_LABELS = {
   get_planner_context: () => 'Check today and your settings',
@@ -204,7 +246,10 @@ export class Assistant {
     if (!refresh && this.statusCache && Date.now() - this.statusCache.at < STATUS_TTL_MS) return this.statusCache.value;
     const { claude_path: configured, model } = this.settings();
     const file = this.locate();
-    const value = { installed: !!file, path: file, configured_path: configured, model, version: null, logged_in: false, auth_method: null, problem: null };
+    const value = {
+      installed: !!file, path: file, configured_path: configured, model, version: null,
+      logged_in: false, auth_method: null, api_provider: null, api_key_source: null, subscription: false, problem: null,
+    };
     if (!file) {
       value.problem = configured
         ? `No runnable file at ${configured}. Fix the path or clear it to search automatically.`
@@ -221,10 +266,15 @@ export class Assistant {
           value.logged_in = !!info.loggedIn;
           value.auth_method = info.authMethod ?? null;
           value.api_provider = info.apiProvider ?? null;
+          value.api_key_source = info.apiKeySource ?? null;
         } catch {
           value.logged_in = false;
         }
         if (!value.logged_in) value.problem = 'Claude Code is installed but not signed in. Run "claude auth login" in a terminal.';
+        else {
+          value.problem = billingProblem(value);
+          value.subscription = !value.problem;
+        }
       }
     }
     this.statusCache = { at: Date.now(), value };
@@ -367,6 +417,23 @@ export class Assistant {
       this.fail(run, 'Claude Code was not found. Install it, or set its path in Settings.');
       return;
     }
+    // Hold the slot while the sign-in is checked, so nothing else starts and a
+    // cancel in the meantime is honored. Then start only on the subscription.
+    const active = { run, child: null, cancelled: false, timedOut: false, blocked: null, stderr: '', timer: null };
+    this.active = active;
+    this.status().then(
+      (st) => {
+        if (this.active !== active) return;
+        if (active.cancelled) return this.finish(active, {});
+        if (!st.installed || !st.logged_in || !st.subscription) return this.finish(active, { failure: st.problem ?? 'Claude Code is not ready.' });
+        this.spawnRun(active, file, text);
+      },
+      (err) => this.finish(active, { failure: `Could not check Claude Code's sign-in: ${err.message}` }),
+    );
+  }
+
+  spawnRun(active, file, text) {
+    const { run } = active;
     const { model } = this.settings();
     run.model = model || null;
     run.session_id = this.conversation.session_id;
@@ -375,11 +442,10 @@ export class Assistant {
     try {
       child = spawn(command, args, { cwd: this.workDir, env: childEnv(this.env), shell, windowsHide: true });
     } catch (err) {
-      this.fail(run, `Could not start Claude Code: ${err.message}`);
+      this.finish(active, { failure: `Could not start Claude Code: ${err.message}` });
       return;
     }
-    this.active = { run, child, cancelled: false, timedOut: false, stderr: '', timer: null };
-    const active = this.active;
+    active.child = child;
     active.timer = setTimeout(() => {
       this.push(run, { type: 'error', text: `Stopped after ${Math.round(this.timeoutMs / 60000)} minutes without finishing.` });
       active.timedOut = true;
@@ -397,7 +463,7 @@ export class Assistant {
       }
       if (!event || typeof event !== 'object') return;
       try {
-        this.handle(run, event, state);
+        this.handle(run, event, state, active);
       } catch (err) {
         console.error('[planager] could not read a Claude Code event:', err);
       }
@@ -414,10 +480,19 @@ export class Assistant {
     child.stdin.end(text);
   }
 
-  handle(run, e, state) {
+  handle(run, e, state, active) {
     switch (e.type) {
       case 'system':
         if (e.subtype === 'init') {
+          // Second line of defense: the sign-in check passed, but Claude Code
+          // started with a key that wins over the subscription (added since).
+          if (OVERRIDING_KEY_SOURCES.includes(e.apiKeySource) && active && !active.blocked) {
+            const method = e.apiKeySource === 'apiKeyHelper' ? 'api_key_helper' : 'api_key';
+            active.blocked = `Stopped. ${billingProblem({ auth_method: method, api_provider: 'firstParty', api_key_source: e.apiKeySource }).replace(/^Planager will not start Claude: /, '')} At most its first request reached that key.`;
+            this.statusCache = null;
+            this.kill(active);
+            break;
+          }
           if (typeof e.session_id === 'string' && SESSION_ID.test(e.session_id)) run.session_id = e.session_id;
           if (run.session_id && this.conversation.run_ids.includes(run.id)) this.conversation.session_id = run.session_id;
           run.model = e.model ?? run.model;
@@ -516,6 +591,9 @@ export class Assistant {
       run.status = 'cancelled';
     } else if (active.timedOut) {
       run.status = 'error';
+    } else if (active.blocked) {
+      this.push(run, { type: 'error', text: active.blocked });
+      run.status = 'error';
     } else if (failure) {
       this.push(run, { type: 'error', text: failure });
       run.status = 'error';
@@ -534,7 +612,7 @@ export class Assistant {
 
   kill(active) {
     const { child } = active;
-    if (child.exitCode !== null || child.signalCode !== null) return;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
     if (process.platform === 'win32') {
       // Kill the whole tree: with a .cmd launcher the direct child is cmd.exe.
       spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }).on('error', () => child.kill());

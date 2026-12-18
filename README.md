@@ -112,9 +112,11 @@ What Claude can and cannot do from the panel:
 
 Billing and limits:
 
-- Planager removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from Claude Code's environment, so a key you set for other work cannot quietly turn panel messages into API charges. Claude Code then uses your subscription sign-in.
+- **The panel only runs on your subscription.** Before each message Planager asks Claude Code how it is signed in, and it refuses to start Claude unless the answer is your Claude account. An API key (in your environment or in Claude Code's own `~/.claude/settings.json`), an `apiKeyHelper`, a Console sign-in, Amazon Bedrock, Google Cloud or Microsoft Foundry are all refused, and so is any sign-in Planager does not recognize. Settings and the panel say which one it found and how to fix it.
+- As a second check, if a run starts with an API key anyway (one added in the half minute since the last check), Planager stops it the moment Claude Code reports the key. At most that run's first request reaches the key.
+- Planager also removes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and the cloud provider switches (`CLAUDE_CODE_USE_BEDROCK` and the like) from Claude Code's environment, so settings meant for other work do not get in the way.
 - Messages count toward your plan's usage limits, the same as using Claude Code in a terminal. A full "plan my week" run is roughly 10 to 15 tool calls. Pick **Haiku** in Settings if you want planning to use the least of your limits, or Sonnet/Opus for better plans.
-- If you signed Claude Code in with the Console option, panel messages are billed to that Console account. `claude auth status --text` tells you which one you are using.
+- Planager cannot see your claude.ai billing settings. If you turned on **extra usage** there (Settings, Usage), messages past your limits are billed at API rates like any other Claude use. Leave it off, or set a monthly cap there.
 
 Troubleshooting:
 

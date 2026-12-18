@@ -8,6 +8,9 @@
 //   anything else: one tool call, then a short answer
 // FAKE_CLAUDE_LOG, if set, gets one JSON line per run: the args and whether an
 // API key reached the process.
+// FAKE_AUTH_METHOD, FAKE_API_PROVIDER and FAKE_API_KEY_SOURCE change what
+// "auth status" reports. FAKE_INIT_KEY_SOURCE puts an apiKeySource in the
+// run's first message, the way a real run started on an API key does.
 
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -21,7 +24,12 @@ if (args[0] === '--version') {
 }
 if (args[0] === 'auth' && args[1] === 'status') {
   const loggedIn = !process.env.FAKE_CLAUDE_LOGGED_OUT;
-  console.log(JSON.stringify({ loggedIn, authMethod: loggedIn ? 'claude.ai' : 'none', apiProvider: 'firstParty' }));
+  console.log(JSON.stringify({
+    loggedIn,
+    authMethod: loggedIn ? (process.env.FAKE_AUTH_METHOD ?? 'claude.ai') : 'none',
+    apiProvider: process.env.FAKE_API_PROVIDER ?? 'firstParty',
+    ...(process.env.FAKE_API_KEY_SOURCE ? { apiKeySource: process.env.FAKE_API_KEY_SOURCE } : {}),
+  }));
   process.exit(loggedIn ? 0 : 1);
 }
 
@@ -40,7 +48,12 @@ if (process.env.FAKE_CLAUDE_LOG) {
 }
 
 const sessionId = flag('--resume') ?? randomUUID();
-out({ type: 'system', subtype: 'init', session_id: sessionId, model: flag('--model') ?? 'claude-test', mcp_servers: [{ name: 'planager', status: 'connected' }] });
+out({
+  type: 'system', subtype: 'init', session_id: sessionId, model: flag('--model') ?? 'claude-test',
+  apiKeySource: process.env.FAKE_INIT_KEY_SOURCE ?? 'none', mcp_servers: [{ name: 'planager', status: 'connected' }],
+});
+// A real run would now call the API. Give the parent time to stop us first.
+if (process.env.FAKE_INIT_KEY_SOURCE) await new Promise((r) => setTimeout(r, 5000));
 
 function message(id, blocks) {
   out({ type: 'stream_event', event: { type: 'message_start', message: { id, role: 'assistant', content: [] } } });
