@@ -1,62 +1,77 @@
-// What Compass sounds like: the sea of the era you use, things heard across it
-// now and then, and a small sound under each press, page and dialog. All of it
-// follows the theme and the time of day. The sounds are made by art/sound.py.
+// What Compass sounds like: the ship of the era you use, close by, a very quiet
+// sea under her, things heard across the water now and then, and a small sound
+// under each press, page and dialog. All of it follows the theme and the time
+// of day. The sounds are made by art/sound.py.
 //
-// Two loops of different length play together, so they never line up the same
-// way twice. The Overview is out on deck. The other pages are below: the same
-// sea, softer and duller.
+// The ship is what you hear: a creak or a lap of water every few seconds, each
+// one a separate sound, so it never settles into noise or repeats. Wood creaks,
+// steel does not. The Overview is out on deck. The other pages are below: the
+// ship as near as before, the sea farther off.
 
 import { eraOf, SKIES, skyFor } from './sea.js';
 
 /** Interface sounds, and how many versions of each there are for every era. */
 export const CUES = { press: 3, toggle: 1, page: 3, open: 1, close: 1, done: 1, error: 1 };
+/** The ship's own sounds, close by, and how many versions of each there are. */
+export const NEAR = { creak: 8, timber: 8, rope: 4, knock: 4, lap: 8, canvas: 2, bubbles: 4, clink: 4, hull: 3 };
 /** Far-off sounds, and how many versions of each there are. */
-export const FAR = { gull: 5, songbird: 3, owl: 3, timber: 4, rope: 3, chain: 2, fish: 3, church: 3, shipbell: 3, buoy: 2, foghorn: 2, liner: 2, bubbles: 3, whale: 3, sonar: 2, morse: 3, dial: 2 };
+export const FAR = { gull: 5, songbird: 3, owl: 3, chain: 2, fish: 3, church: 3, shipbell: 3, buoy: 2, foghorn: 2, liner: 2, horn: 2, whale: 3, sonar: 2, morse: 3, dial: 2 };
 
-/** What can be heard in each era at each time of day, and how likely each is. */
+/** What each ship does by herself, how likely each is, and the seconds between. */
+export const SHIPS = {
+  caravel: { wooden: true, every: [1.6, 4.6], sounds: { creak: 6, lap: 4, rope: 1, knock: 1 } },
+  tallship: { wooden: true, every: [1.4, 4.2], sounds: { timber: 6, creak: 2, rope: 2, lap: 2, knock: 2, canvas: 1 } },
+  steamship: { wooden: false, every: [2.4, 6], sounds: { lap: 4, bubbles: 3, hull: 1 } },
+  radar: { wooden: false, every: [3, 7], sounds: { lap: 4, clink: 3, hull: 1 } },
+  satellite: { wooden: false, every: [3, 7.5], sounds: { lap: 4, clink: 2, hull: 1 } },
+};
+
+/** What can be heard across the water in each era at each time of day, and how likely each is. */
 export const HEARD = {
   caravel: {
-    dawn: { songbird: 4, church: 2, gull: 1, timber: 1 },
-    day: { gull: 4, timber: 2, rope: 1, fish: 1 },
-    dusk: { church: 3, timber: 2, gull: 1, fish: 1 },
-    night: { owl: 4, timber: 2, fish: 1 },
+    dawn: { songbird: 4, church: 2, gull: 1 },
+    day: { gull: 4, church: 1, fish: 1 },
+    dusk: { church: 3, gull: 1, fish: 1 },
+    night: { owl: 4, fish: 1 },
   },
   tallship: {
-    dawn: { shipbell: 2, gull: 3, timber: 2 },
-    day: { gull: 3, rope: 2, timber: 2, chain: 1 },
-    dusk: { shipbell: 3, timber: 3, rope: 1, gull: 1 },
-    night: { timber: 4, shipbell: 2, buoy: 1 },
+    dawn: { shipbell: 2, gull: 3 },
+    day: { gull: 4, shipbell: 1, chain: 1 },
+    dusk: { shipbell: 3, gull: 1, chain: 1 },
+    night: { shipbell: 3, buoy: 1, fish: 1 },
   },
   steamship: {
-    dawn: { bubbles: 3, gull: 2, buoy: 1 },
-    day: { bubbles: 3, gull: 2, whale: 1, liner: 1 },
-    dusk: { liner: 2, bubbles: 2, buoy: 1, whale: 1 },
-    night: { whale: 4, bubbles: 2, foghorn: 1 },
+    dawn: { gull: 3, buoy: 1 },
+    day: { gull: 3, liner: 1, fish: 1 },
+    dusk: { liner: 2, buoy: 1, gull: 1 },
+    night: { whale: 3, foghorn: 1, buoy: 1 },
   },
   radar: {
     dawn: { morse: 3, gull: 2, dial: 1 },
     day: { morse: 3, gull: 2, dial: 2, sonar: 1 },
-    dusk: { sonar: 2, dial: 2, morse: 1, foghorn: 1 },
+    dusk: { sonar: 2, dial: 2, morse: 1, horn: 1 },
     night: { sonar: 4, morse: 1, foghorn: 1, dial: 1 },
   },
   satellite: {
     dawn: { gull: 3, fish: 1, buoy: 1 },
-    day: { gull: 4, fish: 2 },
-    dusk: { buoy: 2, gull: 1, foghorn: 1 },
-    night: { buoy: 2, whale: 2, foghorn: 1 },
+    day: { gull: 4, horn: 1, fish: 1 },
+    dusk: { horn: 1, buoy: 2, gull: 1 },
+    night: { buoy: 2, foghorn: 1, whale: 1 },
   },
 };
 
-// sea: how loud it is. tone: hertz above which it is muffled. every: seconds
-// between far-off sounds. rate, cue and level are for the interface: how high
-// it sounds, how bright and how loud. Night is two semitones down, and hushed.
+// sea: how loud it is. tone: hertz above which it is muffled. pace: how much
+// longer the ship waits between one creak and the next, and ship: how loud she
+// is. every: seconds between far-off sounds. rate, cue and level are for the
+// interface: how high it sounds, how bright and how loud. Night is two
+// semitones down, and hushed.
 export const TIMES = {
-  dawn: { sea: 0.7, tone: 5200, every: [12, 30], rate: 1.06, cue: 9000, level: 0.9 },
-  day: { sea: 1, tone: 9000, every: [15, 38], rate: 1, cue: 12000, level: 1 },
-  dusk: { sea: 0.85, tone: 3400, every: [16, 40], rate: 0.944, cue: 4200, level: 0.85 },
-  night: { sea: 0.6, tone: 1700, every: [20, 50], rate: 0.89, cue: 2400, level: 0.6 },
+  dawn: { sea: 0.7, tone: 5200, pace: 1.15, ship: 0.85, every: [18, 42], rate: 1.06, cue: 9000, level: 0.9 },
+  day: { sea: 1, tone: 9000, pace: 1, ship: 1, every: [20, 50], rate: 1, cue: 12000, level: 1 },
+  dusk: { sea: 0.85, tone: 3400, pace: 1.1, ship: 0.95, every: [20, 50], rate: 0.944, cue: 4200, level: 0.85 },
+  night: { sea: 0.55, tone: 1700, pace: 1.5, ship: 0.75, every: [25, 60], rate: 0.89, cue: 2400, level: 0.6 },
 };
-const BELOW = { sea: 0.55, tone: 1500 };
+const BELOW = { sea: 0.5, tone: 1500 };
 const OPEN_AIR = { sea: 1, tone: 16000 };
 
 const OVERLAP = 0.5; // TAIL in art/sound.py: how much longer a loop's file is than the loop
@@ -98,11 +113,13 @@ function build() {
     return f;
   };
   const ambience = gain(0, ctx.destination);
-  const deck = muffle(ambience);
+  const ship = gain(1, ambience);
+  const outside = gain(1, ambience);
+  const deck = muffle(outside);
   const sea = gain(1, deck);
   const sky = muffle(sea);
   const effects = gain(gainOf(set.effects), ctx.destination);
-  return { ctx, ambience, deck, sea, sky, effects, voice: muffle(effects), loops: [], cues: null, era: null, loading: null, hello: false, timer: null, nap: null, far: null };
+  return { ctx, ambience, ship, outside, deck, sea, sky, effects, voice: muffle(effects), loops: [], cues: null, era: null, loading: null, hello: false, timer: null, creak: null, nap: null, last: {}, side: 1 };
 }
 
 async function load(name, ctx) {
@@ -140,7 +157,9 @@ function tune(seconds = 2) {
   go(rig.sky.frequency, t.tone);
   go(rig.deck.frequency, at.tone);
   go(rig.sea.gain, t.sea);
-  go(rig.ambience.gain, wantsSea() ? gainOf(set.ambience) * at.sea : 0);
+  go(rig.outside.gain, at.sea);
+  go(rig.ship.gain, t.ship);
+  go(rig.ambience.gain, wantsSea() ? gainOf(set.ambience) : 0);
   go(rig.effects.gain, gainOf(set.effects) * t.level, 0.1);
   go(rig.voice.frequency, t.cue, 0.1);
 }
@@ -207,6 +226,23 @@ export function pick(weights, last, roll = Math.random()) {
   return names.find((n) => (at -= weights[n]) < 0) ?? names.at(-1);
 }
 
+/** Plays one version of a sound at a random strength. pan: -1 left to 1 right. Resolves to its length. */
+async function sound(r, folder, name, versions, to, pan) {
+  const buffer = await loadAmbience(`${folder}/${name}-${1 + Math.floor(Math.random() * versions)}`);
+  if (rig !== r || !wantsSea()) return 0;
+  const { ctx } = r;
+  const src = ctx.createBufferSource();
+  const vol = ctx.createGain();
+  const side = ctx.createStereoPanner();
+  src.buffer = buffer;
+  src.playbackRate.value = between(0.94, 1.06);
+  vol.gain.value = between(0.5, 1);
+  side.pan.value = pan;
+  src.connect(vol).connect(side).connect(to);
+  src.start();
+  return buffer.duration;
+}
+
 function listenAgain(wait) {
   clearTimeout(rig.timer);
   rig.timer = setTimeout(faroff, wait * 1000);
@@ -216,27 +252,26 @@ async function faroff() {
   const r = rig;
   if (!r || !wantsSea()) return;
   const sky = skyNow();
-  const name = pick(HEARD[r.era ?? era][sky], r.far);
+  r.last.far = pick(HEARD[r.era ?? era][sky], r.last.far);
   let wait = between(...TIMES[sky].every);
-  try {
-    const buffer = await loadAmbience(`far/${name}-${1 + Math.floor(Math.random() * FAR[name])}`);
+  // One sound missing is not worth a word, here and below.
+  wait += await sound(r, 'far', r.last.far, FAR[r.last.far], r.deck, between(-0.7, 0.7)).catch(() => 0);
+  if (rig === r) listenAgain(wait);
+}
+
+/** The ship works as she rolls: now on one side of you, now on the other. */
+function creakAgain(wait) {
+  const r = rig;
+  clearTimeout(r.creak);
+  r.creak = setTimeout(async () => {
     if (rig !== r || !wantsSea()) return;
-    r.far = name;
-    const { ctx } = r;
-    const src = ctx.createBufferSource();
-    const vol = ctx.createGain();
-    const pan = ctx.createStereoPanner();
-    src.buffer = buffer;
-    src.playbackRate.value = between(0.96, 1.04);
-    vol.gain.value = between(0.55, 1);
-    pan.pan.value = between(-0.7, 0.7);
-    src.connect(vol).connect(pan).connect(r.deck);
-    src.start();
-    wait += buffer.duration;
-  } catch {
-    // one sound missing is not worth a word
-  }
-  listenAgain(wait);
+    const { sounds, every } = SHIPS[r.era ?? era];
+    const name = pick(sounds, Math.random() < 0.5 ? r.last.near : null); // two creaks running are fine, three rarely
+    r.last.near = name;
+    r.side = -r.side;
+    await sound(r, 'near', name, NEAR[name], r.ship, r.side * between(0.1, 0.65)).catch(() => 0);
+    if (rig === r) creakAgain(between(...every) * TIMES[skyNow()].pace);
+  }, wait * 1000);
 }
 
 // ---------- the interface ----------
@@ -303,9 +338,11 @@ function settle(seconds) {
   if (wantsSea()) {
     wake();
     moveTo(era).catch(() => {});
-    listenAgain(between(3, 7));
+    creakAgain(between(0.8, 2));
+    listenAgain(between(5, 10));
   } else {
     clearTimeout(rig.timer);
+    clearTimeout(rig.creak);
     rest();
   }
 }
@@ -331,8 +368,9 @@ export function applySound({ sound, appearance }) {
   paint();
   if (!set.on) {
     if (!rig) return;
-    const { ctx, timer, nap } = rig;
+    const { ctx, timer, creak, nap } = rig;
     clearTimeout(timer);
+    clearTimeout(creak);
     clearTimeout(nap);
     rig.ambience.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
     rig = null;

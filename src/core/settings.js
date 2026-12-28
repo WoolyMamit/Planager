@@ -52,11 +52,11 @@ export const DEFAULT_SETTINGS = {
     banner: '',
   },
   // What Compass sounds like. The sounds themselves follow the theme and the
-  // time of day. Volumes are 0 to 100. away: the sea goes on while you use
+  // time of day. Volumes are 0 to 100. away: the ship goes on while you use
   // other windows.
   sound: {
     on: true,
-    ambience: 50,
+    ambience: 60,
     effects: 60,
     away: false,
   },

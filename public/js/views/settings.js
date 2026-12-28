@@ -190,11 +190,11 @@ export async function render(root, { rerender, reloadSettings }) {
       <header class="card-head"><h2>Sound</h2></header>
       <label class="check"><input type="checkbox" name="on" ${heard.on ? raw('checked') : ''} /> Sound on <small class="muted">(M, or Sound at the top)</small></label>
       <fieldset class="sound-set" ${heard.on ? '' : raw('disabled')}>
-        <label class="slider"><span>Sea and weather</span>
+        <label class="slider"><span>Ship and sea</span>
           <input type="range" name="ambience" min="0" max="100" step="5" value="${heard.ambience}" /><output>${heard.ambience}%</output></label>
         <label class="slider"><span>Buttons and pages</span>
           <input type="range" name="effects" min="0" max="100" step="5" value="${heard.effects}" /><output>${heard.effects}%</output></label>
-        <label class="check"><input type="checkbox" name="away" ${heard.away ? raw('checked') : ''} /> Keep the sea playing while I use other windows</label>
+        <label class="check"><input type="checkbox" name="away" ${heard.away ? raw('checked') : ''} /> Keep the ship and sea playing while I use other windows</label>
         <div class="row gap-s wrap">
           <span>Listen to</span>
           <div class="segmented small" role="radiogroup" aria-label="Listen to a time of day">

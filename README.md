@@ -181,17 +181,17 @@ A task belongs to one project at most. Pick the most specific one: a problem set
 
 The sea keeps moving only while you can see it. It rests when the banner is scrolled out of sight, and 30 seconds after you switch to another window.
 
-<a id="sound"></a>**Sound.** Compass has a quiet sea behind it and a small sound under each press, page, dialog and finished task. Both follow your era and the time of day:
+<a id="sound"></a>**Sound.** You hear the ship you are on: a creak or a lap of water every few seconds, a very quiet sea and wind beyond, and a small sound under each press, page, dialog and finished task. All of it follows your era and the time of day:
 
-| Era | The sea | Now and then | Presses and pages |
+| Era | The ship | Across the water | Presses and pages |
 | --- | --- | --- | --- |
-| Caravel | Small water under a wooden hull | Gulls, church bells, songbirds at dawn, owls at night | A scribe's desk: soft taps, turning pages, a lute |
-| Tall Ship | A big ship in a breeze, wind in the rigging | Creaking timber, rope, chain, the ship's bell in pairs | Oak, canvas and brass |
-| Steamship | Heard from both sides of the waterline, with a slow engine | Bubbles, a liner's horn, whales at night | Bubbles and a music box |
-| Radar | A steel hull and a radio left on | Morse, a turning dial, sonar at night | Switches, a teletype and a buzzer |
-| Satellite | The open ocean and a quiet bridge | Gulls, a bell buoy, a foghorn | Soft, short tones |
+| Caravel | Wood: light creaks, water on the hull, rope, a knocking block | Gulls, a church clock, songbirds at dawn, owls at night | A scribe's desk: soft taps, turning pages, a lute |
+| Tall Ship | Wood: deep timbers, rope, blocks, sailcloth, wind | Gulls, the ship's bell in pairs, chain | Oak and brass, a chart table drawer |
+| Steamship | Steel: a slow steam engine, water, bubbles | Gulls, a steamship's whistle, a bell buoy, whales at night | Bubbles and a music box |
+| Radar | Steel: a far engine, water, rigging tapping the mast | Morse, a turning dial, sonar at night | Switches, a teletype and a buzzer |
+| Satellite | Steel: water, rigging, a hull plate booming | Gulls, a ship's horn, a bell buoy, a foghorn | Soft, short tones |
 
-By day the sea is fullest. Dawn is lighter, dusk is warmer, and at night the sea drops, and presses sound lower and softer. The Overview is out on deck and the other pages are below it, so the sea is quieter there. **Sound** in the top bar, or **M**, turns everything off and on. Settings has a volume for the sea and one for presses, and **Listen to** plays any time of day right away. The sea fades out a few seconds after you switch to another window, unless you turn on **Keep the sea playing while I use other windows**. A computer does not go to sleep while something plays, so the sea also stops by itself after 10 minutes without a touch, or after an hour with that setting on.
+Only the wooden ships creak. By day the sea is fullest. Dawn is lighter, dusk is warmer, and at night the ship works more slowly, the sea drops, and presses sound lower and softer. The Overview is out on deck and the other pages are below it: the ship is as near as before, the sea farther off. **Sound** in the top bar, or **M**, turns everything off and on. Settings has a volume for the ship and sea and one for presses, and **Listen to** plays any time of day right away. The ship fades out a few seconds after you switch to another window, unless you turn on **Keep the ship and sea playing while I use other windows**. A computer does not go to sleep while something plays, so it also stops by itself after 10 minutes without a touch, or after an hour with that setting on.
 
 **Pictures.** Every project and the Overview banner has one. By default each project gets one of ten built-in pictures (a lighthouse, a whale, a sea chart, a compass and others) in the art of the era you use, and the banner shows your era's ship under a sky that follows the time of day. **Change picture** (on the banner, on a project's page, or in Settings for the banner) lets you pick another built-in picture or use your own PNG, JPEG, WebP or GIF up to 8 MB. Your images are copied into an `images` folder next to the database and deleted once nothing uses them.
 
@@ -298,7 +298,7 @@ electron/      the desktop app: window, links, attachments, start and quit
 src/assistant.js  runs Claude Code headless for the Ask Claude panel
 src/prompts.js  planning prompts shared by both routes
 public/        the UI (plain ES modules, no build step). public/art holds the finished pictures and public/sound the finished sounds (see public/sound/LICENSE.txt). Fonts are Alegreya, Alegreya Sans, Almendra, Libre Caslon Text, Pinyon Script, Federo, Anton and Inter under the SIL Open Font License, see public/fonts/
-art/           the programs that made public/art and public/sound, in Python. Compass does not need them to run. build.py paints the four drawn eras (engrave.py, illuminate.py and poster.py are their media, paint.py the ink and watercolor), realistic.py and realistic_pictures.py model and render the modern one in Blender, film.sh turns its frames into the film. sound.py builds the sounds
+art/           the programs that made public/art and public/sound, in Python. Compass does not need them to run. build.py paints the four drawn eras (engrave.py, illuminate.py and poster.py are their media, paint.py the ink and watercolor), realistic.py and realistic_pictures.py model and render the modern one in Blender, film.sh turns its frames into the film. sound.py builds the sounds from the recordings in sound_sources.json
 scripts/       demo and test data, update
 samples/       assignment files and map notes for the test planner
 ```

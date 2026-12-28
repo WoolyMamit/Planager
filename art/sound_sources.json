@@ -1,0 +1,352 @@
+{
+ "waves on a lake shore": {
+  "id": 236952,
+  "split": "dev",
+  "title": "mySounds_GWAEtoy_lakegeneva.WAV",
+  "by": "thecityrings",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "calm waves": {
+  "id": 388408,
+  "split": "eval",
+  "title": "Waves",
+  "by": "amccoy711",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "small waves on shingle": {
+  "id": 333923,
+  "split": "dev",
+  "title": "Cley_beach_waves_160124_0096S12.wav",
+  "by": "norfolksoundman9",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "sea at night": {
+  "id": 425073,
+  "split": "dev",
+  "title": "sea 02.wav",
+  "by": "hmilleo",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "quiet beach": {
+  "id": 376796,
+  "split": "dev",
+  "title": "Gentle Waves - Quiet Beach 2",
+  "by": "amholma",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "winter breeze": {
+  "id": 407013,
+  "split": "dev",
+  "title": "Wind_Arctic_Storm_Breeze-001.wav",
+  "by": "erothebest",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "storm breeze": {
+  "id": 407010,
+  "split": "dev",
+  "title": "Wind_Arctic_Storm_Breeze-004.wav",
+  "by": "erothebest",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "steamboat engine": {
+  "id": 394932,
+  "split": "dev",
+  "title": "Boat ride",
+  "by": "giddster",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "ship engine": {
+  "id": 253606,
+  "split": "eval",
+  "title": "ship engine.wav",
+  "by": "monotraum",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "wooden chair": {
+  "id": 159645,
+  "split": "dev",
+  "title": "CHAIR,_WOODEN_SQUEAKS2.wav",
+  "by": "rightpurdy",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "creaky stairs": {
+  "id": 265754,
+  "split": "dev",
+  "title": "creaky_Stairs.wav",
+  "by": "vacuumfan7072",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "big wooden door": {
+  "id": 273466,
+  "split": "dev",
+  "title": "Big door creak.wav",
+  "by": "jemburyturner",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "old door": {
+  "id": 376477,
+  "split": "dev",
+  "title": "Opening old door in Spain",
+  "by": "askeseverin",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "ship groaning": {
+  "id": 73257,
+  "split": "eval",
+  "title": "Ship groans in harbour.wav",
+  "by": "jakobhandersen",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "wrung cable": {
+  "id": 330247,
+  "split": "dev",
+  "title": "Rubber squeeze 8.wav",
+  "by": "Adam_N",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "wooden hit 1": {
+  "id": 406273,
+  "split": "dev",
+  "title": "hit - wooden 01.wav",
+  "by": "Anthousai",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "wooden hit 2": {
+  "id": 406272,
+  "split": "dev",
+  "title": "hit - wooden 02.wav",
+  "by": "Anthousai",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "wooden hit 3": {
+  "id": 406271,
+  "split": "dev",
+  "title": "hit - wooden 03.wav",
+  "by": "Anthousai",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "wooden hit 4": {
+  "id": 406270,
+  "split": "dev",
+  "title": "hit - wooden 04.wav",
+  "by": "Anthousai",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "wooden hit 5": {
+  "id": 406277,
+  "split": "dev",
+  "title": "hit - wooden 05.wav",
+  "by": "Anthousai",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "wooden hit 6": {
+  "id": 406276,
+  "split": "dev",
+  "title": "hit - wooden 06.wav",
+  "by": "Anthousai",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "wooden hit 7": {
+  "id": 406275,
+  "split": "dev",
+  "title": "hit - wooden 07.wav",
+  "by": "Anthousai",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "wooden hit 8": {
+  "id": 406274,
+  "split": "dev",
+  "title": "hit - wooden 08.wav",
+  "by": "Anthousai",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "soft paddle 1": {
+  "id": 316577,
+  "split": "dev",
+  "title": "Water_Paddle_soft_021.wav",
+  "by": "EpicWizard",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "soft paddle 2": {
+  "id": 316578,
+  "split": "dev",
+  "title": "Water_Paddle_soft_022.wav",
+  "by": "EpicWizard",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "soft paddle 3": {
+  "id": 316598,
+  "split": "dev",
+  "title": "Water_Paddle_soft_023.wav",
+  "by": "EpicWizard",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "sheet 1": {
+  "id": 244978,
+  "split": "eval",
+  "title": "Wing Flap (Flag Flapping) 2a",
+  "by": "ani_music",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "sheet 2": {
+  "id": 244976,
+  "split": "eval",
+  "title": "Wing Flap (Flag Flapping) 4a",
+  "by": "ani_music",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "gurgles": {
+  "id": 411761,
+  "split": "dev",
+  "title": "Water Bubbles and Gurgles",
+  "by": "Jamsponge",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "rigging 1": {
+  "id": 179906,
+  "split": "dev",
+  "title": "shipyard4",
+  "by": "timsc",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "rigging 2": {
+  "id": 179898,
+  "split": "dev",
+  "title": "shipyard3",
+  "by": "timsc",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "pipe knock": {
+  "id": 369094,
+  "split": "dev",
+  "title": "VSH-24-knuckle-thump-metal pipe-long.wav",
+  "by": "newagesoup",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "steel barrel 1": {
+  "id": 340496,
+  "split": "dev",
+  "title": "Metallic_Barrel_Hits_Various.wav",
+  "by": "mickyman5000",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "steel barrel 2": {
+  "id": 340533,
+  "split": "dev",
+  "title": "Metallic_Barrel_Hits_Various_2.wav",
+  "by": "mickyman5000",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "church clock 1": {
+  "id": 219047,
+  "split": "dev",
+  "title": "Church Clock Strikes 1.wav",
+  "by": "JarredGibb",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "church clock 2": {
+  "id": 219051,
+  "split": "dev",
+  "title": "Church Clock Strikes 2.wav",
+  "by": "JarredGibb",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "church clock 3": {
+  "id": 219050,
+  "split": "dev",
+  "title": "Church Clock Strikes 3.wav",
+  "by": "JarredGibb",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "ship bell": {
+  "id": 353233,
+  "split": "dev",
+  "title": "Ship Bell Single Ring",
+  "by": "Sojan",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "ship bell twice": {
+  "id": 353232,
+  "split": "dev",
+  "title": "Ship Bell Two Chimes",
+  "by": "Sojan",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "foghorn san francisco": {
+  "id": 99630,
+  "split": "dev",
+  "title": "foghorn.wav",
+  "by": "tec studios",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "foghorn": {
+  "id": 371290,
+  "split": "dev",
+  "title": "foghorn.mp3",
+  "by": "mlppeace",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "steamship hooter": {
+  "id": 394221,
+  "split": "eval",
+  "title": "Ship hooter twice.wav",
+  "by": "mikewest",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "cruise ship horn": {
+  "id": 352374,
+  "split": "eval",
+  "title": "Cruise Ship Horn, 3x",
+  "by": "Kinoton",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "liner leaving port": {
+  "id": 208891,
+  "split": "dev",
+  "title": "P&O Arcadia Ships Horn - Evening Departure from Cozumel. Mexico.wav",
+  "by": "T David Pattison",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "chain pulley 1": {
+  "id": 386172,
+  "split": "dev",
+  "title": "Chain pulley 750kg - Pulled up 1 short",
+  "by": "ldezem",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "chain pulley 2": {
+  "id": 386173,
+  "split": "dev",
+  "title": "Chain pulley 750kg - Pulled down 1 short",
+  "by": "ldezem",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "paddle 1": {
+  "id": 316579,
+  "split": "dev",
+  "title": "Water_Paddle_med_017.wav",
+  "by": "EpicWizard",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "paddle 2": {
+  "id": 316580,
+  "split": "dev",
+  "title": "Water_Paddle_med_018.wav",
+  "by": "EpicWizard",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "paddle 3": {
+  "id": 316585,
+  "split": "dev",
+  "title": "Water_Paddle_med_019.wav",
+  "by": "EpicWizard",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "paddle 4": {
+  "id": 316593,
+  "split": "dev",
+  "title": "Water_Paddle_med_010.wav",
+  "by": "EpicWizard",
+  "license": "http://creativecommons.org/publicdomain/zero/1.0/"
+ }
+}
