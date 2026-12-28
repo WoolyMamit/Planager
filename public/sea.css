@@ -1,0 +1,118 @@
+/*
+  The Overview banner's sea (public/js/sea.js draws it). Everything that moves
+  is a whole layer moved with a transform, which the graphics chip does alone:
+  no layout, no repainting.
+*/
+
+.sea { position: absolute; inset: 0; overflow: hidden; contain: strict; }
+.sea-sky { position: absolute; inset: 0; display: block; }
+.sea-anchor { position: absolute; left: 68%; bottom: 0; width: 0; height: 0; }
+.sea-wave, .sea-ship, .sea-pitch, .sea-pitch > svg, .sea-ping { position: absolute; }
+.sea-wave { bottom: 0; }
+.sea-wave svg, .sea-pitch > svg { display: block; overflow: visible; }
+.sea-ship { left: 0; }
+.sea-pitch { left: 0; top: 0; }
+
+/* Lamps and windows: out by day, lit from dusk to dawn. */
+.sky-day .lit { opacity: 0.3; }
+.sea-radar .lit { opacity: 1; }
+
+/*
+  The wave that carries the ship is a sine sliding left, height(t) = A sin(wt)
+  at her middle. She heaves with that height and pitches with its slope, a
+  quarter turn ahead, so her bow lifts as the crest arrives.
+*/
+@keyframes sea-slide { to { transform: translate3d(var(--len), 0, 0); } }
+@keyframes sea-heave {
+  0% { transform: translate3d(0, 0, 0); animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1); }
+  25% { transform: translate3d(0, calc(var(--heave) * -1), 0); animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  75% { transform: translate3d(0, var(--heave), 0); animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+@keyframes sea-pitch {
+  0%, 100% { transform: rotate(calc(var(--pitch) * -1)); }
+  50% { transform: rotate(var(--pitch)); }
+}
+@keyframes sea-smoke { 0%, 100% { transform: scale(1, 0.94); } 50% { transform: scale(1.06, 1.08); } }
+@keyframes sea-sweep { to { transform: rotate(360deg); } }
+@keyframes sea-antenna { 50% { transform: scaleX(0.12); } }
+@keyframes sea-ping { 0% { transform: scale(0.15); opacity: 0.9; } 70%, 100% { transform: scale(1); opacity: 0; } }
+
+.sea-smoke { transform-origin: 100% 78%; }
+[data-effects='on'] .sea-wave { animation: sea-slide var(--t) linear var(--d) infinite; will-change: transform; }
+[data-effects='on'] .sea-ship { animation: sea-heave var(--t) var(--d) infinite; will-change: transform; }
+[data-effects='on'] .sea-pitch { animation: sea-pitch var(--t) cubic-bezier(0.37, 0, 0.63, 1) var(--d) infinite; will-change: transform; }
+
+/* Nobody is looking: see tendSea in sea.js. */
+[data-sea='resting'] :is(.sea-wave, .sea-ship, .sea-pitch, .sea-sweep, .sea-ping) { animation-play-state: paused; }
+
+/* Radar: the sweep turns around the ship. */
+.sea-sweep {
+  position: absolute; left: 68%; bottom: 100px; width: 580px; height: 580px; margin: 0 0 -290px -290px; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 250deg, rgba(125, 255, 178, 0.04) 262deg, rgba(125, 255, 178, 0.34) 359deg, rgba(200, 255, 222, 0.7) 360deg);
+}
+[data-effects='on'] .sea-sweep { animation: sea-sweep 5s linear var(--d) infinite; will-change: transform; }
+
+/* Satellite: the ship's position reports. */
+.sea-ping { left: -190px; top: -210px; width: 128px; height: 128px; border: 2px solid #fff; border-radius: 50%; opacity: 0; }
+[data-effects='on'] .sea-ping { animation: sea-ping 4.5s ease-out infinite; will-change: transform, opacity; }
+[data-effects='on'] .sea-ping-2 { animation-delay: 1.1s; }
+
+/* ---------- the banner around it, one layout per era ---------- */
+
+.hero {
+  position: relative; display: flex; align-items: center; min-height: 264px; margin-bottom: 18px; overflow: hidden; isolation: isolate;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); background: var(--panel);
+}
+.hero-art { position: absolute; inset: 0; z-index: -2; }
+.hero-body { position: relative; z-index: 1; padding: 28px 34px 30px; max-width: 620px; color: var(--hero-ink, #eaf0ff); }
+.hero::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.hero-date { margin: 0 0 8px; font: 700 13.5px/1.3 var(--font-body); letter-spacing: 0.04em; color: var(--hero-soft, #ecd39f); }
+.hero h1 { font: 400 42px/1.06 var(--font-display); letter-spacing: 0.02em; color: inherit; text-wrap: balance; }
+.hero-facts { margin: 10px 0 18px; font-size: 16px; }
+.hero-facts span + span::before { content: '·'; margin: 0 9px; opacity: 0.6; }
+
+.hero-tallship::before, .hero-photo::before { background: linear-gradient(90deg, rgba(4, 9, 26, 0.8), rgba(4, 9, 26, 0.55) 34%, transparent 62%); }
+.hero-tallship h1, .hero-photo h1 { text-shadow: 0 2px 16px rgba(4, 9, 26, 0.55); }
+
+/* Ink straight onto the chart, with the paper left bare behind the words. */
+.hero-caravel { --hero-ink: #33220f; --hero-soft: #8f2f1f; box-shadow: var(--shadow), inset 0 0 0 5px #f3e6c3, inset 0 0 0 6.5px #6b4d2c; }
+.hero-caravel::before { background: radial-gradient(ellipse 480px 190px at 200px 44%, rgba(247, 238, 214, 0.96), rgba(247, 238, 214, 0.78) 55%, transparent 100%); }
+
+/* A travel poster: the words on a raked slab of black iron. */
+.hero-steamship { --hero-ink: #fbefd5; --hero-soft: #f0a35c; }
+.hero-steamship::before {
+  right: auto; width: clamp(350px, 47%, 620px); clip-path: polygon(0 0, 100% 0, calc(100% - 92px) 100%, 0 100%);
+  background: linear-gradient(105deg, #14151a 0 calc(100% - 100px), #c9482f 0 calc(100% - 88px), #14151a 0);
+}
+.hero-steamship .hero-body { max-width: min(47%, 560px); padding-right: 96px; }
+.hero-steamship h1 { text-transform: uppercase; letter-spacing: 0.035em; }
+
+.hero-radar { --hero-ink: #a9ffca; --hero-soft: #4fd18c; }
+.hero-radar::before { background: linear-gradient(90deg, rgba(3, 14, 10, 0.94), rgba(3, 14, 10, 0.7) 36%, transparent 60%); }
+.hero-radar::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px); }
+
+/* Today's bridge: a clean instrument panel over the view. */
+.hero-satellite { --hero-ink: #0c2a3f; --hero-soft: #0b6f97; }
+.hero-satellite .hero-body { margin: 20px; padding: 22px 30px 22px 24px; border-radius: 12px; background: rgba(255, 255, 255, 0.92); box-shadow: 0 8px 28px rgba(8, 40, 64, 0.22); }
+
+.hero-change { position: absolute; z-index: 1; right: 14px; bottom: 14px; color: #f2f6ff; border-color: rgba(255, 255, 255, 0.34); background: rgba(5, 12, 28, 0.62); }
+.hero-change:hover:not(:disabled) { color: #fff; border-color: #fff; }
+.hero-change .h-icon { stroke: currentColor; width: 14px; height: 14px; }
+
+@container (max-width: 940px) {
+  .sea-anchor, .sea-sweep { left: 76%; }
+  .hero h1 { font-size: 34px; }
+}
+/* Too narrow for words beside a ship: she sails below them. */
+@container (max-width: 640px) {
+  .hero { align-items: flex-start; min-height: 420px; }
+  .hero-body, .hero-steamship .hero-body { max-width: none; padding: 22px 20px 0; }
+  .sea-anchor { left: 50%; transform: scale(0.82); }
+  .sea-sweep { left: 50%; }
+  .hero-tallship::before, .hero-photo::before { background: linear-gradient(180deg, rgba(4, 9, 26, 0.72), rgba(4, 9, 26, 0.4) 40%, transparent 66%); }
+  .hero-radar::before { background: linear-gradient(180deg, rgba(3, 14, 10, 0.9), rgba(3, 14, 10, 0.6) 40%, transparent 62%); }
+  .hero-caravel::before { background: linear-gradient(180deg, rgba(247, 238, 214, 0.9), rgba(247, 238, 214, 0.55) 34%, transparent 52%); }
+  .hero-steamship::before { width: 100%; bottom: auto; height: 212px; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 26px), 0 100%); background: #14151a; }
+  .hero-satellite .hero-body { margin: 12px; padding: 16px; }
+}

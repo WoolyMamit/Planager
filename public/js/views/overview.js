@@ -5,10 +5,11 @@
 
 import { agendaHandlers, agendaItem, itemsOn } from '../agenda.js';
 import { api } from '../api.js';
-import { bannerArt, picture, skyFor } from '../art.js';
+import { ownPicture, picture } from '../art.js';
 import { busyTaskIds } from '../assistant.js';
 import { openBlockDialog, openDoneDialog, openTaskDialog } from '../dialogs.js';
 import { openBannerPicker } from '../pictures.js';
+import { seaScene, SKIES, skyFor, tendSea } from '../sea.js';
 import {
   addDays, dueChip, fmtDate, fmtRange, fmtTime, html, money, monthLabel, nowISO, onActions, parseISODate, plural, progressBar, raw,
   relativeDay, relativeDistance, shiftMonth, toast, todayISO,
@@ -77,7 +78,10 @@ function projectChip(t) {
 function hero({ settings, today, sessions, events, dueToday, overdue, billsSoon, billsLate }) {
   const now = new Date();
   const banner = settings.appearance?.banner ?? '';
-  const art = banner ? raw(picture(banner, 3, 'hero-art')) : raw(`<div class="art hero-art">${bannerArt({ sky: skyFor(now.getHours()), seed: dayOfYear(today) })}</div>`);
+  const era = settings.appearance?.theme;
+  const own = banner.startsWith('file:');
+  const fixed = banner.slice(4); // 'art:dusk' keeps it dusk
+  const art = raw(own ? ownPicture(banner, 'hero-art') : seaScene({ era, sky: SKIES.includes(fixed) ? fixed : skyFor(now.getHours()), seed: dayOfYear(today), className: 'hero-art' }));
   const name = settings.profile?.name;
   const done = sessions.filter((b) => b.status === 'done').length;
   const facts = [
@@ -89,7 +93,7 @@ function hero({ settings, today, sessions, events, dueToday, overdue, billsSoon,
     billsSoon && `${plural(billsSoon, 'bill')} due this week`,
   ].filter(Boolean);
   return html`
-    <section class="hero ${banner.startsWith('file:') ? 'hero-photo' : ''}">
+    <section class="hero ${own ? 'hero-photo' : `hero-${era}`}">
       ${art}
       <div class="hero-body">
         <p class="hero-date">${fmtDate(today, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>
@@ -413,12 +417,14 @@ export async function render(root, { settings, rerender, reloadSettings }) {
       </div>
     </div>`);
 
+  tendSea(root.querySelector('.sea'));
+
   onActions(root, {
     ...agendaHandlers(() => cal, rerender),
     'new-task': () => openTaskDialog({ onSaved: () => rerender() }),
     'new-project': () => openNewProject(),
     banner: () =>
-      openBannerPicker(settings.appearance?.banner ?? '', async () => {
+      openBannerPicker(settings.appearance?.banner ?? '', settings.appearance?.theme, async () => {
         await reloadSettings();
         rerender();
       }),

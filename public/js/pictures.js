@@ -3,7 +3,8 @@
 // never leave this computer.
 
 import { api } from './api.js';
-import { autoPreset, bannerArt, drawPreset, PRESETS, SKY_LABELS } from './art.js';
+import { autoPreset, drawPreset, PRESETS } from './art.js';
+import { seaScene, SKIES, skyFor } from './sea.js';
 import { html, openDialog, raw, toast } from './ui.js';
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
@@ -31,7 +32,7 @@ function openPicker({ title, choices, current, wideArt = false, save }) {
         ${choices.map(([value, label, art]) => html`
           <label class="pic-option">
             <input type="radio" name="pic" value="${value}" ${value === current || (!known && !current.startsWith('file:') && value === '') ? raw('checked') : ''} />
-            <span class="art">${raw(art)}</span>
+            <span class="${wideArt ? 'theme-scene' : 'art'}">${raw(art)}</span>
             <span class="pic-name">${label}</span>
           </label>`)}
         ${current.startsWith('file:') ? ownOption(current, true) : ''}
@@ -99,15 +100,15 @@ export function openProjectPicker(project, onSaved) {
   });
 }
 
-/** The Overview banner. onSaved runs after settings are updated. */
-export function openBannerPicker(current, onSaved) {
-  const choices = [
-    ['', 'Follows the time of day', bannerArt({ sky: 'night', seed: 3 })],
-    ...SKY_LABELS.map(([id, label]) => [`art:${id}`, `${label} sky`, bannerArt({ sky: id, seed: 3 })]),
-  ];
+/** The Overview banner. era: the theme, for its ship. onSaved runs after settings are updated. */
+export function openBannerPicker(current, era, onSaved) {
+  const scene = (sky) => seaScene({ era, sky, seed: 3 });
   openPicker({
     title: 'Overview picture',
-    choices,
+    choices: [
+      ['', 'Follows the time of day', scene(skyFor(new Date().getHours()))],
+      ...SKIES.map((id) => [`art:${id}`, `Always ${id}`, scene(id)]),
+    ],
     current: current ?? '',
     wideArt: true,
     save: async (banner) => {

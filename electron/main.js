@@ -147,6 +147,12 @@ function mayQuit() {
   return confirmedQuit;
 }
 
+// Compass contacts nothing by itself. Only macOS has a spellchecker of its own:
+// everywhere else Electron downloads a dictionary from Google's servers. The
+// window's setting alone does not stop that. The session asks for its languages
+// as soon as it exists, so the list has to be emptied first thing.
+const OWN_SPELLCHECK = process.platform === 'darwin';
+
 function createWindow() {
   const s = savedBounds();
   win = new BrowserWindow({
@@ -157,15 +163,14 @@ function createWindow() {
     minHeight: 520,
     title: app.getName(),
     icon: ICON,
-    backgroundColor: '#060a17',
+    backgroundColor: '#07111f',
     autoHideMenuBar: process.platform !== 'darwin',
     show: false,
-    // Linux spellchecking would download dictionaries from Google's servers.
-    // macOS and Windows use the system's own, which downloads nothing.
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: process.platform !== 'linux' },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: OWN_SPELLCHECK },
   });
   if (s.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
+  win.webContents.on('did-change-theme-color', (_event, color) => color && win?.setBackgroundColor(color));
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     handleExternal(url);
@@ -212,6 +217,10 @@ async function anotherCompassOn(port) {
 async function start() {
   if (process.platform === 'darwin' && app.dock) app.dock.setIcon(ICON);
   // Pages may not ask for the camera, notifications or anything else.
+  if (!OWN_SPELLCHECK) {
+    session.defaultSession.setSpellCheckerLanguages([]);
+    session.defaultSession.setSpellCheckerEnabled(false);
+  }
   session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'clipboard-sanitized-write'));
   buildMenu();
   try {

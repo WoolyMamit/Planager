@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { openDb } from '../src/db.js';
+import { updateSettings } from '../src/core/settings.js';
 import { createServer } from '../src/server.js';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -122,6 +123,16 @@ describe('request checks', () => {
       assert.equal(woff.status, 200, file);
       assert.equal(woff.headers['content-type'], 'font/woff2');
     }
+  });
+});
+
+describe('the page', () => {
+  it('arrives in the saved theme', async () => {
+    const page = async () => /<html[^>]*>/.exec(await (await fetch(`http://127.0.0.1:${port}/`)).text())[0];
+    assert.match(await page(), /data-theme="tallship" data-effects="on"/);
+    updateSettings(db, { appearance: { theme: 'satellite', effects: false } });
+    assert.match(await page(), /data-theme="satellite" data-effects="off"/);
+    updateSettings(db, { appearance: { theme: 'tallship', effects: true } });
   });
 });
 

@@ -13,6 +13,7 @@ import * as tasks from './views/tasks.js';
 
 const VIEWS = { overview, calendar, tasks, projects, money, settings: settingsView, search: searchView };
 const ORDER = ['overview', 'calendar', 'tasks', 'projects', 'money', 'settings'];
+const BEARINGS = { overview: 0, calendar: 45, tasks: 100, projects: 150, money: 205, settings: 260, search: 310 };
 // Addresses from earlier versions still land in the right place.
 const OLD = { month: ['calendar', 'month'], week: ['calendar', 'week'], budget: ['money', 'month'], today: ['overview'], goals: ['projects'] };
 const main = document.getElementById('main');
@@ -46,6 +47,9 @@ async function render() {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+
+  // The compass in the corner swings to the page's bearing.
+  document.documentElement.style.setProperty('--bearing', `${BEARINGS[name] ?? 0}deg`);
 
   // Render off-screen, then swap, so a refresh never flashes an empty page.
   const el = document.createElement('div');

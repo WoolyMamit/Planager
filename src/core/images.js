@@ -11,8 +11,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NotFoundError, UserError } from './errors.js';
 
-/** The built-in art. public/js/art.js draws each one. The last four are the banner skies. */
-export const ART_PRESETS = ['planet', 'nebula', 'moon', 'constellation', 'comet', 'aurora', 'compass', 'trails', 'galaxy', 'dawn', 'day', 'dusk', 'night'];
+/** The built-in art. public/js/art.js draws the pictures, public/js/sea.js the banner's four times of day. */
+export const ART_PRESETS = ['lighthouse', 'ship', 'compass', 'chart', 'whale', 'anchor', 'wave', 'harbor', 'stars', 'sextant', 'dawn', 'day', 'dusk', 'night'];
+/** Names from before the nautical redesign. Still valid: art.js draws each one's successor. */
+const OLD_PRESETS = ['planet', 'nebula', 'moon', 'constellation', 'comet', 'aurora', 'trails', 'galaxy'];
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 const NAME = /^[0-9a-f]{20}\.(png|jpg|webp|gif)$/;
@@ -71,7 +73,7 @@ export function imageFile(db, name) {
 export function checkImageRef(db, ref, field = 'image') {
   const value = ref == null ? '' : String(ref);
   if (value === '') return '';
-  if (value.startsWith('art:') && ART_PRESETS.includes(value.slice(4))) return value;
+  if (value.startsWith('art:') && [...ART_PRESETS, ...OLD_PRESETS].includes(value.slice(4))) return value;
   if (value.startsWith('file:')) {
     try {
       imageFile(db, value.slice(5));

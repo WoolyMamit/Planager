@@ -1,4 +1,4 @@
-/* Bundled so the app looks the same offline. All three families are under the
+/* Bundled so the app looks the same offline. All families are under the
    SIL Open Font License 1.1: see the LICENSE files in this folder.
    Marcellus SC: headings and buttons. Alegreya Sans: the interface.
    Alegreya: longer prose (descriptions, plans, Claude's replies) and big
@@ -59,3 +59,14 @@
   font-display: swap;
   src: url(./alegreya-latin-700-normal.woff2) format('woff2');
 }
+
+/* Marcellus has a round zero, so "CS 150" reads "CS 15O". Its numbers come from Alegreya. */
+@font-face { font-family: 'Marcellus Figures'; src: url('alegreya-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; unicode-range: U+0030-0039; size-adjust: 104%; }
+
+/* Titles for each maritime era. Only the one in use is ever loaded.
+   size-adjust evens out their very different natural sizes. */
+@font-face { font-family: 'IM Fell English SC'; src: url('im-fell-english-sc-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; size-adjust: 106%; }
+@font-face { font-family: 'League Gothic'; src: url('league-gothic-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; size-adjust: 124%; }
+@font-face { font-family: 'Share Tech'; src: url('share-tech-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'B612'; src: url('b612-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; size-adjust: 88%; }
+@font-face { font-family: 'B612'; src: url('b612-latin-700-normal.woff2') format('woff2'); font-weight: 700; font-display: swap; size-adjust: 88%; }

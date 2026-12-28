@@ -11,6 +11,7 @@ import { Assistant } from './assistant.js';
 import { UserError } from './core/errors.js';
 import { MAX_FILE_BYTES, getTaskFile } from './core/files.js';
 import { imageFile } from './core/images.js';
+import { getSettings } from './core/settings.js';
 import { openDb, transaction } from './db.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
@@ -147,7 +148,17 @@ function badWrite(req, route) {
   return /^application\/json\b/.test(type) ? null : 'writes must be application/json';
 }
 
-function serveStatic(req, res, pathname) {
+/** The page arrives in the saved theme, so a light one never opens with a flash of dark. */
+function inTheme(page, db) {
+  try {
+    const { theme, effects } = getSettings(db).appearance;
+    return page.toString('utf8').replace(/data-theme="\w+" data-effects="\w+"/, `data-theme="${theme}" data-effects="${effects ? 'on' : 'off'}"`);
+  } catch {
+    return page; // A planner that cannot be read still needs its page, to say so.
+  }
+}
+
+function serveStatic(req, res, pathname, db) {
   const rel = pathname === '/' ? 'index.html' : decodePath(pathname).replace(/^\/+/, '');
   if (rel.includes('\0')) return send(res, 400, { error: 'bad path' });
   const file = path.resolve(PUBLIC_DIR, rel);
@@ -155,10 +166,10 @@ function serveStatic(req, res, pathname) {
   fs.readFile(file, (err, data) => {
     if (err) {
       // Unknown paths fall back to the app shell (hash routing makes this rare).
-      if (!path.extname(rel)) return serveStatic(req, res, '/');
+      if (!path.extname(rel)) return serveStatic(req, res, '/', db);
       return send(res, 404, { error: 'not found' });
     }
-    send(res, 200, data, {
+    send(res, 200, rel === 'index.html' ? inTheme(data, db) : data, {
       'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream',
       'Cache-Control': 'no-cache',
       'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'",
@@ -174,7 +185,7 @@ export function createServer(db, port, { assistant = new Assistant(db) } = {}) {
       const blocked = allowed(req, port);
       if (blocked) return send(res, 403, { error: blocked });
       const url = new URL(req.url, `http://${req.headers.host}`);
-      if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
+      if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname, db);
 
       const fileMatch = req.method === 'GET' && /^\/api\/files\/(\d+)$/.exec(url.pathname);
       const imageMatch = req.method === 'GET' && /^\/api\/images\/([^/]+)$/.exec(url.pathname);

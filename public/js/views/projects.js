@@ -121,6 +121,7 @@ function detail(g) {
   return html`
     <a class="back-link" href="#/projects">‹ All projects</a>
     <article class="project-detail card">
+      <div class="project-top">
       <div class="project-banner">
         ${raw(picture(g.image, g.id))}
         <button class="btn btn-small" data-action="picture" data-id="${g.id}">Change picture</button>
@@ -142,6 +143,7 @@ function detail(g) {
           ${g.status === 'active' ? html`<button class="btn btn-small btn-claude" data-action="next-steps" data-id="${g.id}">Next steps from Claude</button>` : ''}
         </div>
       </header>
+      </div>
 
       ${readouts.length ? html`<div class="readouts">${readouts}</div>` : ''}
 

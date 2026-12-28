@@ -43,11 +43,11 @@ export const DEFAULT_SETTINGS = {
     household: '',
     notes: '',
   },
-  // Look of the app: midnight (the default), aurora, or star chart (light).
+  // Look of the app: one of five eras of maritime technology, oldest first in THEMES.
   // banner: the Overview picture. '' is built-in art that follows the time of
   // day, 'art:<preset>' fixed built-in art, 'file:<name>' your own image.
   appearance: {
-    theme: 'midnight',
+    theme: 'tallship',
     effects: true,
     banner: '',
   },
@@ -69,10 +69,11 @@ export const DEFAULT_SETTINGS = {
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-export const THEMES = ['midnight', 'aurora', 'chart'];
+export const THEMES = ['caravel', 'tallship', 'steamship', 'radar', 'satellite'];
 // Themes from earlier versions map to their nearest match.
 const LEGACY_THEMES = {
-  verdigris: 'midnight', neon: 'aurora', parchment: 'chart', green: 'midnight', amber: 'aurora', enamel: 'chart',
+  midnight: 'tallship', aurora: 'radar', chart: 'caravel',
+  verdigris: 'tallship', neon: 'steamship', parchment: 'caravel', green: 'radar', amber: 'steamship', enamel: 'satellite',
 };
 
 export function getSettings(db) {

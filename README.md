@@ -1,5 +1,7 @@
 # Compass
 
+*Guiding Your Way*
+
 A monthly planner that runs as a desktop app on your own computer: tasks, projects and a budget on one calendar. Compass was called Planager before version 2. See [Coming from Planager](#coming-from-planager) if you used it.
 
 - **Tasks.** Each has a description, attached files, a due date and your time estimate. Book work sessions for it on the calendar, drag them to move or resize, and mark them done or skipped.
@@ -130,7 +132,7 @@ Troubleshooting:
 
 Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to **6** switch between them, **N** adds a task, **C** opens Claude, and **/** or **Ctrl+K** (Cmd+K on a Mac) jumps to Search.
 
-- **Overview** (the home page): a banner with the date, a greeting and what today holds, with **+ New task**. Below it, on the left: past sessions you have not marked done or skipped (**Did this happen?**), today's schedule, tasks due in the next two weeks (finished ones stay, crossed out, so progress shows) and picture tiles for your active projects. On the right: the month at a glance (dots for planned work, events, due tasks, deadlines and bills, and a day opens the week), what is coming up in the next 30 days, tasks with no time booked yet (each with **+ Session**) and bills due.
+- **Overview** (the home page): a banner with the date, a greeting and what today holds, with **+ New task**, where a ship rides the waves. Below it, on the left: past sessions you have not marked done or skipped (**Did this happen?**), today's schedule, tasks due in the next two weeks (finished ones stay, crossed out, so progress shows) and picture tiles for your active projects. On the right: the month at a glance (dots for planned work, events, due tasks, deadlines and bills, and a day opens the week), what is coming up in the next 30 days, tasks with no time booked yet (each with **+ Session**) and bills due.
 - **Calendar**: **Month**, **Week** and **Routine** views. Routine is your usual week: the fixed schedule and your task hours, the time set aside for tasks.
 - **Tasks**: grouped as Overdue, This week, Later, No date and Someday. Filters for Open, Not scheduled and Finished.
 - **Projects**: one picture card per project with its deadline, progress, last check-in and a **Check in** button.
@@ -142,7 +144,7 @@ Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to
 
 1. **Task hours.** Click a day to set when you work on tasks that day. Claude books only inside these. Copy the same hours to other days from the same dialog.
 2. **Fixed schedule.** **+ Repeating event** for work, classes, the gym, a standing call. Repeats daily, every N days, on chosen weekdays every N weeks, or monthly (on day 15, or on the last Friday). Claude plans around these. To skip one day (a holiday), click that occurrence in the Week view.
-3. In **Settings**, add your name for the greeting and pick a look: **Midnight** (deep navy, brass and starlight), **Aurora** (green and violet night) or **Star chart** (light paper and ink, best in daylight). If you use Claude, add planning preferences in plain English there too ("deep work on weekend mornings only"). **Atmosphere** (the twinkling banner stars and soft glow) can be turned off. Animations stop if your system asks for reduced motion, and the background starfield hides if it asks for more contrast.
+3. In **Settings**, add your name for the greeting and pick a look. Each is an era of maritime technology with its own ship, lettering, colors and chart (see [Eras](#eras)). If you use Claude, add planning preferences in plain English there too ("deep work on weekend mornings only"). **Moving sea** can be turned off. Animations stop if your system asks for reduced motion, and the chart behind the page hides if it asks for more contrast.
 
 **Tasks:**
 
@@ -167,7 +169,19 @@ Clearing the folder field turns the map off. The notes stay where they are.
 
 A task belongs to one project at most. Pick the most specific one: a problem set goes under its course, not under a wider aim such as making the Dean's List. Track a wide aim like that as its own project with check-ins.
 
-**Pictures.** Every project and the Overview banner has one. By default each project gets built-in art (a planet, a nebula, a comet, a compass rose and others), and the banner shows a sky that changes with the time of day. **Change picture** (on the banner, on a project's page, or in Settings for the banner) lets you pick another built-in picture or use your own PNG, JPEG, WebP or GIF up to 8 MB. Your images are copied into an `images` folder next to the database and deleted once nothing uses them.
+<a id="eras"></a>**Eras.** The themes, oldest first:
+
+| Theme | Era | Look |
+| --- | --- | --- |
+| **Caravel** | 1400s, magnetic compass and portolan chart | Light: ink on parchment |
+| **Tall Ship** (the default) | 1700s, sextant and chronometer | Dark: navy, brass and sailcloth |
+| **Steamship** | 1900s, iron, coal and the engine telegraph | Dark: black iron, copper and cream |
+| **Radar** | 1950s, cathode-ray scopes | Dark: green phosphor |
+| **Satellite** | Today, GPS and electronic charts | Light: a clean day chart |
+
+The sea keeps moving only while you can see it. It rests when the banner is scrolled out of sight, and 30 seconds after you switch to another window.
+
+**Pictures.** Every project and the Overview banner has one. By default each project gets built-in art (a lighthouse, a whale, a sea chart, a compass rose and others), and the banner shows your era's ship under a sky that follows the time of day. **Change picture** (on the banner, on a project's page, or in Settings for the banner) lets you pick another built-in picture or use your own PNG, JPEG, WebP or GIF up to 8 MB. Your images are copied into an `images` folder next to the database and deleted once nothing uses them.
 
 **Money**, one month at a time:
 
@@ -225,7 +239,7 @@ Compass is Planager version 2. Nothing has to move:
 
 - **Your data stays where it is.** If `~/.planager/planager.db` exists and `~/.compass/compass.db` does not, Compass opens the old file in place, with its attachments and backups beside it. On first start it backs the database up, then upgrades it: goals become projects, with their tasks, check-ins and progress kept. To move to the new folder anyway, stop Compass and Claude Desktop and move the whole `~/.planager` folder's contents to `~/.compass`, renaming `planager.db` to `compass.db` (and its `-wal` and `-shm` files, if any). If Claude Desktop still has a Compass or Planager entry (see the next point), remove it first: it names the old file and would start a new, empty planner there.
 - **Claude Desktop is no longer supported.** Claude works in the Ask Claude panel instead. If you set up Claude Desktop before, open its config file (macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows: `%APPDATA%\Claude\claude_desktop_config.json`), delete the `planager` or `compass` entry under `mcpServers`, and restart Claude Desktop. Until you do, Claude Desktop can still read and change your planner.
-- **Your theme carries over:** Verdigris becomes Midnight, Red neon becomes Aurora and Parchment becomes Star chart.
+- **Your theme carries over:** Verdigris becomes Tall Ship, Red neon becomes Steamship and Parchment becomes Caravel. From earlier builds of Compass, Midnight becomes Tall Ship, Aurora becomes Radar and Star chart becomes Caravel. Project pictures chosen from the old space set each become a nautical one.
 - **Old addresses still open the right page.** `#/today` opens Overview and `#/goals` opens Projects.
 - **The test planner starts fresh** in `~/.compass-test`. Run `npm run test-data` once.
 
@@ -271,7 +285,7 @@ src/mcp.js      tool server (MCP) that Claude Code uses in the Ask Claude panel
 electron/      the desktop app: window, links, attachments, start and quit
 src/assistant.js  runs Claude Code headless for the Ask Claude panel
 src/prompts.js  planning prompts shared by both routes
-public/        the UI (plain ES modules, no build step). public/js/art.js draws the built-in pictures as SVG. Fonts are Marcellus SC, Alegreya Sans and Alegreya under the SIL Open Font License, see public/fonts/
+public/        the UI (plain ES modules, no build step). public/js/sea.js, ships.js and art.js draw the banner, the ships and the project pictures as SVG. Fonts are Alegreya, Alegreya Sans, Marcellus SC, IM Fell English SC, League Gothic, Share Tech and B612 under the SIL Open Font License, see public/fonts/
 scripts/       demo and test data, update
 samples/       assignment files and map notes for the test planner
 ```
@@ -289,6 +303,7 @@ samples/       assignment files and map notes for the test planner
 - Backups copy the database only. Copy `images/` and `files/` yourself if you want pictures and attachments in a backup too.
 - No bank import. Transactions are entered by hand or through Claude. A CSV import is the obvious next step.
 - No sync with Google or Outlook calendars. Add outside commitments as events.
+- Misspelled words are underlined on macOS only. On Windows and Linux that would mean downloading a dictionary from Google, and Compass contacts nothing by itself.
 - Times are local wall-clock times on one machine. There is no multi-device sync.
 - No installer or Start menu entry yet. Compass runs from its folder with `npm start`.
 - The panel's conversation lives in the app's memory: quitting Compass clears the panel, although Claude Code keeps the session on disk.

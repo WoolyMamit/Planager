@@ -6,15 +6,10 @@
 import { api } from '../api.js';
 import { openAssistant } from '../assistant.js';
 import { openBannerPicker } from '../pictures.js';
+import { ERAS, seaScene, SKIES } from '../sea.js';
 import {
   applyAppearance, fmtDate, fmtTime, html, onActions, openDialog, option, plural, raw, toast, toastError,
 } from '../ui.js';
-
-const THEMES = [
-  ['midnight', 'Midnight', 'Deep navy, brass and starlight'],
-  ['aurora', 'Aurora', 'Green and violet northern night'],
-  ['chart', 'Star chart', 'Light paper and ink, best in daylight'],
-];
 
 const MODELS = [['', 'Claude Code default'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku (fastest, lightest on limits)']];
 const WEB_MODES = [['budget', 'Budget estimates only'], ['always', 'Every message'], ['off', 'Never']];
@@ -62,9 +57,9 @@ function claudeCodeStatus(st) {
 const noMd = (s) => s.replace(/\.md$/i, '');
 
 function bannerLabel(ref) {
-  if (!ref) return 'night sky that follows the time of day';
   if (ref.startsWith('file:')) return 'your own image';
-  return `built-in ${ref.slice(4)} sky`;
+  const sky = ref.slice(4);
+  return SKIES.includes(sky) ? `the sea, always at ${sky === 'day' ? 'midday' : sky}` : 'the sea, at the time of day outside';
 }
 const obsidianLink = (fullPath) => `obsidian://open?path=${encodeURIComponent(fullPath)}`;
 const when = (at) => `${fmtDate(at.slice(0, 10), { month: 'short', day: 'numeric' })} ${fmtTime(at)}`;
@@ -173,16 +168,16 @@ export async function render(root, { rerender, reloadSettings }) {
 
     <section class="card" data-section="appearance">
       <header class="card-head"><h2>Appearance</h2></header>
-      <div class="theme-picks" role="radiogroup" aria-label="Theme">
-        ${THEMES.map(([id, name, note]) => html`
-          <label class="theme-pick theme-swatch-${id} ${look.theme === id ? 'selected' : ''}">
+      <div class="theme-picks" role="radiogroup" aria-label="Theme: an era of maritime technology">
+        ${ERAS.map(({ id, name, when: era, tech }) => html`
+          <label class="theme-pick ${look.theme === id ? 'selected' : ''}">
             <input type="radio" name="theme" value="${id}" ${look.theme === id ? raw('checked') : ''} />
-            <span class="swatch" aria-hidden="true"><span></span><span></span><span></span></span>
-            <span class="theme-name">${name}</span>
-            <span class="muted small">${note}</span>
+            <span class="theme-scene">${raw(seaScene({ era: id, sky: id === 'satellite' ? 'day' : 'dusk', seed: 5 }))}</span>
+            <span class="theme-name">${name}, ${era}</span>
+            <span class="theme-when">${tech}</span>
           </label>`)}
       </div>
-      <label class="check"><input type="checkbox" name="effects" ${look.effects ? raw('checked') : ''} /> Atmosphere <small class="muted">(twinkling stars and soft glow)</small></label>
+      <label class="check"><input type="checkbox" name="effects" ${look.effects ? raw('checked') : ''} /> Moving sea <small class="muted">(the ship rides the waves on Overview)</small></label>
       <div class="row gap-s wrap settings-banner">
         <span class="muted small">Overview picture: ${bannerLabel(look.banner)}</span>
         <button class="btn btn-small" type="button" data-action="banner">Change picture</button>
@@ -295,7 +290,7 @@ export async function render(root, { rerender, reloadSettings }) {
   onActions(root, {
     'cc-recheck': () => showStatus(true),
     'cc-open': () => openAssistant(),
-    banner: () => openBannerPicker(settings.appearance.banner, async () => {
+    banner: () => openBannerPicker(settings.appearance.banner, settings.appearance.theme, async () => {
       await reloadSettings();
       rerender();
     }),

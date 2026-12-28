@@ -10,7 +10,7 @@ import { addCheckin, createProject, getProject, logProjectProgress, updateProjec
 import { getCalendar, plannerContext } from '../src/core/overview.js';
 import { createRecurring, occurrences, skipOccurrence } from '../src/core/recurring.js';
 import { createBlock, findFreeSlots, removeBlocks, scheduleSessions, unconfirmedSessions, updateBlock } from '../src/core/schedule.js';
-import { getSettings, updateSettings } from '../src/core/settings.js';
+import { getSettings, THEMES, updateSettings } from '../src/core/settings.js';
 import { createTask, estimationHistory, getTask, listTasks, updateTask } from '../src/core/tasks.js';
 import { addMinutes, atMinute, dayLabel, minuteOfDay, minutesBetween, parseDateTime, spanLabel } from '../src/core/time.js';
 
@@ -455,17 +455,18 @@ describe('day labels for Claude', () => {
 });
 
 describe('appearance', () => {
-  it('defaults to midnight and accepts the three themes', () => {
-    assert.equal(getSettings(db).appearance.theme, 'midnight');
-    assert.equal(updateSettings(db, { appearance: { theme: 'aurora' } }).appearance.theme, 'aurora');
-    assert.equal(updateSettings(db, { appearance: { theme: 'chart', effects: false } }).appearance.effects, false);
+  it('defaults to the tall ship and accepts every era', () => {
+    assert.equal(getSettings(db).appearance.theme, 'tallship');
+    for (const theme of THEMES) assert.equal(updateSettings(db, { appearance: { theme } }).appearance.theme, theme);
+    assert.equal(updateSettings(db, { appearance: { theme: 'caravel', effects: false } }).appearance.effects, false);
   });
 
   it('maps themes saved by earlier versions and rejects unknown ones', () => {
     const save = db.prepare("INSERT INTO settings (key, value) VALUES ('appearance', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
     for (const [old, now] of [
-      ['verdigris', 'midnight'], ['neon', 'aurora'], ['parchment', 'chart'],
-      ['green', 'midnight'], ['amber', 'aurora'], ['enamel', 'chart'], ['nonsense', 'midnight'],
+      ['midnight', 'tallship'], ['aurora', 'radar'], ['chart', 'caravel'],
+      ['verdigris', 'tallship'], ['neon', 'steamship'], ['parchment', 'caravel'],
+      ['green', 'radar'], ['amber', 'steamship'], ['enamel', 'satellite'], ['nonsense', 'tallship'],
     ]) {
       save.run(JSON.stringify({ theme: old, effects: true }));
       assert.equal(getSettings(db).appearance.theme, now);

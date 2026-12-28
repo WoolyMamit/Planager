@@ -1,25 +1,45 @@
-// Built-in art for the Overview banner and project cards. Every picture is
-// drawn here as SVG from a seed, so a project keeps the same picture between
-// visits and nothing is downloaded. The presets match ART_PRESETS in
-// src/core/images.js. A picture you chose yourself is an <img> instead.
+// Built-in pictures for projects. Each is drawn here as SVG from a seed, so a
+// project keeps the same picture between visits and nothing is downloaded. The
+// names match ART_PRESETS in src/core/images.js. A picture you chose yourself
+// is an <img> instead. The Overview banner has its own file, sea.js.
+
+import { boxShip, caravel, liner, tallShip } from './ships.js';
 
 export const PRESETS = [
-  ['planet', 'Ringed planet'],
-  ['nebula', 'Nebula'],
-  ['moon', 'Moon phases'],
-  ['constellation', 'Constellation'],
-  ['comet', 'Comet'],
-  ['aurora', 'Aurora'],
+  ['lighthouse', 'Lighthouse'],
+  ['ship', 'Under sail'],
   ['compass', 'Compass rose'],
-  ['trails', 'Star trails'],
-  ['galaxy', 'Spiral galaxy'],
+  ['chart', 'Sea chart'],
+  ['whale', 'Whale'],
+  ['anchor', 'Anchor'],
+  ['wave', 'Great wave'],
+  ['harbor', 'Harbor lights'],
+  ['stars', 'By the stars'],
+  ['sextant', 'Sextant'],
 ];
-const HUES = [212, 262, 192, 318, 28, 168, 284, 236, 8, 148];
+/** Pictures chosen before the nautical redesign, and what each became. */
+const RENAMED = { planet: 'lighthouse', nebula: 'wave', moon: 'harbor', constellation: 'stars', comet: 'whale', aurora: 'chart', trails: 'sextant', galaxy: 'anchor' };
+
 const W = 400;
 const H = 225;
-
 let uid = 0;
 const f = (n) => (Math.round(n * 10) / 10).toString();
+
+// sky top, sky low | sun | far sea, near sea | land | foam | accent
+const COLORS = [
+  ['#173a5e', '#f0a06b', '#ffe6b0', '#4e6f8c', '#12304e', '#1d2f47', '#ffe9d2', '#e2603f'],
+  ['#2d7fae', '#dff0ea', '#fff6d8', '#4c9bb4', '#125a7a', '#3c6f6b', '#ffffff', '#e8a33c'],
+  ['#2a1b46', '#e0705a', '#ffd896', '#7a4260', '#24203f', '#1d1833', '#ffd9c2', '#f2b04a'],
+  ['#0a1a38', '#3a6590', '#f4f7ff', '#234a72', '#091c36', '#07142a', '#cfe2f7', '#efc56c'],
+  ['#1c5a5c', '#e9d9a4', '#fff2c6', '#4a8c86', '#144a50', '#274d48', '#fbf5df', '#c94c33'],
+  ['#5b7f95', '#f3e2d0', '#ffffff', '#7fa1ac', '#2f5568', '#4d6470', '#ffffff', '#c2452f'],
+  ['#5c2433', '#eda35c', '#ffe3a3', '#96504a', '#3a2030', '#2b1622', '#ffe0bd', '#f0b658'],
+  ['#0e3b45', '#8fcfc0', '#f7ffef', '#3a8b8b', '#0b3a44', '#123038', '#eafff6', '#ff9b62'],
+];
+const palette = (s) => {
+  const [top, low, sun, far, near, land, foam, accent] = COLORS[Math.abs(s) % COLORS.length];
+  return { top, low, sun, far, near, land, foam, accent };
+};
 
 /** A small seeded random number generator (mulberry32). */
 function rng(seed) {
@@ -39,309 +59,228 @@ function hashText(text) {
   return h >>> 0;
 }
 
-const svg = (body, { w = W, h = H, align = 'xMidYMid' } = {}) =>
-  `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="${align} slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${body}</svg>`;
+// ---------- shared pieces ----------
 
-function backdrop(u, hue, { top = 7, bottom = 15, sat = 45 } = {}) {
-  return `<defs><linearGradient id="${u}bg" x1="0" y1="0" x2="0.35" y2="1">
-      <stop offset="0" stop-color="hsl(${hue} ${sat}% ${top}%)"/>
-      <stop offset="1" stop-color="hsl(${(hue + 24) % 360} ${sat - 8}% ${bottom}%)"/></linearGradient></defs>
-    <rect width="100%" height="100%" fill="url(#${u}bg)"/>`;
+const gradient = (id, a, b, { x2 = 0, y2 = 1 } = {}) => `<linearGradient id="${id}" x1="0" y1="0" x2="${x2}" y2="${y2}"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+
+function sky(u, p, horizon) {
+  return `<defs>${gradient(`${u}k`, p.top, p.low)}<radialGradient id="${u}g"><stop offset="0" stop-color="${p.sun}" stop-opacity="0.8"/><stop offset="1" stop-color="${p.sun}" stop-opacity="0"/></radialGradient></defs><rect width="${W}" height="${horizon}" fill="url(#${u}k)"/>`;
+}
+const sunAt = (u, p, x, y, r) => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r * 4)}" fill="url(#${u}g)"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${p.sun}"/>`;
+
+/** One wave across the picture, filled to the bottom, with a broken line of foam. */
+function swell(y, height, length, shift, color, foam, o = 0.6) {
+  let d = '';
+  for (let x = -length + shift; x < W + length; x += length) d += `${d ? '' : `M${f(x)} ${y}`}q${f(length / 4)} ${f(-height * 2)} ${f(length / 2)} 0t${f(length / 2)} 0`;
+  return `<path d="${d}V${H}H0Z" fill="${color}"/><path d="${d}" fill="none" stroke="${foam}" stroke-opacity="${o}" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="${f(length * 0.3)} ${f(length * 0.42)}"/>`;
+}
+const mix = (a, b, t) => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('')}`;
+const sea = (p, y, r, { height = 5 } = {}) =>
+  `<rect y="${y}" width="${W}" height="${H - y}" fill="${p.far}"/>${[0, 1, 2].map((i) => swell(y + 14 + i * 24, height + i * 1.6, 120 + i * 44, r() * 100, mix(p.far, p.near, (i + 1) / 3), p.foam, 0.35 + i * 0.12)).join('')}`;
+
+function cloud(x, y, w, color, o) {
+  const h = w * 0.2;
+  return `<path transform="translate(${f(x)} ${f(y)})" opacity="${o}" fill="${color}" d="M${f(-w / 2)} 0Q${f(-w * 0.44)} ${f(-h * 0.7)} ${f(-w * 0.26)} ${f(-h * 0.55)}Q${f(-w * 0.16)} ${f(-h * 1.5)} ${f(w * 0.02)} ${f(-h * 1.1)}Q${f(w * 0.16)} ${f(-h * 1.7)} ${f(w * 0.27)} ${f(-h * 0.7)}Q${f(w * 0.42)} ${f(-h * 0.8)} ${f(w / 2)} 0Q0 ${f(h * 0.26)} ${f(-w / 2)} 0Z"/>`;
 }
 
-/** A four-pointed glint. */
-const sparkle = (x, y, s, fill, extra = '') =>
-  `<path ${extra} fill="${fill}" d="M${f(x)} ${f(y - s)}Q${f(x)} ${f(y)} ${f(x + s)} ${f(y)}Q${f(x)} ${f(y)} ${f(x)} ${f(y + s)}Q${f(x)} ${f(y)} ${f(x - s)} ${f(y)}Q${f(x)} ${f(y)} ${f(x)} ${f(y - s)}Z"/>`;
-
-/** Background stars. Some twinkle when screen effects are on. */
-function stars(r, n, { w = W, h = H, max = 1.25, glints = 3, tint = 220, top = 0, bottom = h } = {}) {
+function starField(r, n, bottom) {
   let out = '';
-  for (let i = 0; i < n; i++) {
-    const x = r() * w;
-    const y = top + r() * (bottom - top);
-    const size = 0.25 + r() ** 3 * max;
-    const o = 0.3 + r() * 0.7;
-    const color = r() < 0.18 ? `hsl(${tint} 80% 85%)` : r() < 0.1 ? 'hsl(40 90% 85%)' : '#fff';
-    const tw = r() < 0.22 ? ` class="tw" style="animation-delay:${f(r() * 5)}s"` : '';
-    out += `<circle${tw} cx="${f(x)}" cy="${f(y)}" r="${f(size)}" fill="${color}" opacity="${f(o)}"/>`;
-  }
-  for (let i = 0; i < glints; i++) {
-    const x = r() * w;
-    const y = top + r() * (bottom - top) * 0.8;
-    const s = 3 + r() * 4;
-    out += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(s * 1.6)}" fill="hsl(${tint} 90% 85%)" opacity="0.12"/>`;
-    out += sparkle(x, y, s, '#fff', `class="tw" style="animation-delay:${f(r() * 5)}s" opacity="0.9"`);
-  }
+  for (let i = 0; i < n; i++) out += `<circle cx="${f(r() * W)}" cy="${f(r() * bottom)}" r="${f(0.4 + r() ** 3 * 1.4)}" fill="#fff" opacity="${f(0.35 + r() * 0.6)}"/>`;
   return out;
 }
 
-function glow(u, x, y, radius, color, opacity = 0.35) {
-  return `<radialGradient id="${u}g${f(x)}"><stop offset="0" stop-color="${color}" stop-opacity="${opacity}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>
-    <circle cx="${f(x)}" cy="${f(y)}" r="${f(radius)}" fill="url(#${u}g${f(x)})"/>`;
+// ---------- the pictures ----------
+
+function lighthouse(u, r, p) {
+  const x = 262 + r() * 40;
+  return `${sky(u, p, 170)}<defs>${gradient(`${u}b`, p.sun, p.sun, { x2: 1, y2: 0 })}<linearGradient id="${u}l"><stop offset="0" stop-color="${p.sun}" stop-opacity="0"/><stop offset="1" stop-color="${p.sun}" stop-opacity="0.6"/></linearGradient>
+      <linearGradient id="${u}t"><stop offset="0" stop-color="#b9ae9d"/><stop offset="0.65" stop-color="#fff8ea"/></linearGradient></defs>
+    ${sunAt(u, p, 82, 128, 17)}${cloud(150, 52, 150, p.low, 0.5)}${cloud(356, 84, 120, p.low, 0.4)}
+    <path d="M${f(x)} 45L-20 8V112Z" fill="url(#${u}l)"/>
+    ${sea(p, 148, r)}
+    <path d="M${f(x - 150)} 225Q${f(x - 104)} 168 ${f(x - 60)} 164Q${f(x - 40)} 146 ${f(x - 16)} 147Q${f(x + 40)} 140 ${f(x + 74)} 156Q${f(x + 124)} 152 420 176V225Z" fill="${p.land}"/>
+    <path d="M${f(x - 60)} 164Q${f(x - 40)} 146 ${f(x - 16)} 147Q${f(x + 40)} 140 ${f(x + 74)} 156Q${f(x + 124)} 152 420 176" fill="none" stroke="${p.low}" stroke-opacity="0.5" stroke-width="2.4"/>
+    <path d="M${f(x - 17)} 150L${f(x - 10)} 62H${f(x + 10)}L${f(x + 17)} 150Z" fill="url(#${u}t)"/>
+    <path d="M${f(x - 15.4)} 130L${f(x - 13.6)} 108H${f(x + 13.6)}L${f(x + 15.4)} 130ZM${f(x - 12)} 87L${f(x - 10.6)} 69H${f(x + 10.6)}L${f(x + 12)} 87Z" fill="${p.accent}"/>
+    <path d="M${f(x - 15)} 62H${f(x + 15)}V57H${f(x - 15)}ZM${f(x - 12)} 36Q${f(x)} 20 ${f(x + 12)} 36Z" fill="${p.land}"/>
+    <path d="M${f(x - 9)} 36H${f(x + 9)}V57H${f(x - 9)}Z" fill="${p.sun}"/><path d="M${f(x)} 36V57M${f(x)} 27V17" stroke="${p.land}" stroke-width="2"/>
+    <path d="M${f(x + 26)} 152V130L${f(x + 43)} 118L${f(x + 60)} 130V155Z" fill="#efe4d0"/><path d="M${f(x + 22)} 132L${f(x + 43)} 114L${f(x + 64)} 132Z" fill="${p.accent}"/><path d="M${f(x + 38)} 136h9v9h-9z" fill="${p.sun}"/>
+    ${swell(212, 6, 150, r() * 90, p.near, p.foam, 0.7)}`;
 }
 
-function planet(u, r, hue) {
-  const cx = 250 + r() * 40;
-  const cy = 112 + r() * 16;
-  const R = 50 + r() * 14;
-  const tilt = -10 - r() * 14;
-  let bands = '';
-  for (let i = 0; i < 6; i++) {
-    const y = cy - R + (i + 0.5) * ((2 * R) / 6) + (r() - 0.5) * 6;
-    bands += `<ellipse cx="${f(cx)}" cy="${f(y)}" rx="${f(R * 1.1)}" ry="${f(2 + r() * 5)}" fill="hsl(${(hue + (i % 2 ? 24 : -12)) % 360} 55% ${i % 2 ? 72 : 38}%)" opacity="${f(0.18 + r() * 0.2)}"/>`;
-  }
-  return `${backdrop(u, hue)}${stars(r, 90, { tint: hue })}
-    <defs>
-      <radialGradient id="${u}p" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="hsl(${hue} 70% 74%)"/><stop offset="0.55" stop-color="hsl(${hue} 52% 44%)"/><stop offset="1" stop-color="hsl(${hue} 60% 16%)"/></radialGradient>
-      <radialGradient id="${u}s" cx="0.3" cy="0.28" r="0.85"><stop offset="0.5" stop-color="#02040e" stop-opacity="0"/><stop offset="1" stop-color="#02040e" stop-opacity="0.85"/></radialGradient>
-      <linearGradient id="${u}r" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="hsl(${(hue + 40) % 360} 60% 80%)" stop-opacity="0.15"/><stop offset="0.5" stop-color="hsl(${(hue + 40) % 360} 70% 85%)" stop-opacity="0.85"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360} 60% 80%)" stop-opacity="0.2"/></linearGradient>
-      <clipPath id="${u}c"><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(R)}"/></clipPath>
-      <clipPath id="${u}front"><rect x="${f(cx - 220)}" y="${f(cy)}" width="440" height="220"/></clipPath>
-    </defs>
-    ${glow(u, cx, cy, R * 1.7, `hsl(${hue} 80% 65%)`, 0.28)}
-    <g transform="rotate(${f(tilt)} ${f(cx)} ${f(cy)})">
-      <ellipse cx="${f(cx)}" cy="${f(cy)}" rx="${f(R * 2)}" ry="${f(R * 0.42)}" fill="none" stroke="url(#${u}r)" stroke-width="7"/>
-      <ellipse cx="${f(cx)}" cy="${f(cy)}" rx="${f(R * 2.25)}" ry="${f(R * 0.5)}" fill="none" stroke="url(#${u}r)" stroke-width="1.6" opacity="0.7"/>
-      <circle cx="${f(cx)}" cy="${f(cy)}" r="${f(R)}" fill="url(#${u}p)"/>
-      <g clip-path="url(#${u}c)">${bands}</g>
-      <circle cx="${f(cx)}" cy="${f(cy)}" r="${f(R)}" fill="url(#${u}s)"/>
-      <g clip-path="url(#${u}front)">
-        <ellipse cx="${f(cx)}" cy="${f(cy)}" rx="${f(R * 2)}" ry="${f(R * 0.42)}" fill="none" stroke="url(#${u}r)" stroke-width="7"/>
-        <ellipse cx="${f(cx)}" cy="${f(cy)}" rx="${f(R * 2.25)}" ry="${f(R * 0.5)}" fill="none" stroke="url(#${u}r)" stroke-width="1.6" opacity="0.7"/>
-      </g>
-    </g>
-    <ellipse cx="${f(cx - 140)}" cy="${f(cy - 40)}" rx="70" ry="22" fill="none" stroke="hsl(${hue} 60% 80%)" stroke-opacity="0.18" stroke-dasharray="2 5"/>
-    <circle cx="${f(cx - 205)}" cy="${f(cy - 35)}" r="6" fill="hsl(${(hue + 180) % 360} 25% 78%)"/>`;
+function ship(u, r, p, s) {
+  const draw = [tallShip, caravel, tallShip, liner, tallShip, boxShip][Math.abs(s) % 6];
+  const x = 196 + r() * 24;
+  return `${sky(u, p, 160)}${sunAt(u, p, x + 104, 118, 24)}${cloud(80, 60, 160, p.low, 0.5)}${cloud(330, 44, 130, p.low, 0.4)}
+    ${sea(p, 142, r)}<g transform="translate(${f(x)} 187) scale(${draw === tallShip || draw === caravel ? 0.9 : 0.86}) rotate(-2)">${draw({ sea: p.near })}</g>${swell(191, 5, 170, r() * 100, mix(p.far, p.near, 0.8), p.foam, 0.7)}${swell(212, 6, 210, r() * 100, p.near, p.foam, 0.5)}`;
 }
 
-function nebula(u, r, hue) {
-  let clouds = '';
-  const colors = [hue, (hue + 50) % 360, (hue + 320) % 360];
-  for (let i = 0; i < 9; i++) {
-    const c = colors[i % 3];
-    clouds += `<ellipse cx="${f(60 + r() * 280)}" cy="${f(50 + r() * 125)}" rx="${f(40 + r() * 80)}" ry="${f(20 + r() * 45)}" fill="hsl(${c} 75% ${f(45 + r() * 20)}%)" opacity="${f(0.25 + r() * 0.35)}" transform="rotate(${f(-30 + r() * 60)} 200 112)"/>`;
-  }
-  let dust = '';
-  for (let i = 0; i < 3; i++) {
-    dust += `<ellipse cx="${f(100 + r() * 200)}" cy="${f(80 + r() * 70)}" rx="${f(50 + r() * 60)}" ry="${f(6 + r() * 12)}" fill="#03050d" opacity="0.55" transform="rotate(${f(-25 + r() * 50)} 200 112)"/>`;
-  }
-  return `${backdrop(u, (hue + 200) % 360, { top: 4, bottom: 9 })}
-    <defs>
-      <filter id="${u}b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="16"/></filter>
-      <filter id="${u}d" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
-    </defs>
-    ${stars(r, 60, { tint: hue, glints: 0 })}
-    <g filter="url(#${u}b)">${clouds}</g>
-    <g filter="url(#${u}d)">${dust}</g>
-    ${stars(r, 90, { tint: hue, glints: 4, max: 1 })}`;
-}
-
-function moon(u, r, hue) {
-  const cx = 280 + r() * 30;
-  const cy = 92 + r() * 12;
-  const R = 54;
-  let craters = '';
-  for (let i = 0; i < 9; i++) {
-    const a = r() * Math.PI * 2;
-    const d = r() * R * 0.8;
-    craters += `<circle cx="${f(cx + Math.cos(a) * d)}" cy="${f(cy + Math.sin(a) * d)}" r="${f(2 + r() * 9)}" fill="hsl(${hue} 12% 40%)" opacity="${f(0.16 + r() * 0.16)}"/>`;
-  }
-  const shadowShift = R * (0.55 + r() * 0.5);
-  let phases = '';
-  [0.25, 0.7, 1.1, 1.5, 2.3].forEach((k, i) => {
-    const x = 40 + i * 34;
-    const y = 192;
-    phases += `<circle cx="${x}" cy="${y}" r="9" fill="hsl(${hue} 15% 86%)"/><circle cx="${f(x + k * 9)}" cy="${y}" r="9.4" fill="#060a18" clip-path="url(#${u}ph${i})"/>
-      <clipPath id="${u}ph${i}"><circle cx="${x}" cy="${y}" r="9"/></clipPath>`;
-  });
-  return `${backdrop(u, hue, { top: 5, bottom: 11 })}${stars(r, 80, { tint: hue })}
-    <defs>
-      <radialGradient id="${u}m" cx="0.38" cy="0.35" r="0.75"><stop offset="0" stop-color="hsl(${hue} 18% 94%)"/><stop offset="1" stop-color="hsl(${hue} 12% 64%)"/></radialGradient>
-      <clipPath id="${u}mc"><circle cx="${f(cx)}" cy="${f(cy)}" r="${R}"/></clipPath>
-      <filter id="${u}sb"><feGaussianBlur stdDeviation="3"/></filter>
-    </defs>
-    ${glow(u, cx, cy, R * 2.1, `hsl(${hue} 60% 85%)`, 0.22)}
-    <circle cx="${f(cx)}" cy="${f(cy)}" r="${R}" fill="url(#${u}m)"/>
-    <g clip-path="url(#${u}mc)">${craters}<circle cx="${f(cx + shadowShift)}" cy="${f(cy - 4)}" r="${R + 4}" fill="#050916" opacity="0.88" filter="url(#${u}sb)"/></g>
-    <line x1="24" y1="210" x2="200" y2="210" stroke="hsl(${hue} 40% 70%)" stroke-opacity="0.25"/>
-    ${phases}`;
-}
-
-function constellation(u, r, hue) {
-  let grid = '';
-  for (let i = 1; i <= 5; i++) {
-    grid += `<circle cx="200" cy="520" r="${200 + i * 70}" fill="none" stroke="hsl(${hue} 50% 70%)" stroke-opacity="0.1" stroke-dasharray="3 6"/>`;
-  }
-  for (let i = -3; i <= 3; i++) {
-    grid += `<line x1="200" y1="520" x2="${f(200 + i * 160)}" y2="-40" stroke="hsl(${hue} 50% 70%)" stroke-opacity="0.08"/>`;
-  }
-  const pts = Array.from({ length: 7 }, () => [60 + r() * 290, 40 + r() * 140]).sort((a, b) => a[0] - b[0]);
-  let lines = '';
-  for (let i = 1; i < pts.length; i++) {
-    lines += `<line x1="${f(pts[i - 1][0])}" y1="${f(pts[i - 1][1])}" x2="${f(pts[i][0])}" y2="${f(pts[i][1])}"/>`;
-  }
-  const b = pts[2 + Math.floor(r() * 3)];
-  const tip = [b[0] + 20 + r() * 40, b[1] + (r() < 0.5 ? -1 : 1) * (30 + r() * 30)];
-  lines += `<line x1="${f(b[0])}" y1="${f(b[1])}" x2="${f(tip[0])}" y2="${f(tip[1])}"/>`;
-  let nodes = '';
-  for (const [x, y] of [...pts, tip]) {
-    const s = 1.8 + r() * 1.6;
-    nodes += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(s * 3.2)}" fill="hsl(${hue} 90% 80%)" opacity="0.14"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(s)}" fill="#fff"/>`;
-  }
-  return `${backdrop(u, hue, { top: 6, bottom: 14 })}${grid}${stars(r, 100, { tint: hue, glints: 2 })}
-    <g stroke="hsl(${hue} 70% 82%)" stroke-opacity="0.55" stroke-width="1">${lines}</g>${nodes}`;
-}
-
-function comet(u, r, hue) {
-  const hx = 300 + r() * 50;
-  const hy = 45 + r() * 30;
-  const tx = 20 + r() * 40;
-  const ty = 175 + r() * 40;
-  const dx = hx - tx;
-  const dy = hy - ty;
-  const len = Math.hypot(dx, dy);
-  const nx = -dy / len;
-  const ny = dx / len;
-  const wide = 34;
-  return `${backdrop(u, hue, { top: 5, bottom: 12 })}${stars(r, 110, { tint: hue, glints: 2 })}
-    <defs>
-      <linearGradient id="${u}t" gradientUnits="userSpaceOnUse" x1="${f(hx)}" y1="${f(hy)}" x2="${f(tx)}" y2="${f(ty)}">
-        <stop offset="0" stop-color="hsl(${hue} 80% 88%)" stop-opacity="0.95"/><stop offset="0.4" stop-color="hsl(${hue} 70% 65%)" stop-opacity="0.45"/><stop offset="1" stop-color="hsl(${hue} 70% 55%)" stop-opacity="0"/></linearGradient>
-      <linearGradient id="${u}i" gradientUnits="userSpaceOnUse" x1="${f(hx)}" y1="${f(hy)}" x2="${f(tx - 30)}" y2="${f(ty - 40)}">
-        <stop offset="0" stop-color="hsl(200 90% 85%)" stop-opacity="0.8"/><stop offset="1" stop-color="hsl(200 90% 70%)" stop-opacity="0"/></linearGradient>
-      <filter id="${u}bl" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3.5"/></filter>
-    </defs>
-    <path filter="url(#${u}bl)" fill="url(#${u}t)" d="M${f(hx)} ${f(hy)}Q${f((hx + tx) / 2 + nx * wide * 0.4)} ${f((hy + ty) / 2 + ny * wide * 0.4)} ${f(tx + nx * wide)} ${f(ty + ny * wide)}L${f(tx - nx * wide * 0.4)} ${f(ty - ny * wide * 0.4)}Q${f((hx + tx) / 2 - nx * 6)} ${f((hy + ty) / 2 - ny * 6)} ${f(hx)} ${f(hy)}Z"/>
-    <path fill="url(#${u}i)" opacity="0.8" d="M${f(hx)} ${f(hy - 1.5)}L${f(tx - 30)} ${f(ty - 46)}L${f(tx - 24)} ${f(ty - 34)}Z"/>
-    ${glow(u, hx, hy, 22, `hsl(${hue} 90% 85%)`, 0.6)}
-    <circle cx="${f(hx)}" cy="${f(hy)}" r="3.6" fill="#fff"/>`;
-}
-
-function ridge(r, { base, rough, color, w = W, h = H, step = 25 }) {
-  let d = `M0 ${h}L0 ${f(base + (r() - 0.5) * rough)}`;
-  let prev = [0, base];
-  for (let x = step; x <= w + step; x += step) {
-    const y = base + (r() - 0.5) * rough;
-    d += `Q${f(prev[0] + step / 2)} ${f(Math.min(prev[1], y) - r() * rough * 0.4)} ${f(x)} ${f(y)}`;
-    prev = [x, y];
-  }
-  return `<path fill="${color}" d="${d}L${w + step} ${h}Z"/>`;
-}
-
-function aurora(u, r, hue) {
-  const a = 130 + (hue % 50);
-  let curtains = '';
-  for (let i = 0; i < 3; i++) {
-    const y0 = 55 + i * 22 + r() * 15;
-    let top = `M-20 ${f(y0)}`;
-    let bottom = '';
-    const pts = [];
-    for (let x = 0; x <= W + 40; x += 40) pts.push([x, y0 + Math.sin(x / 60 + r() * 6) * (14 + r() * 10)]);
-    for (const [x, y] of pts) top += `L${f(x)} ${f(y)}`;
-    for (const [x, y] of pts.slice().reverse()) bottom += `L${f(x)} ${f(y + 55 + r() * 25)}`;
-    curtains += `<path d="${top}${bottom}Z" fill="url(#${u}a${i})" opacity="${f(0.55 + r() * 0.3)}"/>
-      <linearGradient id="${u}a${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${(a + 120 + i * 20) % 360} 80% 70%)" stop-opacity="0"/><stop offset="0.45" stop-color="hsl(${(a + i * 14) % 360} 85% 62%)" stop-opacity="0.9"/><stop offset="1" stop-color="hsl(${a} 85% 55%)" stop-opacity="0"/></linearGradient>`;
-  }
-  return `${backdrop(u, 228, { top: 4, bottom: 12 })}${stars(r, 90, { tint: a, glints: 2, bottom: 150 })}
-    <defs><filter id="${u}bl" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="6"/></filter>
-      <pattern id="${u}stripes" width="6" height="10" patternUnits="userSpaceOnUse"><rect width="2" height="10" fill="#fff" opacity="0.5"/></pattern>
-      <mask id="${u}mk"><rect width="100%" height="100%" fill="#fff" opacity="0.75"/><rect width="100%" height="100%" fill="url(#${u}stripes)"/></mask></defs>
-    <g filter="url(#${u}bl)" mask="url(#${u}mk)">${curtains}</g>
-    ${ridge(r, { base: 178, rough: 40, color: 'hsl(230 35% 9%)' })}
-    ${ridge(r, { base: 198, rough: 24, color: 'hsl(230 40% 4%)', step: 18 })}`;
-}
-
-function compass(u, r, hue) {
+/** The 32-point rose, as engravers drew it: long points over short, half in shade. */
+function compass(u, r, p) {
   const cx = 200;
-  const cy = 112;
-  const R = 98;
+  const cy = 113;
+  const point = (deg, long, wide, light, dark) => `<g transform="rotate(${f(deg)} ${cx} ${cy})"><path d="M${cx} ${cy - long}L${cx + wide} ${cy - wide}L${cx} ${cy}Z" fill="${dark}"/><path d="M${cx} ${cy - long}L${cx - wide} ${cy - wide}L${cx} ${cy}Z" fill="${light}"/></g>`;
   let ticks = '';
-  for (let i = 0; i < 72; i++) {
-    const a = (i * 5 * Math.PI) / 180;
-    const len = i % 9 === 0 ? 10 : i % 3 === 0 ? 6 : 3;
-    ticks += `<line x1="${f(cx + Math.sin(a) * (R - 2))}" y1="${f(cy - Math.cos(a) * (R - 2))}" x2="${f(cx + Math.sin(a) * (R - 2 - len))}" y2="${f(cy - Math.cos(a) * (R - 2 - len))}"/>`;
-  }
-  const point = (deg, len, width, light, dark) => {
-    const a = (deg * Math.PI) / 180;
-    const tip = [cx + Math.sin(a) * len, cy - Math.cos(a) * len];
-    const left = [cx + Math.sin(a - Math.PI / 2) * width, cy - Math.cos(a - Math.PI / 2) * width];
-    const right = [cx + Math.sin(a + Math.PI / 2) * width, cy - Math.cos(a + Math.PI / 2) * width];
-    return `<path fill="${light}" d="M${f(cx)} ${f(cy)}L${f(tip[0])} ${f(tip[1])}L${f(left[0])} ${f(left[1])}Z"/><path fill="${dark}" d="M${f(cx)} ${f(cy)}L${f(tip[0])} ${f(tip[1])}L${f(right[0])} ${f(right[1])}Z"/>`;
-  };
-  let rose = '';
-  for (const d of [45, 135, 225, 315]) rose += point(d, R * 0.58, R * 0.1, `hsl(${hue} 40% 72%)`, `hsl(${hue} 35% 38%)`);
-  for (const d of [0, 90, 180, 270]) rose += point(d, R * 0.9, R * 0.13, 'hsl(42 70% 76%)', 'hsl(36 45% 40%)');
-  const spin = f(-8 + r() * 16);
-  return `${backdrop(u, hue, { top: 6, bottom: 13 })}${stars(r, 70, { tint: hue, glints: 2 })}
-    ${glow(u, cx, cy, R * 1.25, 'hsl(42 80% 70%)', 0.16)}
-    <g transform="rotate(${spin} ${cx} ${cy})">
-      <g fill="none" stroke="hsl(42 55% 70%)" stroke-opacity="0.75">
-        <circle cx="${cx}" cy="${cy}" r="${R}" stroke-width="1.4"/><circle cx="${cx}" cy="${cy}" r="${R - 16}" stroke-opacity="0.35"/>
-        <circle cx="${cx}" cy="${cy}" r="${R * 0.62}" stroke-dasharray="1 4"/>
-        <g stroke-width="1">${ticks}</g>
-      </g>
-      ${rose}
-      <circle cx="${cx}" cy="${cy}" r="5" fill="hsl(42 70% 76%)"/><circle cx="${cx}" cy="${cy}" r="2" fill="#0a0f1f"/>
-      <text x="${cx}" y="${f(cy - R - 6)}" text-anchor="middle" font-family="Marcellus SC, Georgia, serif" font-size="13" fill="hsl(42 70% 80%)">N</text>
+  for (let i = 0; i < 72; i++) ticks += `<path transform="rotate(${i * 5} ${cx} ${cy})" d="M${cx} ${cy - 93}v${i % 2 ? 4 : 8}"/>`;
+  let rhumbs = '';
+  for (let i = 0; i < 32; i++) rhumbs += `<path transform="rotate(${i * 11.25} ${cx} ${cy})" d="M${cx} ${cy - 101}V-200"/>`;
+  const tilt = -14 + r() * 28;
+  return `<defs>${gradient(`${u}k`, p.near, mix(p.far, p.near, 0.35), { x2: 1 })}</defs><rect width="${W}" height="${H}" fill="url(#${u}k)"/>
+    <g stroke="${p.foam}" stroke-opacity="0.22">${rhumbs}</g>
+    <g transform="rotate(${f(tilt)} ${cx} ${cy})">
+      <circle cx="${cx}" cy="${cy}" r="101" fill="${p.land}" fill-opacity="0.55" stroke="${p.sun}" stroke-width="2"/><circle cx="${cx}" cy="${cy}" r="81" fill="none" stroke="${p.sun}" stroke-opacity="0.6"/>
+      <g stroke="${p.sun}" stroke-width="1.3">${ticks}</g>
+      ${[22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5].map((d) => point(d, 50, 7, p.far, p.top)).join('')}
+      ${[45, 135, 225, 315].map((d) => point(d, 66, 11, p.low, mix(p.accent, '#000000', 0.25))).join('')}
+      ${[0, 90, 180, 270].map((d) => point(d, 84, 14, p.foam, p.accent)).join('')}
+      <circle cx="${cx}" cy="${cy}" r="8" fill="${p.sun}" stroke="${p.land}" stroke-width="2"/>
     </g>`;
 }
 
-function trails(u, r, hue) {
-  const px = 300 + r() * 60;
-  const py = 20 + r() * 30;
-  let arcs = '';
-  for (let i = 0; i < 90; i++) {
-    const rad = 6 + r() * 360;
-    const a0 = r() * Math.PI * 2;
-    const len = (0.25 + r() * 0.6) * (rad < 60 ? 2.2 : 1);
-    const x0 = px + Math.cos(a0) * rad;
-    const y0 = py + Math.sin(a0) * rad;
-    const x1 = px + Math.cos(a0 + len) * rad;
-    const y1 = py + Math.sin(a0 + len) * rad;
-    const color = r() < 0.25 ? `hsl(${hue} 70% 80%)` : r() < 0.15 ? 'hsl(35 85% 80%)' : '#fff';
-    arcs += `<path d="M${f(x0)} ${f(y0)}A${f(rad)} ${f(rad)} 0 0 1 ${f(x1)} ${f(y1)}" stroke="${color}" stroke-opacity="${f(0.2 + r() * 0.6)}" stroke-width="${f(0.5 + r() * 0.9)}"/>`;
-  }
-  let trees = '';
-  for (let i = 0; i < 9; i++) {
-    const x = r() * W;
-    const h = 14 + r() * 18;
-    const y = 196 + r() * 8;
-    trees += `<path d="M${f(x)} ${f(y - h)}L${f(x + h * 0.28)} ${f(y)}L${f(x - h * 0.28)} ${f(y)}Z"/>`;
-  }
-  return `${backdrop(u, hue, { top: 5, bottom: 16 })}
-    <g fill="none" stroke-linecap="round">${arcs}</g>
-    <circle cx="${f(px)}" cy="${f(py)}" r="1.6" fill="#fff"/>
-    ${ridge(r, { base: 190, rough: 30, color: `hsl(${hue} 35% 7%)` })}
-    <g fill="hsl(${hue} 40% 4%)">${trees}</g>
-    ${ridge(r, { base: 208, rough: 10, color: `hsl(${hue} 40% 4%)`, step: 30 })}`;
-}
-
-function galaxy(u, r, hue) {
-  const cx = 205;
-  const cy = 112;
-  let dots = '';
-  for (let arm = 0; arm < 2; arm++) {
-    for (let i = 0; i < 260; i++) {
-      const t = (i / 260) * 3.4 * Math.PI;
-      const rad = 7 * Math.exp(0.26 * t);
-      const spread = 3 + rad * 0.16;
-      const x = cx + Math.cos(t + arm * Math.PI) * rad + (r() - 0.5) * spread;
-      const y = cy + (Math.sin(t + arm * Math.PI) * rad + (r() - 0.5) * spread) * 0.42;
-      const far = rad / 150;
-      dots += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(0.4 + r() * 1.1)}" fill="hsl(${f(hue + far * 40)} 70% ${f(85 - far * 20)}%)" opacity="${f(0.25 + r() * 0.65)}"/>`;
+/** Islands with depth contours and a dotted route to an X. */
+function chart(u, r, p) {
+  const blob = (cx, cy, size, turn, squash) => {
+    const pts = [];
+    for (let i = 0; i < 11; i++) {
+      const a = (Math.PI * 2 * i) / 11;
+      const q = size * (1 + 0.2 * Math.sin(2 * a + turn) + 0.12 * Math.sin(3 * a + turn * 2.3) + 0.06 * Math.sin(5 * a + turn));
+      pts.push([cx + Math.cos(a) * q * 1.25, cy + Math.sin(a) * q * squash]);
     }
+    let d = `M${f((pts[0][0] + pts[10][0]) / 2)} ${f((pts[0][1] + pts[10][1]) / 2)}`;
+    pts.forEach(([x, y], i) => {
+      const [nx, ny] = pts[(i + 1) % 11];
+      d += `Q${f(x)} ${f(y)} ${f((x + nx) / 2)} ${f((y + ny) / 2)}`;
+    });
+    return `${d}Z`;
+  };
+  const paper = '#f1e3bf';
+  const water = mix(p.far, '#dfe9d8', 0.62);
+  const islands = [[96 + r() * 26, 76 + r() * 14, 34, r() * 6, 0.8], [300 + r() * 24, 138 + r() * 14, 46, r() * 6, 0.72], [214 + r() * 20, 34 + r() * 8, 13, r() * 6, 0.8], [168 + r() * 20, 186, 15, r() * 6, 0.7]];
+  let grid = '';
+  for (let x = 40; x < W; x += 60) grid += `M${x} 0V${H}`;
+  for (let y = 22; y < H; y += 60) grid += `M0 ${y}H${W}`;
+  const [a, b] = islands;
+  const from = [a[0] + 54, a[1] + 26];
+  const to = [b[0] - 10, b[1] - 6];
+  return `<rect width="${W}" height="${H}" fill="${water}"/>
+    ${[2.1, 1.7, 1.34].map((k, i) => islands.map(([x, y, s, t, q]) => `<path d="${blob(x, y, s * k, t, q)}" fill="${mix(water, '#ffffff', 0.13 * (i + 1))}" stroke="${p.near}" stroke-opacity="0.25"/>`).join('')).join('')}
+    <path d="${grid}" stroke="${p.near}" stroke-opacity="0.2" fill="none"/>
+    ${islands.map(([x, y, s, t, q]) => `<path d="${blob(x, y, s, t, q)}" fill="${paper}" stroke="#4b3319" stroke-width="1.8"/>`).join('')}
+    <path d="M${f(b[0] - 26)} ${f(b[1] + 12)}l11 -17l10 13l8 -9l14 15M${f(a[0] - 18)} ${f(a[1] + 6)}l9 -14l10 13" fill="none" stroke="#4b3319" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M${f(from[0])} ${f(from[1])}C${f(from[0] + 60)} ${f(from[1] + 66)} ${f(to[0] - 96)} ${f(to[1] - 74)} ${f(to[0])} ${f(to[1])}" fill="none" stroke="${p.accent}" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="1 9"/>
+    <path d="M${f(to[0] - 8)} ${f(to[1] - 8)}l16 16m0 -16l-16 16" stroke="${p.accent}" stroke-width="4.6" stroke-linecap="round"/>
+    <g transform="translate(352 46)" stroke="#4b3319"><circle r="25" fill="${paper}" fill-opacity="0.75" stroke-width="1.4"/>${[0, 90, 180, 270].map((d) => `<path transform="rotate(${d})" d="M0 -31L5.5 -5.5L0 0Z" fill="${p.accent}" stroke-width="0.8"/><path transform="rotate(${d})" d="M0 -31L-5.5 -5.5L0 0Z" fill="${paper}" stroke-width="0.8"/>`).join('')}</g>`;
+}
+
+function whale(u, r, p) {
+  const x = 208 + r() * 20;
+  const body = mix(p.land, '#000814', 0.2);
+  return `${sky(u, p, 170)}${sunAt(u, p, x + 118, 74, 18)}${cloud(74, 60, 150, p.low, 0.5)}
+    ${sea(p, 146, r)}
+    <path d="M${f(x - 24)} 205Q${f(x - 12)} 150 ${f(x - 7)} 108Q${f(x - 30)} 104 ${f(x - 62)} 72Q${f(x - 84)} 52 ${f(x - 112)} 53Q${f(x - 92)} 34 ${f(x - 58)} 41Q${f(x - 22)} 48 ${f(x)} 76Q${f(x + 22)} 48 ${f(x + 58)} 41Q${f(x + 92)} 34 ${f(x + 112)} 53Q${f(x + 84)} 52 ${f(x + 62)} 72Q${f(x + 30)} 104 ${f(x + 7)} 108Q${f(x + 12)} 150 ${f(x + 26)} 205Z" fill="${body}"/>
+    <path d="M${f(x)} 76Q${f(x + 22)} 48 ${f(x + 58)} 41Q${f(x + 92)} 34 ${f(x + 112)} 53Q${f(x + 88)} 47 ${f(x + 60)} 54Q${f(x + 26)} 63 ${f(x + 4)} 92Q${f(x + 9)} 150 ${f(x + 26)} 205H${f(x + 14)}Q${f(x + 2)} 150 ${f(x)} 76Z" fill="${p.low}" opacity="0.32"/>
+    <path d="M${f(x - 40)} 66Q${f(x - 20)} 80 ${f(x - 8)} 98M${f(x + 44)} 66Q${f(x + 22)} 80 ${f(x + 8)} 98" stroke="${p.foam}" stroke-opacity="0.3" stroke-width="1.6" fill="none"/>
+    <g fill="${p.foam}"><path d="M${f(x - 66)} 186Q${f(x - 54)} 164 ${f(x - 40)} 172Q${f(x - 34)} 154 ${f(x - 20)} 168Q${f(x)} 152 ${f(x + 18)} 168Q${f(x + 34)} 152 ${f(x + 44)} 172Q${f(x + 60)} 164 ${f(x + 70)} 186Z" opacity="0.92"/>
+    ${[[-88, 92, 2.4], [-70, 116, 3.2], [88, 96, 2.6], [68, 120, 3], [-46, 132, 2.2], [48, 136, 2.4], [-104, 128, 1.8], [106, 124, 1.8]].map(([dx, y, q]) => `<circle cx="${f(x + dx)}" cy="${y}" r="${q}" opacity="0.8"/>`).join('')}</g>
+    ${swell(188, 6, 160, r() * 90, mix(p.far, p.near, 0.8), p.foam, 0.7)}${swell(211, 6, 210, r() * 90, p.near, p.foam, 0.5)}`;
+}
+
+function anchor(u, r, p) {
+  const metal = `url(#${u}m)`;
+  return `<defs>${gradient(`${u}k`, p.far, p.near)}<linearGradient id="${u}m"><stop offset="0" stop-color="${mix(p.foam, p.near, 0.55)}"/><stop offset="0.7" stop-color="${p.foam}"/></linearGradient></defs><rect width="${W}" height="${H}" fill="url(#${u}k)"/>
+    <g fill="${p.foam}" opacity="0.12"><path d="M40 -10L150 -10L60 240H-60ZM200 -10H252L210 240H128ZM306 -10H380L360 240H262Z"/></g>
+    <path d="M-10 212Q80 190 170 206T420 196V235H-10Z" fill="${p.land}"/>
+    <g transform="translate(200 112) rotate(${f(-15 + r() * 30)})">
+      <path d="M-68 34Q-56 80 0 84Q56 80 68 34L82 52L88 22L56 34L66 40Q50 62 8 65V-46H-8V65Q-50 62 -66 40L-56 34L-88 22L-82 52Z" fill="${metal}"/>
+      <path d="M-44 -40H44V-27H-44Z" fill="${metal}"/><circle cx="-46" cy="-33.5" r="8" fill="${metal}"/><circle cx="46" cy="-33.5" r="8" fill="${metal}"/>
+      <circle cy="-66" r="17" fill="none" stroke="${metal}" stroke-width="8"/>
+      <path d="M0 -84C62 -102 84 -52 34 -12S-62 28 -26 60S64 78 96 118" fill="none" stroke="${mix(p.accent, '#000000', 0.35)}" stroke-width="9.5" stroke-linecap="round"/>
+      <path d="M0 -84C62 -102 84 -52 34 -12S-62 28 -26 60S64 78 96 118" fill="none" stroke="${p.accent}" stroke-width="7" stroke-linecap="round" stroke-dasharray="7 4"/>
+    </g>
+    <g fill="${p.foam}" opacity="0.55">${[[60, 60, 4], [72, 84, 2.6], [340, 50, 5], [328, 78, 3], [352, 96, 2.2], [92, 128, 3.2], [318, 140, 2.6]].map(([x, y, q]) => `<circle cx="${x}" cy="${y}" r="${q}" fill="none" stroke="${p.foam}" stroke-width="1.4"/>`).join('')}</g>`;
+}
+
+function wave(u, r, p) {
+  const deep = p.near;
+  const mid = mix(p.far, p.near, 0.45);
+  return `${sky(u, p, H)}${sunAt(u, p, 306, 84, 25)}
+    <path d="M0 176Q80 150 170 170T400 158V225H0Z" fill="${p.far}"/>
+    <g transform="translate(318 158) scale(0.17) rotate(-5)">${tallShip({ sea: p.far })}</g>
+    <path d="M400 172Q330 160 290 182L280 225H400Z" fill="${mid}"/>
+    <path d="M-10 225V92Q40 20 128 22Q214 26 240 88Q206 62 178 78Q206 84 214 108Q186 92 166 108Q140 132 170 170Q210 206 300 200L320 225Z" fill="${deep}"/>
+    <path d="M-10 128Q34 52 118 46Q160 44 188 62Q150 60 128 88Q104 128 140 172Q160 196 210 208L190 225H150Q92 190 88 138Q84 100 108 66Q58 78 30 128Q14 164 26 225H-10Z" fill="${mid}"/>
+    <path d="M-10 170Q14 104 70 84Q40 120 44 166Q46 200 62 225H-10Z" fill="${p.far}" opacity="0.75"/>
+    <path d="M128 22Q214 26 240 88Q232 80 222 77Q230 96 224 104Q216 92 206 90Q216 104 214 108Q200 97 188 98Q196 88 178 78Q186 74 196 74Q178 58 160 60Q168 50 184 52Q160 36 134 40Q140 30 152 30Q140 24 128 22Z" fill="${p.foam}"/>
+    <g fill="${p.foam}">${[[250, 72, 3.4], [262, 92, 2.4], [240, 54, 2.8], [228, 118, 2.6], [270, 64, 1.8], [246, 108, 2], [212, 40, 2.4], [198, 126, 2.2]].map(([x, y, q]) => `<circle cx="${x}" cy="${y}" r="${q}"/>`).join('')}</g>
+    ${swell(206, 7, 140, r() * 80, deep, p.foam, 0.75)}`;
+}
+
+function harbor(u, r, p) {
+  const water = 158;
+  let houses = '';
+  let lights = '';
+  let x = -14;
+  while (x < 330) {
+    const w = 22 + r() * 18;
+    const h = 30 + r() * 44 * (1 - Math.abs(x - 130) / 420);
+    const c = mix(p.land, [p.accent, p.low, p.far, p.sun][Math.floor(r() * 4)], 0.2 + r() * 0.24);
+    houses += `<path d="M${f(x)} ${water}V${f(water - h)}L${f(x + w / 2)} ${f(water - h - 13)}L${f(x + w)} ${f(water - h)}V${water}Z" fill="${c}"/><path d="M${f(x + w * 0.62)} ${water}V${f(water - h - 7)}L${f(x + w)} ${f(water - h)}V${water}Z" fill="#fff" opacity="0.07"/>`;
+    for (let wy = water - h + 9; wy < water - 9; wy += 13) for (const k of [0.24, 0.6]) if (r() < 0.62) lights += `<path d="M${f(x + w * k)} ${f(wy)}h4.6v6h-4.6z"/>`;
+    x += w + 1;
   }
-  return `${backdrop(u, hue, { top: 4, bottom: 10 })}${stars(r, 80, { tint: hue, glints: 2 })}
-    <defs><filter id="${u}bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10"/></filter></defs>
-    <g transform="rotate(${f(-18 + r() * 12)} ${cx} ${cy})">
-      <ellipse cx="${cx}" cy="${cy}" rx="130" ry="44" fill="hsl(${hue} 60% 50%)" opacity="0.22" filter="url(#${u}bl)"/>
-      ${dots}
-      ${glow(u, cx, cy, 46, 'hsl(40 90% 85%)', 0.75)}
-      <ellipse cx="${cx}" cy="${cy}" rx="9" ry="5" fill="#fff" opacity="0.9"/>
+  let glints = '';
+  for (let i = 0; i < 26; i++) glints += `<path d="M${f(r() * 330)} ${f(water + 8 + r() * 50)}h${f(6 + r() * 14)}"/>`;
+  const boat = (bx, by, s, hull) => `<g transform="translate(${bx} ${by}) scale(${s})"><path d="M0 -8V-64" stroke="${p.land}" stroke-width="3"/><path d="M4 -60Q30 -34 34 -14H4Z" fill="${p.foam}"/><path d="M-4 -54Q-20 -30 -24 -14H-4Z" fill="${mix(p.foam, p.low, 0.4)}"/><path d="M-36 -9H42Q36 10 22 12H-22Q-34 8 -36 -9Z" fill="${hull}"/><path d="M-36 -9H42L40.5 -4H-35Z" fill="${p.foam}"/></g>`;
+  return `${sky(u, p, water)}${starField(r, 34, 70)}${sunAt(u, p, 336, 52, 15)}
+    <path d="M-10 ${water}V116Q60 78 130 96Q190 70 250 106Q330 104 410 138V${water}Z" fill="${mix(p.land, p.low, 0.35)}"/>
+    ${houses}<g fill="${p.sun}">${lights}</g>
+    <path d="M0 ${water}H334V${water + 7}H0Z" fill="${mix(p.land, '#000000', 0.3)}"/>
+    <rect y="${water + 7}" width="${W}" height="${H - water}" fill="${p.near}"/><path d="M334 ${water}H${W}V${water + 7}H334Z" fill="${p.far}"/>
+    <g stroke="${p.sun}" stroke-width="2.4" stroke-linecap="round" opacity="0.55">${glints}</g>
+    ${boat(256, 196, 0.86, p.accent)}${boat(352, 190, 0.62, mix(p.accent, p.near, 0.4))}
+    ${swell(212, 4, 150, r() * 90, mix(p.near, '#000814', 0.25), p.foam, 0.45)}`;
+}
+
+function stars(u, r, p) {
+  // Always night, whatever the project's colors: a small boat steering by a constellation.
+  const q = { ...p, top: '#050c20', low: mix(p.top, '#24476f', 0.6), far: '#234a6e', near: '#071a30', sun: '#fff4d2', foam: '#cfe2f7' };
+  const pts = [[78, 88], [118, 62], [160, 74], [198, 48], [246, 40], [268, 74], [232, 92]].map(([x, y]) => [x + (r() - 0.5) * 18, y + (r() - 0.5) * 16]);
+  const link = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 3]].map(([a, b]) => `M${f(pts[a][0])} ${f(pts[a][1])}L${f(pts[b][0])} ${f(pts[b][1])}`).join('');
+  const north = [330, 30];
+  return `${sky(u, q, 170)}${starField(r, 110, 150)}
+    <path d="M-20 60Q120 -20 420 110V146Q130 26 -20 104Z" fill="#fff" opacity="0.055"/>
+    <path d="${link}" stroke="#cfe0ff" stroke-opacity="0.55" stroke-width="1.3" fill="none"/>
+    ${pts.map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="6.5" fill="#cfe0ff" opacity="0.14"/><circle cx="${f(x)}" cy="${f(y)}" r="2.4" fill="#fff"/>`).join('')}
+    <circle cx="${north[0]}" cy="${north[1]}" r="24" fill="url(#${u}g)"/><path d="M${north[0]} ${north[1] - 17}Q${north[0] + 1.6} ${north[1] - 1.6} ${north[0] + 17} ${north[1]}Q${north[0] + 1.6} ${north[1] + 1.6} ${north[0]} ${north[1] + 17}Q${north[0] - 1.6} ${north[1] + 1.6} ${north[0] - 17} ${north[1]}Q${north[0] - 1.6} ${north[1] - 1.6} ${north[0]} ${north[1] - 17}Z" fill="#fff"/>
+    ${sea(q, 156, r, { height: 4 })}
+    <g transform="translate(${f(146 + r() * 60)} 192) rotate(-4)"><path d="M0 -6V-74" stroke="#e8d9b8" stroke-width="2.6"/><path d="M4 -72Q40 -40 44 -14H4Z" fill="#f7ecd0"/><path d="M-4 -64Q-24 -34 -28 -14H-4Z" fill="#d8c8a2"/><path d="M-42 -9H52Q44 12 28 14H-26Q-40 8 -42 -9Z" fill="${p.accent}"/><circle cx="-34" cy="-15" r="3.2" fill="${q.sun}"/><circle cx="-34" cy="-15" r="11" fill="url(#${u}g)"/></g>
+    ${swell(204, 5, 170, r() * 90, q.near, q.foam, 0.5)}`;
+}
+
+function sextant(u, r, p) {
+  const brass = '#d9ad5f';
+  const dark = '#7d5a28';
+  let ticks = '';
+  for (let i = 0; i <= 30; i++) ticks += `<path transform="rotate(${f(-31 + i * 2.0667)})" d="M0 121v${i % 5 ? 6 : 11}"/>`;
+  const arm = -16 + r() * 30;
+  const arc = (R) => `${f(Math.sin((-33 * Math.PI) / 180) * -R)} ${f(Math.cos((33 * Math.PI) / 180) * R)}`;
+  const left = (R) => `${f(Math.sin((-33 * Math.PI) / 180) * R)} ${f(Math.cos((33 * Math.PI) / 180) * R)}`;
+  return `<defs>${gradient(`${u}k`, mix(p.near, '#000814', 0.3), p.far, { x2: 1 })}<linearGradient id="${u}b"><stop offset="0" stop-color="${dark}"/><stop offset="0.6" stop-color="#f0d394"/><stop offset="1" stop-color="${brass}"/></linearGradient></defs>
+    <rect width="${W}" height="${H}" fill="url(#${u}k)"/>
+    <g fill="none" stroke="${p.foam}" stroke-opacity="0.16"><circle cx="204" cy="66" r="60"/><circle cx="204" cy="66" r="110"/><circle cx="204" cy="66" r="160"/><circle cx="204" cy="66" r="210"/><path d="M-20 178H420M204 -20V240"/></g>
+    <g transform="translate(204 44)" fill="none" stroke-linecap="round">
+      <path d="M0 0L${left(120)}M0 0L${arc(120)}" stroke="${dark}" stroke-width="13"/><path d="M0 0L${left(120)}M0 0L${arc(120)}" stroke="url(#${u}b)" stroke-width="9"/>
+      <path d="M-34 52H34M-50 82Q0 96 50 82" stroke="${brass}" stroke-width="5"/>
+      <path d="M${left(126)}A126 126 0 0 0 ${arc(126)}" stroke="${dark}" stroke-width="27" stroke-linecap="butt"/><path d="M${left(126)}A126 126 0 0 0 ${arc(126)}" stroke="url(#${u}b)" stroke-width="22" stroke-linecap="butt"/>
+      <g stroke="#3a2710" stroke-width="1.5">${ticks}</g>
+      <g transform="rotate(${f(arm)})"><path d="M0 -8V136" stroke="${dark}" stroke-width="9"/><path d="M0 -8V136" stroke="#f0d394" stroke-width="5"/><path d="M-13 126H13V148H-13Z" fill="${dark}" stroke="#f0d394" stroke-width="2"/><path d="M-8 -20H8V10H-8Z" fill="${p.foam}" stroke="${dark}" stroke-width="2"/></g>
+      <circle r="9" fill="#f0d394" stroke="${dark}" stroke-width="3"/>
+      <path d="M-60 26L-12 14" stroke="${dark}" stroke-width="7"/><path d="M-104 34L-34 20" stroke="${dark}" stroke-width="19" stroke-linecap="butt"/><path d="M-104 34L-34 20" stroke="url(#${u}b)" stroke-width="14" stroke-linecap="butt"/><path d="M-106 24L-102 45" stroke="#f0d394" stroke-width="6"/>
+      <path d="M40 40L62 34L68 58L46 64Z" fill="${p.accent}" stroke="${dark}" stroke-width="2.4"/>
     </g>`;
 }
 
-const DRAW = { planet, nebula, moon, constellation, comet, aurora, compass, trails, galaxy };
+const DRAW = { lighthouse, ship, compass, chart, whale, anchor, wave, harbor, stars, sextant };
 
 /** The preset a project shows when no picture was chosen. */
 export function autoPreset(seed) {
@@ -350,83 +289,24 @@ export function autoPreset(seed) {
 
 /** SVG markup for a preset. The same seed always gives the same picture. */
 export function drawPreset(preset, seed = 1) {
-  const draw = DRAW[preset] ?? DRAW.planet;
-  const u = `a${(uid += 1)}`;
+  const draw = DRAW[preset] ?? DRAW[RENAMED[preset]] ?? DRAW.lighthouse;
   const s = Number.isFinite(seed) ? seed : hashText(seed);
-  return svg(draw(u, rng(s * 7919 + 17), HUES[Math.abs(s) % HUES.length]));
+  const body = draw(`a${(uid += 1)}`, rng(s * 7919 + 17), palette(s), s);
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${body}</svg>`;
 }
 
 /**
- * Markup for a stored picture reference: '' (built-in art picked by seed),
+ * Markup for a project's picture reference: '' (built-in art picked by seed),
  * 'art:<preset>' or 'file:<name>'. Returns an HTML string for the html``
  * helper's raw().
  */
 export function picture(ref, seed, className = '') {
   const value = String(ref ?? '');
-  if (value.startsWith('file:')) {
-    const name = encodeURIComponent(value.slice(5));
-    return `<div class="art ${className}"><img src="/api/images/${name}" alt="" loading="lazy" decoding="async" /></div>`;
-  }
+  if (value.startsWith('file:')) return ownPicture(value, className);
   const preset = value.startsWith('art:') ? value.slice(4) : autoPreset(seed);
-  const art = SKIES[preset] ? bannerArt({ sky: preset, seed }) : drawPreset(preset, seed);
-  return `<div class="art ${className}">${art}</div>`;
+  return `<div class="art ${className}">${drawPreset(preset, seed)}</div>`;
 }
 
-// ---------- the Overview banner ----------
-
-export const SKY_LABELS = [['dawn', 'Dawn'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
-
-const SKIES = {
-  dawn: { stops: ['hsl(232 48% 9%)', 'hsl(262 32% 20%)', 'hsl(14 62% 42%)'], stars: 70, planet: 206, rim: 'hsl(28 95% 72%)' },
-  day: { stops: ['hsl(222 52% 11%)', 'hsl(214 46% 22%)', 'hsl(196 48% 36%)'], stars: 40, planet: 198, rim: 'hsl(190 90% 80%)' },
-  dusk: { stops: ['hsl(244 46% 8%)', 'hsl(282 34% 18%)', 'hsl(332 52% 36%)'], stars: 120, planet: 268, rim: 'hsl(320 85% 78%)' },
-  night: { stops: ['hsl(234 56% 4%)', 'hsl(230 46% 9%)', 'hsl(222 46% 17%)'], stars: 220, planet: 214, rim: 'hsl(205 90% 78%)' },
-};
-
-export function skyFor(hour) {
-  if (hour >= 5 && hour < 10) return 'dawn';
-  if (hour >= 10 && hour < 17) return 'day';
-  if (hour >= 17 && hour < 20) return 'dusk';
-  return 'night';
-}
-
-/** The banner sky: a planet on the right, a constellation, a star chart grid. */
-export function bannerArt({ sky = 'night', seed = 1 } = {}) {
-  const s = SKIES[sky] ?? SKIES.night;
-  const r = rng(seed * 104729 + 3);
-  const u = `b${(uid += 1)}`;
-  const BW = 1400;
-  const BH = 300;
-  const px = 1215;
-  const py = 470;
-  const R = 330;
-  let grid = '';
-  for (let i = 1; i <= 6; i++) grid += `<circle cx="560" cy="980" r="${640 + i * 85}" fill="none" stroke="#cfd9ff" stroke-opacity="0.06" stroke-dasharray="2 9"/>`;
-  for (let i = -5; i <= 5; i++) grid += `<line x1="560" y1="980" x2="${560 + i * 260}" y2="-60" stroke="#cfd9ff" stroke-opacity="0.045"/>`;
-  const pts = [[690, 70], [752, 112], [818, 92], [880, 140], [948, 118], [1004, 62]].map(([x, y]) => [x + (r() - 0.5) * 30, y + (r() - 0.5) * 24]);
-  let lines = '';
-  for (let i = 1; i < pts.length; i++) lines += `<line x1="${f(pts[i - 1][0])}" y1="${f(pts[i - 1][1])}" x2="${f(pts[i][0])}" y2="${f(pts[i][1])}"/>`;
-  let nodes = '';
-  for (const [x, y] of pts) nodes += `<circle cx="${f(x)}" cy="${f(y)}" r="7" fill="#dfe8ff" opacity="0.1"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(1.6 + r())}" fill="#fff"/>`;
-  return svg(
-    `<defs>
-      <linearGradient id="${u}sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.stops[0]}"/><stop offset="0.62" stop-color="${s.stops[1]}"/><stop offset="1" stop-color="${s.stops[2]}"/></linearGradient>
-      <radialGradient id="${u}pl" cx="0.32" cy="0.22" r="0.9"><stop offset="0" stop-color="hsl(${s.planet} 55% 46%)"/><stop offset="0.5" stop-color="hsl(${s.planet} 50% 20%)"/><stop offset="1" stop-color="hsl(${s.planet} 55% 6%)"/></radialGradient>
-      <radialGradient id="${u}halo"><stop offset="0.82" stop-color="${s.rim}" stop-opacity="0.3"/><stop offset="1" stop-color="${s.rim}" stop-opacity="0"/></radialGradient>
-      <linearGradient id="${u}read" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#03050c" stop-opacity="0.62"/><stop offset="0.5" stop-color="#03050c" stop-opacity="0.18"/><stop offset="1" stop-color="#03050c" stop-opacity="0"/></linearGradient>
-      <filter id="${u}soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
-    </defs>
-    <rect width="${BW}" height="${BH}" fill="url(#${u}sky)"/>
-    ${grid}
-    ${stars(r, s.stars, { w: BW, h: BH, max: 1.4, glints: 5 })}
-    <g stroke="#e4ecff" stroke-opacity="0.38" stroke-width="1.1">${lines}</g>${nodes}
-    <circle cx="${px}" cy="${py}" r="${R + 40}" fill="url(#${u}halo)"/>
-    <circle cx="${px}" cy="${py}" r="${R}" fill="url(#${u}pl)"/>
-    <path d="M${px - R * 0.96} ${py - R * 0.28}A${R} ${R} 0 0 1 ${px + R * 0.3} ${py - R * 0.955}" fill="none" stroke="${s.rim}" stroke-width="5" stroke-opacity="0.55" filter="url(#${u}soft)"/>
-    <path d="M${px - R * 0.96} ${py - R * 0.28}A${R} ${R} 0 0 1 ${px + R * 0.3} ${py - R * 0.955}" fill="none" stroke="${s.rim}" stroke-width="1.4" stroke-opacity="0.9"/>
-    <ellipse cx="${px}" cy="${py - 8}" rx="${R * 1.55}" ry="${R * 0.2}" transform="rotate(-9 ${px} ${py})" fill="none" stroke="${s.rim}" stroke-opacity="0.28" stroke-width="2"/>
-    <circle cx="1010" cy="196" r="13" fill="hsl(${s.planet} 18% 70%)"/><circle cx="1015" cy="193" r="13" fill="#050916" opacity="0.7"/>
-    <rect width="${BW}" height="${BH}" fill="url(#${u}read)"/>`,
-    { w: BW, h: BH, align: 'xMaxYMid' },
-  );
-}
+/** Your own image, by its 'file:<name>' reference. */
+export const ownPicture = (ref, className = '') =>
+  `<div class="art ${className}"><img src="/api/images/${encodeURIComponent(ref.slice(5))}" alt="" loading="lazy" decoding="async" /></div>`;
