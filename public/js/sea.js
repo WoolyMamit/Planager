@@ -47,8 +47,6 @@ const SCENES = {
   },
   radar: { waves: OPEN_SEA(16), ship: { w: 430, h: 250, x: 215, y: 224, up: 46, heave: 9, pitch: 2.8 } },
 };
-/** Skies of the modern era that have a film so far. The others show a still. */
-export const FILMED = ['day'];
 const LEFT = 1040; // how far each wave reaches to either side of the ship
 const RIGHT = 1140;
 
@@ -152,7 +150,7 @@ export function seaScene({ era = DEFAULT_ERA, sky = 'day', className = '' } = {}
   const plate = `<img class="sea-plate" src="/art/${e}/${k}.webp" alt="" decoding="sync" draggable="false" />`;
   if (e === 'satellite') {
     return `<div class="sea sea-${e} sky-${k} ${className}" aria-hidden="true">${plate}${
-      still() || !FILMED.includes(k) ? '' : `<video class="sea-plate" src="/art/${e}/${k}.webm" muted loop playsinline preload="auto" disablepictureinpicture tabindex="-1"></video>`
+      still() ? '' : `<video class="sea-plate" src="/art/${e}/${k}.webm" muted loop playsinline preload="auto" disablepictureinpicture tabindex="-1"></video>`
     }</div>`;
   }
   const { ship, waves } = SCENES[e];

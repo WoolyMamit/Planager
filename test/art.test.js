@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { autoPreset, drawPreset, picture, PRESETS } from '../public/js/art.js';
-import { ERAS, FILMED, seaCard, seaScene, SKIES, skyFor } from '../public/js/sea.js';
+import { ERAS, seaCard, seaScene, SKIES, skyFor } from '../public/js/sea.js';
 import { ART_PRESETS } from '../src/core/images.js';
 import { THEMES } from '../src/core/settings.js';
 
@@ -34,7 +34,7 @@ describe('eras', () => {
       for (const sky of SKIES) {
         const scene = seaScene({ era, sky });
         assert.match(scene, new RegExp(`sea-${era}.*sky-${sky}`));
-        assert.ok(era === 'satellite' ? scene.includes('<video') === FILMED.includes(sky) : scene.includes('sea-ship'), `${era} ${sky}`);
+        assert.ok(era === 'satellite' ? scene.includes('<video') : scene.includes('sea-ship'), `${era} ${sky}`);
         assert.doesNotMatch(scene, /NaN|undefined/);
         for (const file of [...used(scene), ...used(seaCard(era, sky))]) assert.ok(fs.statSync(art(file)).size > 400, file);
       }
