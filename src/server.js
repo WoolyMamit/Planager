@@ -24,6 +24,7 @@ const MIME = {
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.webm': 'video/webm',
+  '.ogg': 'audio/ogg',
   '.ico': 'image/x-icon',
   '.json': 'application/json',
   '.woff2': 'font/woff2',

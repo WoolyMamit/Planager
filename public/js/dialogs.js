@@ -3,6 +3,7 @@
 
 import { api } from './api.js';
 import { planTask } from './assistant.js';
+import { cue } from './sound.js';
 import {
   bindDropZone, confirmDialog, duration, fileSize, fmtDate, fmtRange, html, openDialog, option, parseDuration,
   PRIORITY, raw, ruleText, toast, toastError, todayISO,
@@ -221,6 +222,7 @@ export function openDoneDialog(task, { onSaved } = {}) {
         }
         await api.patch(`/api/tasks/${task.id}`, patch);
         done = true;
+        cue('done');
         toast('Done. Its future sessions were cleared.');
       },
     });

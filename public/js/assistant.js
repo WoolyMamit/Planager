@@ -4,6 +4,7 @@
 
 import { api } from './api.js';
 import { renderMarkdown } from './markdown.js';
+import { cue } from './sound.js';
 import { confirmDialog, html, raw, toast, toastError } from './ui.js';
 
 const POLL_MS = 400;
@@ -114,6 +115,7 @@ function changed() {
 }
 
 export async function openAssistant({ action, params, prompt } = {}) {
+  if (!isOpen()) cue('open');
   document.body.classList.add('assistant-open');
   panel.hidden = false;
   await load();
@@ -127,6 +129,7 @@ export async function openAssistant({ action, params, prompt } = {}) {
 export const planTask = (taskId) => openAssistant({ action: 'plan_task', params: { task_id: taskId } });
 
 export function closeAssistant() {
+  cue('close');
   document.body.classList.remove('assistant-open');
   panel.hidden = true;
   document.getElementById('open-assistant').focus();

@@ -7,6 +7,7 @@ import { api } from '../api.js';
 import { openAssistant } from '../assistant.js';
 import { openBannerPicker } from '../pictures.js';
 import { ERAS, seaCard, SKIES } from '../sea.js';
+import { cue, tryTime, tryVolume } from '../sound.js';
 import {
   applyAppearance, fmtDate, fmtTime, html, onActions, openDialog, option, plural, raw, toast, toastError,
 } from '../ui.js';
@@ -161,6 +162,7 @@ function mapCard(m) {
 export async function render(root, { rerender, reloadSettings }) {
   const [settings, mapInfo] = await Promise.all([api.get('/api/settings'), api.get('/api/map')]);
   const look = settings.appearance;
+  const heard = settings.sound;
   const p = settings.planning;
 
   root.innerHTML = String(html`
@@ -182,6 +184,25 @@ export async function render(root, { rerender, reloadSettings }) {
         <span class="muted small">Overview picture: ${bannerLabel(look.banner)}</span>
         <button class="btn btn-small" type="button" data-action="banner">Change picture</button>
       </div>
+    </section>
+
+    <section class="card" data-section="sound">
+      <header class="card-head"><h2>Sound</h2></header>
+      <label class="check"><input type="checkbox" name="on" ${heard.on ? raw('checked') : ''} /> Sound on <small class="muted">(M, or Sound at the top)</small></label>
+      <fieldset class="sound-set" ${heard.on ? '' : raw('disabled')}>
+        <label class="slider"><span>Sea and weather</span>
+          <input type="range" name="ambience" min="0" max="100" step="5" value="${heard.ambience}" /><output>${heard.ambience}%</output></label>
+        <label class="slider"><span>Buttons and pages</span>
+          <input type="range" name="effects" min="0" max="100" step="5" value="${heard.effects}" /><output>${heard.effects}%</output></label>
+        <label class="check"><input type="checkbox" name="away" ${heard.away ? raw('checked') : ''} /> Keep the sea playing while I use other windows</label>
+        <div class="row gap-s wrap">
+          <span>Listen to</span>
+          <div class="segmented small" role="radiogroup" aria-label="Listen to a time of day">
+          ${[['', 'Now'], ['dawn', 'Dawn'], ['day', 'Midday'], ['dusk', 'Dusk'], ['night', 'Night']].map(([sky, label]) => html`
+            <label><input type="radio" name="hear" value="${sky}" ${sky === '' ? raw('checked') : ''} />${label}</label>`)}
+          </div>
+        </div>
+      </fieldset>
     </section>
 
     <form class="card" data-form="profile">
@@ -266,6 +287,27 @@ export async function render(root, { rerender, reloadSettings }) {
       await reloadSettings();
     } catch (err) {
       toast(err.message, { tone: 'danger' });
+    }
+  });
+
+  const sound = root.querySelector('[data-section=sound]');
+  const soundNow = () => {
+    const f = (name) => sound.querySelector(`[name=${name}]`);
+    return { on: f('on').checked, ambience: Number(f('ambience').value), effects: Number(f('effects').value), away: f('away').checked };
+  };
+  sound.addEventListener('input', (e) => {
+    if (e.target.type !== 'range') return;
+    e.target.nextElementSibling.textContent = `${e.target.value}%`;
+    tryVolume({ [e.target.name]: Number(e.target.value) });
+  });
+  sound.addEventListener('change', async (e) => {
+    if (e.target.name === 'hear') return tryTime(e.target.value);
+    if (e.target.name === 'effects') cue('press');
+    try {
+      await api.patch('/api/settings', { sound: soundNow() });
+      await reloadSettings();
+    } catch (err) {
+      toastError(err);
     }
   });
 

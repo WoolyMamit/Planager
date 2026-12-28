@@ -3,6 +3,7 @@
 
 import { api } from './api.js';
 import { openBlockDialog, openOccurrenceDialog } from './dialogs.js';
+import { cue } from './sound.js';
 import { fmtRange, html, toast } from './ui.js';
 
 export function blockClass(b) {
@@ -53,6 +54,7 @@ export function agendaHandlers(cal, rerender) {
   return {
     'block-status': async (el) => {
       await api.patch(`/api/blocks/${el.dataset.id}`, { status: el.dataset.status });
+      if (el.dataset.status === 'done') cue('done');
       toast(STATUS_TOAST[el.dataset.status]);
       rerender();
     },

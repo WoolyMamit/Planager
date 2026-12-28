@@ -6,6 +6,7 @@ import { api } from '../api.js';
 import { busyTaskIds, openAssistant, planTask } from '../assistant.js';
 import { openBlockDialog, openDoneDialog, openTaskDialog } from '../dialogs.js';
 import { renderMarkdown } from '../markdown.js';
+import { cue } from '../sound.js';
 import {
   addDays, bindDropZone, confirmDialog, dueChip, duration, fileSize, fmtDate, fmtRange, html, nowISO, onActions,
   plural, PRIORITY, raw, toast, toastError, todayISO,
@@ -305,6 +306,7 @@ export async function render(root, { params, rerender }) {
     },
     'session-status': async (el) => {
       await api.patch(`/api/blocks/${el.dataset.id}`, { status: el.dataset.status });
+      if (el.dataset.status === 'done') cue('done');
       rerender();
     },
     'edit-session': async (el) => {

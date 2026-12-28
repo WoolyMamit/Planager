@@ -51,6 +51,15 @@ export const DEFAULT_SETTINGS = {
     effects: true,
     banner: '',
   },
+  // What Compass sounds like. The sounds themselves follow the theme and the
+  // time of day. Volumes are 0 to 100. away: the sea goes on while you use
+  // other windows.
+  sound: {
+    on: true,
+    ambience: 50,
+    effects: 60,
+    away: false,
+  },
   // How the Overview greets you. Empty: no name.
   profile: {
     name: '',
@@ -241,6 +250,15 @@ export function updateSettings(db, patch) {
         if (!THEMES.includes(a.theme)) throw new UserError(`theme must be one of ${THEMES.join(', ')}`);
         next.appearance = { theme: a.theme, effects: !!a.effects, banner: a.banner === current.appearance.banner ? a.banner : checkImageRef(db, a.banner, 'banner') };
         changedBanner = next.appearance.banner !== current.appearance.banner;
+        break;
+      }
+      case 'sound': {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new UserError('sound must be an object');
+        const s = { ...current.sound, ...value };
+        for (const k of ['ambience', 'effects']) {
+          if (!Number.isInteger(s[k]) || s[k] < 0 || s[k] > 100) throw new UserError(`sound.${k} must be a whole number from 0 to 100`);
+        }
+        next.sound = { on: !!s.on, ambience: s.ambience, effects: s.effects, away: !!s.away };
         break;
       }
       case 'profile': {

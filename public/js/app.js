@@ -2,7 +2,8 @@ import { api } from './api.js';
 import { initAssistant, isOpen as assistantOpen, toggleAssistant } from './assistant.js';
 import { openTaskDialog } from './dialogs.js';
 import { initSearch } from './search.js';
-import { applyAppearance, hasUnsaved, putDrafts, setCurrency, takeDrafts, toast, todayISO } from './ui.js';
+import { applySound, initSound, setPage } from './sound.js';
+import { applyAppearance, hasUnsaved, putDrafts, setCurrency, takeDrafts, toast, toastError, todayISO } from './ui.js';
 import * as calendar from './views/calendar.js';
 import * as money from './views/money.js';
 import * as overview from './views/overview.js';
@@ -29,6 +30,7 @@ async function reloadSettings() {
   settings = await api.get('/api/settings');
   setCurrency(settings.currency);
   applyAppearance(settings.appearance);
+  applySound(settings);
 }
 
 function parseRoute() {
@@ -41,6 +43,7 @@ async function render() {
   const { name, params } = parseRoute();
   if (currentView && currentView !== name) VIEWS[currentView].leave?.();
   const sameView = currentView === name;
+  if (!sameView) setPage(name);
   currentView = name;
   document.querySelectorAll('[data-view]').forEach((a) => {
     a.classList.toggle('active', a.dataset.view === name);
@@ -128,7 +131,15 @@ async function poll() {
   }
 }
 
+async function toggleSound() {
+  settings.sound.on = !settings.sound.on;
+  applySound(settings);
+  await api.patch('/api/settings', { sound: { on: settings.sound.on } }).catch(toastError);
+}
+
 function bindShell() {
+  initSound();
+  document.getElementById('sound-toggle').addEventListener('click', toggleSound);
   window.addEventListener('hashchange', render);
   document.getElementById('update-pill').addEventListener('click', render);
   document.addEventListener('keydown', (e) => {
@@ -140,6 +151,7 @@ function bindShell() {
       return;
     }
     if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'm') return toggleSound();
     if (e.key === 'n') {
       e.preventDefault();
       openTaskDialog({ onSaved: render });

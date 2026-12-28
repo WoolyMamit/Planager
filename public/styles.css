@@ -350,18 +350,22 @@ body.assistant-open .workspace { grid-template-columns: minmax(0, 1fr) minmax(34
 .brand-motto { font: italic 400 13px/1 var(--font-prose); color: var(--fg-dim); white-space: nowrap; }
 
 .nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.nav a, .nav-settings, .nav-claude {
+.nav a, .nav-settings, .nav-claude, .nav-sound {
   display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px 7px; color: var(--fg-dim); text-decoration: none; white-space: nowrap;
   font: var(--display-weight) 16px/1 var(--font-display); letter-spacing: var(--display-space); text-transform: var(--display-case);
   border: 1px solid transparent; border-radius: var(--radius-btn);
 }
-.nav a:hover, .nav-settings:hover, .nav-claude:hover { color: var(--fg-strong); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.nav a:hover, .nav-settings:hover, .nav-claude:hover, .nav-sound:hover { color: var(--fg-strong); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .nav a.active, .nav-settings.active {
   color: var(--fg-strong); border-color: color-mix(in srgb, var(--accent) 60%, transparent);
   background: color-mix(in srgb, var(--accent) 11%, transparent);
 }
 .nav-settings svg { width: 16px; height: 16px; fill: currentColor; }
-.nav-claude { background: none; cursor: pointer; }
+.nav-claude, .nav-sound { background: none; cursor: pointer; }
+.nav-sound svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+.nav-sound .horn { fill: currentColor; stroke-linejoin: round; }
+.nav-sound .cross, .nav-sound[aria-pressed='false'] .waves { display: none; }
+.nav-sound[aria-pressed='false'] .cross { display: inline; }
 .nav-claude::before { content: '✦'; color: var(--claude); font-size: 13px; letter-spacing: 0; }
 body.assistant-open .nav-claude { color: var(--fg-strong); border-color: color-mix(in srgb, var(--claude) 55%, transparent); }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
@@ -991,6 +995,11 @@ pre.code { font: 12px/1.45 var(--font-mono); background: var(--input-bg); border
 
 /* ---------- settings ---------- */
 
+.sound-set { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
+.sound-set:disabled { opacity: 0.5; }
+label.slider { display: grid; grid-template-columns: 150px minmax(0, 340px) 48px; align-items: center; gap: 12px; }
+.slider input { width: 100%; accent-color: var(--accent); padding: 0; }
+.slider output { font-variant-numeric: tabular-nums; color: var(--fg-dim); }
 .theme-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 12px; margin-bottom: 14px; }
 .theme-pick {
   position: relative; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; cursor: pointer;
@@ -1100,7 +1109,7 @@ details.tools ul { list-style: none; margin: 4px 0 0; padding: 0; }
   .tasks-layout, .month-layout, .money-layout, .money-layout.setup { grid-template-columns: minmax(0, 1fr); }
   .task-detail, .project-detail, .day-panel { position: static; max-height: none; }
 }
-@media (max-width: 1240px) {
+@media (max-width: 1330px) {
   .search { width: 190px; }
 }
 @media (max-width: 1100px) {
@@ -1110,7 +1119,7 @@ details.tools ul { list-style: none; margin: 4px 0 0; padding: 0; }
   .brand-motto { display: none; }
 }
 /* Before the pages would run into the search field, they get their own row. */
-@media (max-width: 1160px) {
+@media (max-width: 1270px) {
   .topbar { flex-wrap: wrap; row-gap: 0; padding: 6px 14px 0; }
   .nav { order: 3; width: 100%; overflow-x: auto; padding: 6px 0 8px; }
   .topbar-actions { flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
@@ -1118,10 +1127,13 @@ details.tools ul { list-style: none; margin: 4px 0 0; padding: 0; }
   .search-key { display: none; }
 }
 /* Reached by zooming in: the name and the two buttons, then search, then the pages. */
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .topbar-actions { display: contents; }
   .brand { margin-right: auto; }
   .search { order: 2; flex: 1 0 100%; max-width: none; margin-top: 6px; }
+}
+@media (max-width: 560px) {
+  .nav-sound span { display: none; }
 }
 @media (max-width: 760px) {
   #main { padding: 14px; }

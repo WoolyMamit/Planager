@@ -10,6 +10,7 @@ import { busyTaskIds } from '../assistant.js';
 import { openBlockDialog, openDoneDialog, openTaskDialog } from '../dialogs.js';
 import { openBannerPicker } from '../pictures.js';
 import { seaScene, SKIES, skyFor, tendSea } from '../sea.js';
+import { cue } from '../sound.js';
 import {
   addDays, dueChip, fmtDate, fmtRange, fmtTime, html, money, monthLabel, nowISO, onActions, parseISODate, plural, progressBar, raw,
   relativeDay, relativeDistance, shiftMonth, toast, todayISO,
@@ -436,6 +437,7 @@ export async function render(root, { settings, rerender, reloadSettings }) {
     },
     'session-status': async (el) => {
       await api.patch(`/api/blocks/${el.dataset.id}`, { status: el.dataset.status });
+      if (el.dataset.status === 'done') cue('done');
       toast(el.dataset.status === 'done' ? 'Marked done' : 'Marked skipped');
       rerender();
     },

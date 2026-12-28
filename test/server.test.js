@@ -140,6 +140,7 @@ describe('pictures and film', () => {
   it('are sent once, and only again if an update changed them', async () => {
     const first = await get({});
     assert.equal(first.headers.get('content-type'), 'image/webp');
+    assert.equal((await fetch(`http://127.0.0.1:${port}/sound/caravel/sea.ogg`)).headers.get('content-type'), 'audio/ogg');
     const again = await get({ 'If-None-Match': first.headers.get('etag') });
     assert.equal(again.status, 304);
     assert.equal((await get({ 'If-None-Match': '"old"' })).status, 200);

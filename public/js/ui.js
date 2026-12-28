@@ -1,5 +1,7 @@
 // Small UI toolkit: safe HTML templating, formatting, dialogs, toasts.
 
+import { cue } from './sound.js';
+
 class Raw {
   constructor(s) {
     this.s = s;
@@ -156,7 +158,7 @@ export function progressBar(fraction, { tone = '' } = {}) {
 
 /** True when a text field under `root` holds something typed and not saved yet. */
 export function hasUnsaved(root) {
-  return [...root.querySelectorAll('textarea, input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=search]):not([type=hidden])')]
+  return [...root.querySelectorAll('textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=search]):not([type=hidden])')]
     .some((el) => el.value !== el.defaultValue);
 }
 
@@ -202,6 +204,7 @@ export function toast(message, { tone = '' } = {}) {
     host.setAttribute('role', 'status');
     document.body.append(host);
   }
+  if (tone === 'danger') cue('error');
   const el = document.createElement('div');
   el.className = `toast ${tone}`;
   el.textContent = message;
@@ -242,7 +245,10 @@ export function openDialog({ title, body, submitLabel = 'Save', buttons = null, 
   const form = dlg.querySelector('form');
   const errorEl = dlg.querySelector('.form-error');
   const close = () => dlg.close();
-  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('close', () => {
+    dlg.remove();
+    cue('close');
+  });
   // Cancel and the X close at once. Escape and a click outside are easy to do
   // by accident, so they ask first when something was typed.
   let asking = false;
@@ -281,11 +287,13 @@ export function openDialog({ title, body, submitLabel = 'Save', buttons = null, 
     } catch (err) {
       errorEl.textContent = err.message;
       errorEl.hidden = false;
+      cue('error');
     } finally {
       btns.forEach((b) => (b.disabled = false));
     }
   });
   dlg.showModal();
+  cue('open');
   onOpen?.(dlg, close);
   dlg.querySelector('[autofocus], input:not([type=hidden]):not([type=file]), textarea, select')?.focus();
   return { dlg, close };

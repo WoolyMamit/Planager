@@ -9,6 +9,7 @@ import { picture } from '../art.js';
 import { openTaskDialog } from '../dialogs.js';
 import { renderMarkdown } from '../markdown.js';
 import { openProjectPicker } from '../pictures.js';
+import { cue } from '../sound.js';
 import {
   confirmDialog, duration, fmtDate, html, onActions, openDialog, plural, progressBar, raw, relativeDistance, relativeDay, toast, toastError, todayISO,
 } from '../ui.js';
@@ -279,6 +280,7 @@ export async function render(root, { params, rerender }) {
     },
     status: async (el) => {
       await api.patch(`/api/projects/${el.dataset.id}`, { status: el.dataset.status });
+      if (el.dataset.status === 'completed') cue('done');
       if (el.dataset.status === 'completed') toast('Marked finished');
       rerender();
     },

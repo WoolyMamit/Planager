@@ -130,7 +130,7 @@ Troubleshooting:
 
 ## Day-to-day use
 
-Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to **6** switch between them, **N** adds a task, **C** opens Claude, and **/** or **Ctrl+K** (Cmd+K on a Mac) jumps to Search.
+Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to **6** switch between them, **N** adds a task, **C** opens Claude, **M** turns sound off and on, and **/** or **Ctrl+K** (Cmd+K on a Mac) jumps to Search.
 
 - **Overview** (the home page): a banner with the date, a greeting and what today holds, with **+ New task**, where a ship rides the waves. Below it, on the left: past sessions you have not marked done or skipped (**Did this happen?**), today's schedule, tasks due in the next two weeks (finished ones stay, crossed out, so progress shows) and picture tiles for your active projects. On the right: the month at a glance (dots for planned work, events, due tasks, deadlines and bills, and a day opens the week), what is coming up in the next 30 days, tasks with no time booked yet (each with **+ Session**) and bills due.
 - **Calendar**: **Month**, **Week** and **Routine** views. Routine is your usual week: the fixed schedule and your task hours, the time set aside for tasks.
@@ -138,7 +138,7 @@ Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to
 - **Projects**: one picture card per project with its deadline, progress, last check-in and a **Check in** button.
 - **Money**: **This month** (what is left, what you spent, the ledger and bills), **Plan** (an estimate per category) and **Setup** (income, situation, fixed bills).
 - **Search** (the box at the top): type two letters or more and the best matches show under it, grouped as Tasks, Projects, Calendar, Money and Map of you. Arrow keys and Enter open one. Enter with none picked, or **Show all**, opens every result on its own page. It looks through task titles, descriptions, plans, file names and projects, project descriptions and check-ins, one-off events, repeating events, work session notes, bills, and the ledger (description, amount and category). Map notes are searched too once the map is set up, and open in Obsidian. Case and accents do not matter, and every word you type has to appear. A ledger entry opens its month with the ledger filtered to it.
-- **Settings**: appearance and the Overview picture, your name, week start and currency. Then, under **Claude (optional)**: the Claude connection, how Claude plans and the map of you.
+- **Settings**: appearance and the Overview picture, sound, your name, week start and currency. Then, under **Claude (optional)**: the Claude connection, how Claude plans and the map of you.
 
 **Set up once**, in Calendar, **Routine**:
 
@@ -180,6 +180,18 @@ A task belongs to one project at most. Pick the most specific one: a problem set
 | **Satellite** | Today | Realistic: a film of a cargo ship on a simulated sea. Dark |
 
 The sea keeps moving only while you can see it. It rests when the banner is scrolled out of sight, and 30 seconds after you switch to another window.
+
+<a id="sound"></a>**Sound.** Compass has a quiet sea behind it and a small sound under each press, page, dialog and finished task. Both follow your era and the time of day:
+
+| Era | The sea | Now and then | Presses and pages |
+| --- | --- | --- | --- |
+| Caravel | Small water under a wooden hull | Gulls, church bells, songbirds at dawn, owls at night | A scribe's desk: soft taps, turning pages, a lute |
+| Tall Ship | A big ship in a breeze, wind in the rigging | Creaking timber, rope, chain, the ship's bell in pairs | Oak, canvas and brass |
+| Steamship | Heard from both sides of the waterline, with a slow engine | Bubbles, a liner's horn, whales at night | Bubbles and a music box |
+| Radar | A steel hull and a radio left on | Morse, a turning dial, sonar at night | Switches, a teletype and a buzzer |
+| Satellite | The open ocean and a quiet bridge | Gulls, a bell buoy, a foghorn | Soft, short tones |
+
+By day the sea is fullest. Dawn is lighter, dusk is warmer, and at night the sea drops, and presses sound lower and softer. The Overview is out on deck and the other pages are below it, so the sea is quieter there. **Sound** in the top bar, or **M**, turns everything off and on. Settings has a volume for the sea and one for presses, and **Listen to** plays any time of day right away. The sea fades out a few seconds after you switch to another window, unless you turn on **Keep the sea playing while I use other windows**. A computer does not go to sleep while something plays, so the sea also stops by itself after 10 minutes without a touch, or after an hour with that setting on.
 
 **Pictures.** Every project and the Overview banner has one. By default each project gets one of ten built-in pictures (a lighthouse, a whale, a sea chart, a compass and others) in the art of the era you use, and the banner shows your era's ship under a sky that follows the time of day. **Change picture** (on the banner, on a project's page, or in Settings for the banner) lets you pick another built-in picture or use your own PNG, JPEG, WebP or GIF up to 8 MB. Your images are copied into an `images` folder next to the database and deleted once nothing uses them.
 
@@ -285,8 +297,8 @@ src/mcp.js      tool server (MCP) that Claude Code uses in the Ask Claude panel
 electron/      the desktop app: window, links, attachments, start and quit
 src/assistant.js  runs Claude Code headless for the Ask Claude panel
 src/prompts.js  planning prompts shared by both routes
-public/        the UI (plain ES modules, no build step). public/art holds the finished pictures. Fonts are Alegreya, Alegreya Sans, Almendra, Libre Caslon Text, Pinyon Script, Federo, Anton and Inter under the SIL Open Font License, see public/fonts/
-art/           the programs that painted public/art, in Python. Compass does not need them to run. build.py paints the four drawn eras (engrave.py, illuminate.py and poster.py are their media, paint.py the ink and watercolor), realistic.py and realistic_pictures.py model and render the modern one in Blender, film.sh turns its frames into the film
+public/        the UI (plain ES modules, no build step). public/art holds the finished pictures and public/sound the finished sounds (see public/sound/LICENSE.txt). Fonts are Alegreya, Alegreya Sans, Almendra, Libre Caslon Text, Pinyon Script, Federo, Anton and Inter under the SIL Open Font License, see public/fonts/
+art/           the programs that made public/art and public/sound, in Python. Compass does not need them to run. build.py paints the four drawn eras (engrave.py, illuminate.py and poster.py are their media, paint.py the ink and watercolor), realistic.py and realistic_pictures.py model and render the modern one in Blender, film.sh turns its frames into the film. sound.py builds the sounds
 scripts/       demo and test data, update
 samples/       assignment files and map notes for the test planner
 ```
