@@ -295,6 +295,14 @@ function updateBlockUnlocked(db, id, patch, { strict = false, allowOutsideAvaila
   // You moving or resizing a session pins it, so Claude's replanning leaves it be.
   else if (!strict && timeChange && block.kind === 'task') fields.pinned = 1;
   if (has(patch, 'title')) fields.title = str(patch.title, 'title', { max: 200, required: true });
+  if (has(patch, 'task_id') && Number(patch.task_id) !== block.task_id) {
+    if (block.kind !== 'task') throw new UserError('only a work session belongs to a task');
+    const task = taskForBlock(db, patch.task_id);
+    if (!task) throw new UserError('pick the task this session is for');
+    fields.task_id = task.id;
+    // A session named after its old task takes the new one's name.
+    if ((fields.title ?? block.title) === block.task_title) fields.title = task.title;
+  }
   if (has(patch, 'notes')) fields.notes = str(patch.notes, 'notes', { max: 4000 });
   if (has(patch, 'status')) fields.status = oneOf(patch.status, 'status', ['planned', 'done', 'skipped']);
   if (has(patch, 'start') || has(patch, 'end')) {

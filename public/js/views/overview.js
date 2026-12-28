@@ -22,6 +22,7 @@ const DUE_ROWS = 8;
 const UNPLANNED_ROWS = 5;
 const UPCOMING_ROWS = 7;
 const PROJECT_TILES = 6;
+const LATE_BILL_DAYS = 10;
 
 let cal = null;
 let miniMonth = null;
@@ -73,7 +74,7 @@ function projectChip(t) {
 
 // ---------- banner ----------
 
-function hero({ settings, today, sessions, events, dueToday, overdue, billsSoon }) {
+function hero({ settings, today, sessions, events, dueToday, overdue, billsSoon, billsLate }) {
   const now = new Date();
   const banner = settings.appearance?.banner ?? '';
   const art = banner ? raw(picture(banner, 3, 'hero-art')) : raw(`<div class="art hero-art">${bannerArt({ sky: skyFor(now.getHours()), seed: dayOfYear(today) })}</div>`);
@@ -83,7 +84,8 @@ function hero({ settings, today, sessions, events, dueToday, overdue, billsSoon 
     sessions.length && (done ? `${done} of ${plural(sessions.length, 'work session')} done` : `${plural(sessions.length, 'work session')} today`),
     events && plural(events, 'event'),
     dueToday && `${plural(dueToday, 'task')} due today`,
-    overdue && `${overdue} overdue`,
+    overdue && `${plural(overdue, 'task')} overdue`,
+    billsLate && `${plural(billsLate, 'bill')} overdue`,
     billsSoon && `${plural(billsSoon, 'bill')} due this week`,
   ].filter(Boolean);
   return html`
@@ -336,15 +338,20 @@ function billsCard(list, today) {
 export async function render(root, { settings, rerender, reloadSettings }) {
   const today = todayISO();
   const month = today.slice(0, 7);
-  if (!miniMonth) miniMonth = month;
-  const grid = gridRange(miniMonth, settings.week_start);
-  const [calendar, open, active, monthBills, unconfirmed, mini] = await Promise.all([
+  // miniMonth is set only while you look at another month, so the card moves on
+  // with the calendar when the app stays open into a new one.
+  const shownMonth = miniMonth ?? month;
+  const grid = gridRange(shownMonth, settings.week_start);
+  // Early in a month, a bill missed at the end of the last one still counts.
+  const earlyDays = Number(today.slice(8)) <= LATE_BILL_DAYS;
+  const [calendar, open, active, monthBills, unconfirmed, mini, lastBills] = await Promise.all([
     api.get('/api/calendar', { start: today, end: addDays(today, AHEAD_DAYS) }),
     api.get('/api/tasks', { status: 'open' }),
     api.get('/api/projects', { status: 'active' }),
     api.get('/api/bills', { month }),
     api.get('/api/sessions/unconfirmed'),
     api.get('/api/calendar', grid),
+    earlyDays ? api.get('/api/bills', { month: shiftMonth(month, -1) }) : [],
   ]);
   cal = calendar;
   const busy = busyTaskIds();
@@ -360,10 +367,13 @@ export async function render(root, { settings, rerender, reloadSettings }) {
   const dueIds = new Set(openDue.map((t) => t.id));
   const unplanned = open.filter((t) => !dueIds.has(t.id) && t.priority !== 4 && !isScheduled(t));
 
-  // Unpaid bills due in the next 7 days, plus any from earlier this month.
+  // Unpaid bills due in the next 7 days, plus any from earlier this month or
+  // the last days of the one before (if the bill existed by then).
   const bills = new Map();
   const weekEnd = addDays(today, 6);
-  for (const b of [...monthBills.filter((b) => b.due_date < today), ...cal.bills.filter((b) => b.due_date >= today && b.due_date <= weekEnd)]) {
+  const lateFrom = addDays(today, -LATE_BILL_DAYS);
+  const missed = lastBills.filter((b) => b.due_date >= lateFrom && b.created_at.slice(0, 10) <= b.due_date);
+  for (const b of [...missed, ...monthBills.filter((b) => b.due_date < today), ...cal.bills.filter((b) => b.due_date >= today && b.due_date <= weekEnd)]) {
     if (b.active && !b.paid) bills.set(`${b.id}-${b.due_date}`, b);
   }
   const billList = [...bills.values()].sort((a, b) => a.due_date.localeCompare(b.due_date));
@@ -385,7 +395,8 @@ export async function render(root, { settings, rerender, reloadSettings }) {
       events: todayItems.filter((b) => b.kind !== 'task').length,
       dueToday: openDue.filter((t) => t.due_date === today).length,
       overdue: openDue.filter((t) => t.due_date < today).length,
-      billsSoon: billList.length,
+      billsSoon: billList.filter((b) => b.due_date >= today).length,
+      billsLate: billList.filter((b) => b.due_date < today).length,
     })}
     <div class="ov-grid">
       <div class="ov-col">
@@ -395,7 +406,7 @@ export async function render(root, { settings, rerender, reloadSettings }) {
         ${projectsCard(active)}
       </div>
       <div class="ov-col">
-        ${monthCard(miniMonth, mini, settings.week_start, today)}
+        ${monthCard(shownMonth, mini, settings.week_start, today)}
         ${upcomingCard(upcoming)}
         ${unplannedCard(unplanned, busy)}
         ${billsCard(billList, today)}
@@ -414,10 +425,11 @@ export async function render(root, { settings, rerender, reloadSettings }) {
     'mini-month': async (el) => {
       const label = el.getAttribute('aria-label');
       const ticket = (miniTicket += 1);
-      miniMonth = el.dataset.month;
-      const data = await api.get('/api/calendar', gridRange(miniMonth, settings.week_start));
+      const wanted = el.dataset.month;
+      const data = await api.get('/api/calendar', gridRange(wanted, settings.week_start));
       if (ticket !== miniTicket) return; // a later click won
-      root.querySelector('[data-mini]').outerHTML = String(monthCard(miniMonth, data, settings.week_start, todayISO()));
+      miniMonth = wanted === todayISO().slice(0, 7) ? null : wanted;
+      root.querySelector('[data-mini]').outerHTML = String(monthCard(wanted, data, settings.week_start, todayISO()));
       if (label) root.querySelector(`[data-mini] [aria-label="${label}"]`)?.focus();
     },
     'session-status': async (el) => {

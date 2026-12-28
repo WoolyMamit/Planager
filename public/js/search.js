@@ -5,7 +5,7 @@
 // same rows.
 
 import { api } from './api.js';
-import { esc, fmtDate, fmtTime, html, money, raw, relativeDay } from './ui.js';
+import { esc, fmtDate, fmtTime, html, money, raw, relativeDay, ruleText } from './ui.js';
 
 export const GROUP_LABELS = { tasks: 'Tasks', projects: 'Projects', calendar: 'Calendar', money: 'Money', map: 'Map of you' };
 const KIND_LABELS = { event: 'Event', repeat: 'Repeats', session: 'Session', bill: 'Bill', transaction: 'Ledger' };
@@ -63,7 +63,7 @@ function meta(item) {
     case 'session':
       return [`${fmtDate(item.start.slice(0, 10))}, ${fmtTime(item.start)}`, status];
     case 'repeat':
-      return [item.summary];
+      return [ruleText(item.summary)];
     case 'bill':
       return [money(item.amount_cents), item.active ? '' : 'Not active'];
     case 'transaction':

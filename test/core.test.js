@@ -211,6 +211,34 @@ describe('task lists', () => {
   });
 });
 
+describe('moving a session to another task', () => {
+  it('changes the task, and the name when it was the old task\'s', () => {
+    const essay = createTask(db, { title: 'Essay' }, { clock });
+    const lab = createTask(db, { title: 'Lab' }, { clock });
+    const s = createBlock(db, { kind: 'task', task_id: essay.id, start: '2026-12-19T10:00', end: '2026-12-19T11:00' });
+    const moved = updateBlock(db, s.id, { task_id: lab.id });
+    assert.equal(moved.task_id, lab.id);
+    assert.equal(moved.title, 'Lab');
+    const named = createBlock(db, { kind: 'task', task_id: essay.id, title: 'Outline', start: '2026-12-19T12:00', end: '2026-12-19T13:00' });
+    assert.equal(updateBlock(db, named.id, { task_id: lab.id }).title, 'Outline');
+    assert.throws(() => updateBlock(db, s.id, { task_id: 9999 }), /not found/i);
+    const event = createBlock(db, { kind: 'event', title: 'Dentist', start: '2026-12-19T14:00', end: '2026-12-19T15:00' });
+    assert.throws(() => updateBlock(db, event.id, { task_id: lab.id }), /work session/);
+  });
+
+  it('counts only Claude\'s own upcoming sessions as Claude\'s', () => {
+    const t = createTask(db, { title: 'Essay' }, { clock });
+    const add = (day, opts) => createBlock(db, { kind: 'task', task_id: t.id, start: `2026-12-${day}T10:00`, end: `2026-12-${day}T11:00` }, opts);
+    add(19);
+    assert.equal(getTask(db, t.id, { clock }).claude_sessions, 0);
+    const mine = add(20, { source: 'claude' });
+    add(1, { source: 'claude' });
+    assert.equal(getTask(db, t.id, { clock }).claude_sessions, 1);
+    updateBlock(db, mine.id, { start: '2026-12-20T12:00', end: '2026-12-20T13:00' }); // moving it pins it
+    assert.equal(getTask(db, t.id, { clock }).claude_sessions, 0);
+  });
+});
+
 describe('projects', () => {
   it('computes progress from linked tasks and counts time invested', () => {
     const project = createProject(db, { title: 'Ship side project' }, { clock });

@@ -16,6 +16,12 @@ let ledgerFilter = 'all';
 let ledgerSearch = '';
 let appliedSearch = null;
 
+/** Category choices, with the item's own one kept when it has been archived since. */
+function categoryOptions(categories, id, name, none) {
+  const gone = id && !categories.some((c) => c.id === id);
+  return html`${option('', none, id ?? '')}${gone ? option(id, `${name ?? 'Archived category'} (archived)`, id) : ''}${categories.map((c) => option(c.id, c.name, id ?? ''))}`;
+}
+
 function readout(label, value, foot = '', tone = '') {
   return html`<div class="readout ${tone}"><div class="readout-label">${label}</div><div class="readout-value">${value}</div>${foot ? html`<div class="readout-foot">${foot}</div>` : ''}</div>`;
 }
@@ -26,7 +32,7 @@ function billForm(b = {}, categories) {
     <div class="grid-3">
       <label>Amount<input type="number" min="0.01" step="0.01" name="amount" required value="${dollars(b.amount_cents)}" /></label>
       <label>Due day of month<input type="number" min="1" max="31" name="due_day" required value="${b.due_day ?? ''}" /></label>
-      <label>Category<select name="category_id">${option('', 'None', b.category_id)}${categories.filter((c) => c.kind === 'expense').map((c) => option(c.id, c.name, b.category_id))}</select></label>
+      <label>Category<select name="category_id">${categoryOptions(categories.filter((c) => c.kind === 'expense'), b.category_id, b.category_name, 'None')}</select></label>
     </div>
     ${b.id ? html`<label class="check"><input type="checkbox" name="active" ${b.active ? raw('checked') : ''} /> Active (counts every month)</label>` : ''}`;
 }
@@ -134,7 +140,7 @@ function monthTab(month, summary, txs, categories) {
                 <tr class="${t.kind === 'income' ? 'is-income' : ''}">
                   <td class="nowrap">${fmtDate(t.date, { month: 'short', day: 'numeric' })}</td>
                   <td>${t.description || html`<span class="muted">-</span>`}${t.bill_name ? html` <span class="tag">bill</span>` : ''}</td>
-                  <td><select class="tx-cat ${t.category_id ? '' : 'is-empty'}" data-tx="${t.id}" aria-label="Category">${option('', 'No category', t.category_id ?? '')}${categories.map((c) => option(c.id, c.name, t.category_id ?? ''))}</select></td>
+                  <td><select class="tx-cat ${t.category_id ? '' : 'is-empty'}" data-tx="${t.id}" aria-label="Category">${categoryOptions(categories, t.category_id, t.category_name, 'No category')}</select></td>
                   <td class="num">${t.kind === 'income' ? '+' : ''}${money(t.amount_cents)}</td>
                   <td><button class="btn btn-small btn-ghost" data-action="del-tx" data-id="${t.id}" aria-label="Delete entry">Delete</button></td>
                 </tr>`)}</tbody>
@@ -286,6 +292,7 @@ export async function render(root, { params, rerender, reloadSettings }) {
         date: f.date, description: f.description, amount: f.amount, kind: f.kind,
         category_id: f.category_id ? Number(f.category_id) : null,
       });
+      txForm.reset();
       toast('Added');
       await rerender();
       document.querySelector('[data-form=tx] [name=description]')?.focus();
@@ -396,6 +403,8 @@ export async function render(root, { params, rerender, reloadSettings }) {
       rerender();
     },
     'del-tx': async (el) => {
+      const t = txs.find((x) => String(x.id) === el.dataset.id);
+      if (!(await confirmDialog(`Delete ${t?.description ? `"${t.description}"` : 'this entry'}${t ? `, ${money(t.amount_cents)}` : ''} from the ledger?`))) return;
       await api.del(`/api/transactions/${el.dataset.id}`);
       rerender();
     },
@@ -405,4 +414,5 @@ export async function render(root, { params, rerender, reloadSettings }) {
 export function leave() {
   ledgerSearch = '';
   ledgerFilter = 'all';
+  appliedSearch = null; // the same entry opened from Search again filters again
 }

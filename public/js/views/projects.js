@@ -224,6 +224,7 @@ export async function render(root, { params, rerender }) {
     const f = new FormData(e.target);
     try {
       await api.post(`/api/projects/${selected.id}/checkins`, { note: f.get('note'), date: f.get('date') || undefined });
+      e.target.reset();
       toast('Checked in');
       rerender();
     } catch (err) {
@@ -237,6 +238,7 @@ export async function render(root, { params, rerender }) {
     const mode = e.submitter?.value === 'set' ? 'set' : 'add';
     try {
       await api.post(`/api/projects/${selected.id}/progress`, { [mode]: amount });
+      e.target.reset();
       toast('Progress logged');
       rerender();
     } catch (err) {

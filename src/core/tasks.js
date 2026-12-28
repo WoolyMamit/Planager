@@ -17,7 +17,8 @@ const TASK_SELECT = `
     ${MINUTES("b.status = 'done'")} AS done_minutes,
     MIN(CASE WHEN b.status = 'planned' AND b.start_at >= :now THEN b.start_at END) AS next_session,
     COALESCE(SUM(CASE WHEN b.status = 'planned' AND b.start_at >= :now THEN 1 ELSE 0 END), 0) AS upcoming_sessions,
-    COALESCE(SUM(CASE WHEN b.status = 'planned' AND b.end_at <= :now THEN 1 ELSE 0 END), 0) AS unconfirmed_sessions
+    COALESCE(SUM(CASE WHEN b.status = 'planned' AND b.end_at <= :now THEN 1 ELSE 0 END), 0) AS unconfirmed_sessions,
+    COALESCE(SUM(CASE WHEN b.status = 'planned' AND b.start_at >= :now AND b.source = 'claude' AND b.pinned = 0 THEN 1 ELSE 0 END), 0) AS claude_sessions
   FROM tasks t
   LEFT JOIN projects g ON g.id = t.project_id
   LEFT JOIN blocks b ON b.task_id = t.id AND b.kind = 'task'

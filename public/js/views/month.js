@@ -7,6 +7,7 @@ import { addDays, fmtDate, fmtRange, fmtTime, html, isoDate, money, monthLabel, 
 import { modeSwitch } from './calendar.js';
 
 let selectedDay = null;
+let selectedToday = null; // the date it was when "today" was the selected day
 let cal = null;
 
 function gridRange(month, weekStart) {
@@ -72,11 +73,14 @@ function dayPanel(date, showSpending) {
 }
 
 export async function render(root, { params, settings, rerender, reloadSettings }) {
-  const month = params[0] && /^\d{4}-\d{2}$/.test(params[0]) ? params[0] : (selectedDay ?? todayISO()).slice(0, 7);
+  const today = todayISO();
+  // Left open overnight, the calendar moves on to the new day with you.
+  if (selectedToday && selectedToday !== today && selectedDay === selectedToday) selectedDay = null;
+  const month = params[0] && /^\d{4}-\d{2}$/.test(params[0]) ? params[0] : (selectedDay ?? today).slice(0, 7);
   const { start, end } = gridRange(month, settings.week_start);
   cal = await api.get('/api/calendar', { start, end });
-  const today = todayISO();
   if (!selectedDay || selectedDay.slice(0, 7) !== month) selectedDay = today.slice(0, 7) === month ? today : `${month}-01`;
+  selectedToday = selectedDay === today ? today : null;
   const showSpending = !!settings.calendar?.show_spending;
 
   const weekdays = [];
@@ -147,7 +151,9 @@ export async function render(root, { params, settings, rerender, reloadSettings 
     ...agendaHandlers(() => cal, rerender),
     'select-day': (el) => {
       selectedDay = el.dataset.date;
-      rerender();
+      // A day from the month before or after: go to that month, with it selected.
+      if (selectedDay.slice(0, 7) !== month) location.hash = `#/calendar/month/${selectedDay.slice(0, 7)}`;
+      else rerender();
     },
     'add-block': () => openBlockDialog({ date: selectedDay, onSaved: rerender }),
     'toggle-task': async (el) => {

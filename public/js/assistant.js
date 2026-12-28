@@ -168,8 +168,10 @@ async function newConversation() {
 function submitInput() {
   const text = input.value.trim();
   if (!text) return;
+  // Clear at once, so a second Enter cannot send it twice. Give it back if sending fails.
+  input.value = '';
   send({ prompt: text }).then((ok) => {
-    if (ok) input.value = '';
+    if (!ok && !input.value) input.value = text;
   });
 }
 

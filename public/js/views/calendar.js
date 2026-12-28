@@ -32,5 +32,6 @@ export async function render(root, ctx) {
 }
 
 export function leave() {
-  month.leave?.();
+  month.leave();
+  week.leave();
 }

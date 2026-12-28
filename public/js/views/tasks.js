@@ -7,7 +7,7 @@ import { busyTaskIds, openAssistant, planTask } from '../assistant.js';
 import { openBlockDialog, openDoneDialog, openTaskDialog } from '../dialogs.js';
 import { renderMarkdown } from '../markdown.js';
 import {
-  addDays, bindDropZone, confirmDialog, dueChip, duration, fileSize, fmtDate, fmtRange, html, onActions,
+  addDays, bindDropZone, confirmDialog, dueChip, duration, fileSize, fmtDate, fmtRange, html, nowISO, onActions,
   plural, PRIORITY, raw, toast, toastError, todayISO,
 } from '../ui.js';
 
@@ -66,7 +66,7 @@ function readout(label, value, foot = '', tone = '') {
 }
 
 function sessionItem(s) {
-  const past = s.end < `${todayISO()}T00:00`;
+  const past = s.end <= nowISO();
   return html`
     <li class="session status-${s.status} ${s.source === 'claude' ? 'by-claude' : ''}">
       <a class="session-when" href="#/calendar/week/${s.start.slice(0, 10)}" title="Open the week">
@@ -180,7 +180,7 @@ export async function render(root, { params, rerender }) {
   if (!selected) editingPlan = false;
   const counts = { open: open.length, unplanned: unplanned.length };
   const shown = filter === 'done' ? done : filter === 'unplanned' ? unplanned : open;
-  const hasClaudeSessions = open.some((t) => t.upcoming_sessions > 0);
+  const hasClaudeSessions = open.some((t) => t.claude_sessions > 0);
 
   let body;
   if (filter === 'done') {

@@ -7,7 +7,7 @@
 
 import { api } from '../api.js';
 import { openBlockDialog, openHoursDialog, openOccurrenceDialog, openRecurringDialog } from '../dialogs.js';
-import { addDays, duration, fmtDate, fmtTime, html, parseISODate, raw, toast, toastError, todayISO } from '../ui.js';
+import { addDays, duration, fmtDate, fmtTime, html, parseISODate, raw, ruleText, toast, toastError, todayISO } from '../ui.js';
 import { modeSwitch } from './calendar.js';
 
 const HOUR_PX = 48;
@@ -19,6 +19,11 @@ const DAY_NAMES = { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesda
 const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+// Times on screen follow your computer's 12 or 24 hour clock. clock() is for the server.
+const TWELVE = /[ap]\.?\s?m/i.test(fmtTime('2000-01-01T13:00'));
+const shown = (m) => fmtTime(`2000-01-01T${clock(m % 1440)}`);
+const hourLabel = (h) => (TWELVE ? `${((h + 11) % 12) + 1} ${h < 12 ? 'AM' : 'PM'}` : clock(h * 60));
+let scrolled = null; // { start, min }: the week on screen and the time at its top
 const minutesOf = (ranges = []) => ranges.reduce((sum, [s, e]) => sum + toMin(e) - toMin(s), 0);
 
 function weekStartOf(date, weekStart) {
@@ -75,12 +80,12 @@ function blockHtml(it, startHour) {
   const width = 100 / it.lanes;
   const draggable = it.kind !== 'recurring' && !it.clipped;
   const title = it.kind === 'task' ? it.task_title || it.title : it.title;
-  const tip = `${title}\n${fmtTime(it.start)} - ${fmtTime(it.end)}${it.kind === 'recurring' ? `\n${it.summary}` : ''}${it.source === 'claude' ? '\nBooked by Claude' : ''}${it.pinned ? '\nPinned' : ''}${it.notes ? `\n${it.notes}` : ''}`;
+  const tip = `${title}\n${fmtTime(it.start)} - ${fmtTime(it.end)}${it.kind === 'recurring' ? `\n${ruleText(it.summary)}` : ''}${it.source === 'claude' ? '\nBooked by Claude' : ''}${it.pinned ? '\nPinned' : ''}${it.notes ? `\n${it.notes}` : ''}`;
   return html`
     <button type="button" class="wk-block ${itemClass(it)} ${it.pinned ? 'is-pinned' : ''} ${height < 30 ? 'is-short' : ''}"
       style="top:${top}px;height:${height}px;left:calc(${it.lane * width}% + 2px);width:calc(${width}% - 4px)"
       data-key="${it.key}" ${draggable ? raw('data-drag="1"') : ''} title="${tip}">
-      <span class="wk-time">${clock(it.from)}</span>
+      <span class="wk-time">${shown(it.from)}</span>
       <span class="wk-title">${it.pinned ? html`<span class="pin" aria-label="pinned">▪</span> ` : ''}${title}</span>
       ${it.kind === 'task' && it.notes && height >= 44 ? html`<span class="wk-notes">${it.notes}</span>` : ''}
       ${draggable ? html`<span class="wk-resize" aria-hidden="true"></span>` : ''}
@@ -116,13 +121,13 @@ function grid(cols, { startHour, endHour, nowMin, routine }) {
       <div class="wk-scroll">
         <div class="wk-body" style="height:${gridHeight}px">
           <div class="wk-gutter">
-            ${Array.from({ length: endHour - startHour }, (_, i) => html`<div class="wk-hour" style="top:${i * HOUR_PX}px">${clock((startHour + i) * 60)}</div>`)}
+            ${Array.from({ length: endHour - startHour }, (_, i) => html`<div class="wk-hour" style="top:${i * HOUR_PX}px">${hourLabel(startHour + i)}</div>`)}
           </div>
           <div class="wk-cols">
             ${cols.map((c) => html`
               <div class="wk-col ${c.today ? 'today' : ''}" data-day="${c.key}" ${routine ? raw(`title="Change task hours on ${DAY_NAMES[c.key]}"`) : ''}>
                 ${Array.from({ length: endHour - startHour }, (_, i) => html`<div class="wk-line" style="top:${i * HOUR_PX}px"></div>`)}
-                ${c.bands.map(([s, e]) => html`<div class="wk-avail" style="top:${y(toMin(s))}px;height:${(toMin(e) - toMin(s)) * PX_PER_MIN}px">${routine ? html`<span class="wk-avail-label">${s}-${e}</span>` : ''}</div>`)}
+                ${c.bands.map(([s, e]) => html`<div class="wk-avail" style="top:${y(toMin(s))}px;height:${(toMin(e) - toMin(s)) * PX_PER_MIN}px">${routine ? html`<span class="wk-avail-label">${shown(toMin(s))} - ${shown(toMin(e))}</span>` : ''}</div>`)}
                 ${c.pastTo != null && c.pastTo > startHour * 60 ? html`<div class="wk-past" style="height:${Math.min(gridHeight, y(c.pastTo))}px"></div>` : ''}
                 ${c.today && nowMin >= startHour * 60 && nowMin <= endHour * 60 ? html`<div class="wk-now" style="top:${y(nowMin)}px"></div>` : ''}
                 ${c.items.map((it) => blockHtml(it, startHour))}
@@ -211,7 +216,13 @@ export async function render(root, ctx) {
   // Start scrolled near the first task hour, or near now on this week.
   const scroller = root.querySelector('.wk-scroll');
   const focusMin = inWeek ? Math.max(range.startHour * 60, nowMin - 90) : range.first;
-  requestAnimationFrame(() => (scroller.scrollTop = Math.max(0, (focusMin - range.startHour * 60) * PX_PER_MIN - 8)));
+  // A redraw of the week on screen (after a drag, say) stays where you were.
+  const at = scrolled?.start === start ? scrolled.min : focusMin - 8 / PX_PER_MIN;
+  const top = () => Math.max(0, (at - range.startHour * 60) * PX_PER_MIN);
+  requestAnimationFrame(() => {
+    scroller.scrollTop = top();
+    scroller.addEventListener('scroll', () => (scrolled = { start, min: range.startHour * 60 + scroller.scrollTop / PX_PER_MIN }), { passive: true });
+  });
 
   const open = async (it) => {
     if (it.kind === 'recurring') return openOccurrenceDialog(it, { onSaved: rerender });
@@ -225,7 +236,8 @@ export async function render(root, ctx) {
     const col = e.target.closest('.wk-col');
     if (!col || e.target.closest('.wk-block')) return;
     const rect = col.getBoundingClientRect();
-    const min = Math.round(((e.clientY - rect.top) / PX_PER_MIN + range.startHour * 60) / 30) * 30;
+    // The half hour that was clicked, not the nearest line.
+    const min = Math.floor(((e.clientY - rect.top) / PX_PER_MIN + range.startHour * 60) / 30) * 30;
     const s = Math.max(0, Math.min(1380, min));
     openBlockDialog({ date: col.dataset.day, start: clock(s), end: clock(Math.min(1439, s + 60)), onSaved: rerender });
   });
@@ -297,7 +309,7 @@ async function renderRoutine(root, { settings, rerender, reloadSettings }) {
         ? html`<ul class="repeat-list">${rules.map((r) => html`
             <li><button class="repeat-main" data-rule="${r.id}">
               <span class="repeat-title">${r.title}</span>
-              <span class="muted small">${r.summary}${r.end_date ? `, until ${fmtDate(r.end_date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}</span>
+              <span class="muted small">${ruleText(r.summary)}${r.end_date ? `, until ${fmtDate(r.end_date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}</span>
             </button></li>`)}</ul>`
         : html`<p class="empty">Nothing repeats yet. Add work, classes or anything else that happens every week.</p>`}
     </section>`);
@@ -377,7 +389,7 @@ function bindDrag(root, { byKey, startHour, endHour, days, open, rerender }) {
     drag.next = { from, to, dayIndex };
     drag.el.style.top = `${(from - startHour * 60) * PX_PER_MIN}px`;
     drag.el.style.height = `${(to - from) * PX_PER_MIN - 2}px`;
-    drag.el.querySelector('.wk-time').textContent = `${clock(from)}-${clock(to)}`;
+    drag.el.querySelector('.wk-time').textContent = `${shown(from)} - ${shown(to)}`;
   });
 
   const finish = async (e) => {
@@ -389,6 +401,8 @@ function bindDrag(root, { byKey, startHour, endHour, days, open, rerender }) {
       return;
     }
     const n = d.next;
+    // The system took the pointer away mid-drag: put the block back.
+    if (e.type === 'pointercancel') return rerender();
     if (!n || (n.from === d.from && n.to === d.to && n.dayIndex === d.dayIndex)) return rerender();
     const day = days[n.dayIndex];
     try {
@@ -405,4 +419,9 @@ function bindDrag(root, { byKey, startHour, endHour, days, open, rerender }) {
   cols.addEventListener('click', (e) => {
     if (e.target.closest('.wk-block')) e.stopPropagation();
   }, true);
+}
+
+/** Next time the calendar opens on the current time again. */
+export function leave() {
+  scrolled = null;
 }

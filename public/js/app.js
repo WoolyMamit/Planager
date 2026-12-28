@@ -2,7 +2,7 @@ import { api } from './api.js';
 import { initAssistant, isOpen as assistantOpen, toggleAssistant } from './assistant.js';
 import { openTaskDialog } from './dialogs.js';
 import { initSearch } from './search.js';
-import { applyAppearance, setCurrency, toast, todayISO } from './ui.js';
+import { applyAppearance, hasUnsaved, putDrafts, setCurrency, takeDrafts, toast, todayISO } from './ui.js';
 import * as calendar from './views/calendar.js';
 import * as money from './views/money.js';
 import * as overview from './views/overview.js';
@@ -21,6 +21,7 @@ let currentView = null;
 let rendering = null;
 let lastVersion = null;
 let pendingUpdate = false;
+let shownHash = null;
 let searchBox = null;
 
 async function reloadSettings() {
@@ -63,8 +64,13 @@ async function render() {
   await job;
   if (job !== rendering) return; // a newer render started meanwhile
   const scroll = sameView ? main.scrollTop : 0;
+  const focused = sameView ? focusedControl() : null;
+  // The same page drawn again keeps what you were typing.
+  if (sameView && shownHash === location.hash) putDrafts(el, takeDrafts(main));
+  shownHash = location.hash;
   main.replaceChildren(el);
   main.scrollTop = scroll;
+  if (focused) main.querySelector(focused)?.focus({ preventScroll: true });
   pendingUpdate = false;
   document.getElementById('update-pill').hidden = true;
 }
@@ -81,7 +87,19 @@ function busy() {
   if (pointerHeld) return true;
   if (document.querySelector('dialog[open]')) return true;
   const a = document.activeElement;
-  return !!a && main.contains(a) && a.matches('input:not([type=checkbox]):not([type=radio]), textarea, select') && !!a.value;
+  if (a && main.contains(a) && a.matches('input:not([type=checkbox]):not([type=radio]), textarea, select') && a.value) return true;
+  // Something typed and not saved, even if the cursor is elsewhere by now.
+  return hasUnsaved(main);
+}
+
+/** A selector for the focused control on the page, so a redraw can put focus back. */
+function focusedControl() {
+  const a = document.activeElement;
+  if (!a || a === main || !main.contains(a)) return null;
+  const parts = ['data-action', 'data-id', 'data-date', 'data-status', 'data-filter', 'data-key', 'data-cat', 'data-tx', 'name', 'href']
+    .filter((k) => a.hasAttribute(k))
+    .map((k) => `[${k}="${CSS.escape(a.getAttribute(k))}"]`);
+  return parts.length ? `${a.localName}${parts.join('')}` : null;
 }
 
 // Claude writes to the database from another process. Poll a cheap version

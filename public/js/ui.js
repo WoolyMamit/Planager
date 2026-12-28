@@ -82,6 +82,10 @@ export function fmtTime(dt) {
   return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
+/** A repeating event's rule with its times written the way you write times. */
+export const ruleText = (summary) =>
+  String(summary ?? '').replace(/(\d\d:\d\d)-(\d\d:\d\d)$/, (_, s, e) => `${fmtTime(`2000-01-01T${s}`)} - ${fmtTime(`2000-01-01T${e}`)}`);
+
 export const fmtRange = (b) => `${fmtTime(b.start)} - ${fmtTime(b.end)}`;
 
 export function duration(mins) {
@@ -95,13 +99,15 @@ export function duration(mins) {
 
 /**
  * Reads what people type for a length of time: "90", "1.5h", "1h 30m",
- * "2 hours", "45 min". A bare number is minutes. Returns minutes, or null for
+ * "1h30", "1:30", "2 hours", "45 min". A bare number is minutes. Returns minutes, or null for
  * blank. Throws on anything it cannot read.
  */
 export function parseDuration(text) {
   const t = String(text ?? '').trim().toLowerCase();
   if (!t) return null;
   if (/^\d+$/.test(t)) return Number(t);
+  const short = t.match(/^(\d+)\s*(?::|h)\s*([0-5]\d)$/); // "1:30", "1h30"
+  if (short) return Number(short[1]) * 60 + Number(short[2]);
   const m = t.match(/^(?:(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours))?\s*(?:(\d+)\s*(?:m|min|mins|minute|minutes))?$/);
   if (!m || (!m[1] && !m[2])) throw new Error(`Could not read "${text}" as a length of time. Try 90, 1.5h or 1h 30m.`);
   return Math.round(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0));
@@ -148,6 +154,33 @@ export function progressBar(fraction, { tone = '' } = {}) {
 
 // ---------- forms ----------
 
+/** True when a text field under `root` holds something typed and not saved yet. */
+export function hasUnsaved(root) {
+  return [...root.querySelectorAll('textarea, input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=search]):not([type=hidden])')]
+    .some((el) => el.value !== el.defaultValue);
+}
+
+const startValue = (el) =>
+  el.localName === 'select' ? ([...el.options].find((o) => o.defaultSelected) ?? el.options[0])?.value ?? '' : el.defaultValue;
+
+/**
+ * Half-typed fields in named forms under `root`, to put back after a redraw.
+ * A form that was just submitted must reset itself first.
+ */
+export function takeDrafts(root) {
+  return [...root.querySelectorAll('form[data-form] :is(textarea, select, input):not([type=checkbox]):not([type=radio]):not([type=file])')]
+    .filter((el) => el.name && el.value !== startValue(el))
+    .map((el) => ({ form: el.form.dataset.form, name: el.name, value: el.value, start: startValue(el) }));
+}
+
+/** Puts drafts back where the field still starts from the same saved value. */
+export function putDrafts(root, drafts) {
+  for (const d of drafts) {
+    const el = root.querySelector(`form[data-form="${CSS.escape(d.form)}"]`)?.elements[d.name];
+    if (el && !(el instanceof RadioNodeList) && startValue(el) === d.start) el.value = d.value;
+  }
+}
+
 /** FormData -> plain object. Empty strings stay empty strings. */
 export function formValues(form) {
   const out = {};
@@ -173,8 +206,10 @@ export function toast(message, { tone = '' } = {}) {
   el.className = `toast ${tone}`;
   el.textContent = message;
   host.append(el);
-  setTimeout(() => el.classList.add('out'), 3200);
-  setTimeout(() => el.remove(), 3600);
+  // Longer messages, and problems above all, stay up long enough to read.
+  const ms = Math.min(9000, Math.max(3200, 1200 + String(message).length * 55)) + (tone === 'danger' ? 2000 : 0);
+  setTimeout(() => el.classList.add('out'), ms);
+  setTimeout(() => el.remove(), ms + 400);
 }
 
 export const toastError = (err) => toast(err?.message ?? String(err), { tone: 'danger' });
@@ -206,16 +241,33 @@ export function openDialog({ title, body, submitLabel = 'Save', buttons = null, 
   document.body.append(dlg);
   const form = dlg.querySelector('form');
   const errorEl = dlg.querySelector('.form-error');
-  const close = () => {
-    dlg.close();
-    dlg.remove();
+  const close = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  // Cancel and the X close at once. Escape and a click outside are easy to do
+  // by accident, so they ask first when something was typed.
+  let asking = false;
+  const leave = async () => {
+    if (asking) return;
+    if (hasUnsaved(form)) {
+      asking = true;
+      const discard = await confirmDialog('Close without saving? What you typed here is lost.', { confirmLabel: 'Discard' });
+      asking = false;
+      if (!discard) return;
+    }
+    close();
   };
   dlg.addEventListener('cancel', (e) => {
+    if (e.target !== dlg) return; // a file picker inside the dialog was cancelled
     e.preventDefault();
-    close();
+    leave();
   });
+  // Selecting text and letting go outside the box also ends in a click on the
+  // backdrop, so only a press that started there counts.
+  let pressedOutside = false;
+  dlg.addEventListener('pointerdown', (e) => (pressedOutside = e.target === dlg));
   dlg.addEventListener('click', (e) => {
-    if (e.target === dlg || e.target.closest('[data-close]')) close();
+    if (e.target.closest('[data-close]')) close();
+    else if (e.target === dlg && pressedOutside) leave();
   });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

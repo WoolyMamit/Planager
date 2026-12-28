@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { planTask } from './assistant.js';
 import {
   bindDropZone, confirmDialog, duration, fileSize, fmtDate, fmtRange, html, openDialog, option, parseDuration,
-  PRIORITY, raw, toast, toastError,
+  PRIORITY, raw, ruleText, toast, toastError, todayISO,
 } from './ui.js';
 
 const blankToNull = (v) => (v === '' || v === undefined ? null : v);
@@ -32,6 +32,13 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
     id ? api.get(`/api/tasks/${id}`) : Promise.resolve({ priority: 2, ...defaults }),
     api.get('/api/projects', { status: 'active' }),
   ]);
+  // A finished project is not in the active list. Keep it as a choice for a
+  // task that belongs to it, or saving the task would unlink it.
+  const projectChoices = projects.map((g) => [g.id, g.title]);
+  if (task.project_id && !projectChoices.some(([pid]) => pid === task.project_id)) {
+    const own = task.project_title ?? (await api.get(`/api/projects/${task.project_id}`).catch(() => null))?.title;
+    if (own) projectChoices.push([task.project_id, `${own} (not active)`]);
+  }
   let files = task.files ?? [];
   const pending = [];
   let seq = 0;
@@ -53,7 +60,7 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
       <label>Priority<select name="priority">${[1, 2, 3, 4].map((p) => option(p, PRIORITY[p], task.priority))}</select></label>
     </div>
     <div class="grid-3">
-      <label>Project<select name="project_id">${option('', 'None', task.project_id)}${projects.map((g) => option(g.id, g.title, task.project_id))}</select></label>
+      <label>Project<select name="project_id">${option('', 'None', task.project_id)}${projectChoices.map(([pid, title]) => option(pid, title, task.project_id))}</select></label>
       ${id ? html`<label>Status<select name="status">${['open', 'done', 'dropped'].map((s) => option(s, s[0].toUpperCase() + s.slice(1), task.status))}</select></label>` : ''}
       ${id ? html`<label><span>Actual time <small>(when finished)</small></span>
         <input name="actual" value="${task.actual_minutes ? duration(task.actual_minutes) : ''}" placeholder="e.g. 4h 15m" /></label>` : ''}
@@ -245,6 +252,8 @@ function repeatFields(r, { allowNever }) {
   const freq = r.freq ?? (allowNever ? '' : 'weekly');
   const days = r.weekdays?.length ? r.weekdays : [facts.key];
   const byWeekday = r.freq === 'monthly' && !r.month_day && r.month_week;
+  // Claude can set any interval up to 52. Offer the rule's own, or saving would change it.
+  const intervals = [...new Set([1, 2, 3, 4, 5, 6, 8, 12, r.interval ?? 1])].sort((a, b) => a - b);
   return html`
     <div class="grid-3">
       <label>Repeats<select name="freq">
@@ -252,7 +261,7 @@ function repeatFields(r, { allowNever }) {
         ${option('daily', 'Daily', freq)}${option('weekly', 'Weekly', freq)}${option('monthly', 'Monthly', freq)}
       </select></label>
       <label data-repeat>Every
-        <span class="inline-field"><select name="interval">${[1, 2, 3, 4, 5, 6, 8, 12].map((n) => option(n, n, r.interval ?? 1))}</select><span class="unit"></span></span></label>
+        <span class="inline-field"><select name="interval">${intervals.map((n) => option(n, n, r.interval ?? 1))}</select><span class="unit"></span></span></label>
       <label data-repeat><span>Until <small>(optional)</small></span><input type="date" name="end_date" value="${r.end_date ?? ''}" /></label>
     </div>
     <fieldset class="weekday-picks" data-repeat="weekly">
@@ -401,7 +410,7 @@ export async function openOccurrenceDialog(occ, { onSaved } = {}) {
     title: occ.title,
     body: html`
       <p>${fmtDate(occ.date, { weekday: 'long', month: 'long', day: 'numeric' })} · ${fmtRange(occ)}</p>
-      <p class="muted">${occ.summary}</p>
+      <p class="muted">${ruleText(occ.summary)}</p>
       ${occ.notes ? html`<p>${occ.notes}</p>` : ''}`,
     buttons: [
       { label: 'Skip this day', value: 'skip' },
@@ -428,8 +437,19 @@ const nextDay = (date) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export async function openBlockDialog({ block = null, date, start = '18:00', end = '19:00', kind = 'event', taskId = null, onSaved } = {}) {
-  const tasks = await api.get('/api/tasks', { status: 'open' });
+/** 18:00 to 19:00, or the next half hour if that has already passed today. */
+function usualTime(date) {
+  const now = new Date();
+  const next = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30;
+  const from = date === todayISO() ? Math.min(23 * 60, Math.max(18 * 60, next)) : 18 * 60;
+  const at = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  return [at(from), at(Math.min(from + 60, 23 * 60 + 59))];
+}
+
+export async function openBlockDialog({ block = null, date, start = usualTime(date)[0], end = usualTime(date)[1], kind = 'event', taskId = null, onSaved } = {}) {
+  const tasks = (await api.get('/api/tasks', { status: 'open' })).map((t) => [t.id, t.title]);
+  // The session's own task stays a choice after it is finished.
+  if (block?.task_id && !tasks.some(([id]) => id === block.task_id)) tasks.unshift([block.task_id, block.task_title]);
   const b = block ?? { kind, task_id: taskId, start: `${date}T${start}`, end: `${date}T${end}`, title: '', notes: '' };
   const body = html`
     ${block
@@ -438,7 +458,7 @@ export async function openBlockDialog({ block = null, date, start = '18:00', end
           <label><input type="radio" name="kind" value="event" ${b.kind === 'event' ? raw('checked') : ''} />Event</label>
           <label><input type="radio" name="kind" value="task" ${b.kind === 'task' ? raw('checked') : ''} />Work session</label>
         </div>`}
-    <label data-for="task">Task<select name="task_id">${option('', 'Pick a task', b.task_id)}${tasks.map((t) => option(t.id, t.title, b.task_id))}</select></label>
+    <label data-for="task">Task<select name="task_id">${option('', 'Pick a task', b.task_id)}${tasks.map(([id, title]) => option(id, title, b.task_id))}</select></label>
     <label>Title <small data-for="task">(optional for a work session)</small><input name="title" maxlength="200" value="${b.title}" /></label>
     <div class="grid-3">
       <label>Date<input type="date" name="date" required value="${b.start.slice(0, 10)}" /></label>
@@ -473,14 +493,16 @@ export async function openBlockDialog({ block = null, date, start = '18:00', end
         onSaved?.();
         return;
       }
-      if (k === 'task' && !block && !v.task_id) throw new Error('Pick the task this session is for.');
       if (k === 'event' && !v.title) throw new Error('Give the event a title.');
+      if (k === 'task' && !v.task_id) throw new Error('Pick the task this session is for.');
+      // Equal times would mean a full day. Nobody types that on purpose.
+      if (v.start === v.end && !(block && b.start.slice(11, 16) === b.end.slice(11, 16))) throw new Error('The end time is the same as the start.');
       // An end time before the start means it runs past midnight.
       const endAt = v.end <= v.start ? `${nextDay(v.date)}T${v.end}` : `${v.date}T${v.end}`;
       const payload = { title: v.title, start: `${v.date}T${v.start}`, end: endAt, notes: v.notes };
       if (block) {
         payload.status = v.status;
-        if (b.kind === 'task') payload.pinned = !!v.pinned;
+        if (b.kind === 'task') Object.assign(payload, { pinned: !!v.pinned, task_id: Number(v.task_id) });
         if (!payload.title) delete payload.title;
         await api.patch(`/api/blocks/${block.id}`, payload);
       } else {
@@ -491,6 +513,7 @@ export async function openBlockDialog({ block = null, date, start = '18:00', end
     },
     onOpen: (d, close) => {
       d.querySelector('[data-delete]')?.addEventListener('click', async () => {
+        if (!(await confirmDialog(`Delete "${block.task_title || block.title}" on ${fmtDate(block.start.slice(0, 10))}?`))) return;
         await api.del(`/api/blocks/${block.id}`);
         close();
         toast('Removed');
