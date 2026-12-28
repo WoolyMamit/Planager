@@ -1,4 +1,4 @@
-// End-to-end: start the real MCP server over stdio, the way Claude Desktop does.
+// End-to-end: start the real MCP server over stdio, the way Claude Code does.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -206,5 +206,14 @@ describe('MCP server', () => {
       ['Created Energy.md', 'User said so', false],
     ]);
     app.close();
+  });
+
+  it('spends no plan limits on indentation: one record per line', async () => {
+    await call('create_task', { title: 'First of two' });
+    await call('create_task', { title: 'Second of two' });
+    const { text, data } = await call('list_tasks');
+    assert.ok(data.length >= 2);
+    assert.equal(text.split('\n').length, data.length + 2);
+    assert.doesNotMatch((await call('get_planner_context')).text, /\n/);
   });
 });

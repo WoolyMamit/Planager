@@ -27,7 +27,9 @@ import { MCP_INSTRUCTIONS } from './prompts.js';
 const db = openDb();
 const server = new McpServer({ name: 'compass', version: '2.0.0' }, { instructions: MCP_INSTRUCTIONS });
 
-const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
+// One record per line. Indenting it would cost a quarter more of the user's plan limits and say nothing more.
+const compact = (data) => (Array.isArray(data) && data.length ? `[\n${data.map((d) => JSON.stringify(d)).join(',\n')}\n]` : JSON.stringify(data));
+const ok = (data) => ({ content: [{ type: 'text', text: compact(data) }] });
 const fail = (message) => ({ isError: true, content: [{ type: 'text', text: message }] });
 
 /**
