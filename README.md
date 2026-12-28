@@ -303,7 +303,7 @@ samples/       assignment files and map notes for the test planner
 - Backups copy the database only. Copy `images/` and `files/` yourself if you want pictures and attachments in a backup too.
 - No bank import. Transactions are entered by hand or through Claude. A CSV import is the obvious next step.
 - No sync with Google or Outlook calendars. Add outside commitments as events.
-- Misspelled words are underlined on macOS only. On Windows and Linux that would mean downloading a dictionary from Google, and Compass contacts nothing by itself.
+- Spelling is checked in US English only (macOS uses its own languages). The dictionary comes with Compass, so checking it contacts nothing. Right-click an underlined word for suggestions.
 - Times are local wall-clock times on one machine. There is no multi-device sync.
 - No installer or Start menu entry yet. Compass runs from its folder with `npm start`.
 - The panel's conversation lives in the app's memory: quitting Compass clears the panel, although Claude Code keeps the session on disk.

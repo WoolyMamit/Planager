@@ -147,11 +147,41 @@ function mayQuit() {
   return confirmedQuit;
 }
 
-// Compass contacts nothing by itself. Only macOS has a spellchecker of its own:
-// everywhere else Electron downloads a dictionary from Google's servers. The
-// window's setting alone does not stop that. The session asks for its languages
-// as soon as it exists, so the list has to be emptied first thing.
+// macOS checks spelling itself. Everywhere else Electron would download a
+// dictionary from Google's servers, so Compass brings its own and points the
+// download at itself (public/dictionaries). Should a later Electron ask for a
+// file that is not there, spelling stops being checked and nothing is fetched.
 const OWN_SPELLCHECK = process.platform === 'darwin';
+
+/** Before anything else uses the session: it asks for its languages as soon as it exists. */
+function holdSpelling() {
+  if (OWN_SPELLCHECK) return;
+  session.defaultSession.setSpellCheckerLanguages([]);
+  session.defaultSession.setSpellCheckerDictionaryDownloadURL(`${ORIGIN}/dictionaries/`);
+}
+
+/** Once the server can answer. */
+function startSpelling() {
+  if (!OWN_SPELLCHECK) session.defaultSession.setSpellCheckerLanguages(['en-US']);
+}
+
+/** The right-click menu: spelling in text fields, and cut, copy and paste. */
+function contextMenu(_event, p) {
+  const items = [];
+  if (p.isEditable && p.misspelledWord) {
+    for (const word of p.dictionarySuggestions.slice(0, 5)) items.push({ label: word, click: () => win.webContents.replaceMisspelling(word) });
+    if (!items.length) items.push({ label: 'No suggestions', enabled: false });
+    items.push(
+      { type: 'separator' },
+      { label: `Add "${p.misspelledWord}" to the dictionary`, click: () => session.defaultSession.addWordToSpellCheckerDictionary(p.misspelledWord) },
+      { type: 'separator' },
+    );
+  }
+  if (p.isEditable) items.push({ role: 'cut', enabled: p.editFlags.canCut });
+  if (p.isEditable || p.selectionText.trim()) items.push({ role: 'copy', enabled: p.editFlags.canCopy });
+  if (p.isEditable) items.push({ role: 'paste', enabled: p.editFlags.canPaste }, { type: 'separator' }, { role: 'selectAll' });
+  if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+}
 
 function createWindow() {
   const s = savedBounds();
@@ -166,12 +196,13 @@ function createWindow() {
     backgroundColor: '#07111f',
     autoHideMenuBar: process.platform !== 'darwin',
     show: false,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: OWN_SPELLCHECK },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
   if (s.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
   win.webContents.on('did-change-theme-color', (_event, color) => color && win?.setBackgroundColor(color));
 
+  win.webContents.on('context-menu', contextMenu);
   win.webContents.setWindowOpenHandler(({ url }) => {
     handleExternal(url);
     return { action: 'deny' };
@@ -216,11 +247,8 @@ async function anotherCompassOn(port) {
 
 async function start() {
   if (process.platform === 'darwin' && app.dock) app.dock.setIcon(ICON);
+  holdSpelling();
   // Pages may not ask for the camera, notifications or anything else.
-  if (!OWN_SPELLCHECK) {
-    session.defaultSession.setSpellCheckerLanguages([]);
-    session.defaultSession.setSpellCheckerEnabled(false);
-  }
   session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'clipboard-sanitized-write'));
   buildMenu();
   try {
@@ -243,6 +271,7 @@ async function start() {
     app.exit(1);
     return;
   }
+  startSpelling();
   console.log(`Compass is open. Data file: ${db.file}`);
   createWindow();
 }

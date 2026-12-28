@@ -126,6 +126,14 @@ describe('request checks', () => {
   });
 });
 
+describe('the spelling dictionary', () => {
+  it('is served from here, under the name Electron asks for', async () => {
+    const r = await fetch(`http://127.0.0.1:${port}/dictionaries/en-us-10-2.bdic`);
+    assert.equal(r.status, 200);
+    assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString('latin1'), 'BDic');
+  });
+});
+
 describe('the page', () => {
   it('arrives in the saved theme', async () => {
     const page = async () => /<html[^>]*>/.exec(await (await fetch(`http://127.0.0.1:${port}/`)).text())[0];
