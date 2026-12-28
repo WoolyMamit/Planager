@@ -232,7 +232,7 @@ describe('moving a session to another task', () => {
     add(19);
     assert.equal(getTask(db, t.id, { clock }).claude_sessions, 0);
     const mine = add(20, { source: 'claude' });
-    add(1, { source: 'claude' });
+    add('01', { source: 'claude' });
     assert.equal(getTask(db, t.id, { clock }).claude_sessions, 1);
     updateBlock(db, mine.id, { start: '2026-12-20T12:00', end: '2026-12-20T13:00' }); // moving it pins it
     assert.equal(getTask(db, t.id, { clock }).claude_sessions, 0);
