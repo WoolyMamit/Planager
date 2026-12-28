@@ -273,6 +273,8 @@ h3 {
   background: linear-gradient(90deg, var(--line-strong), transparent) bottom / 100% 1px no-repeat;
 }
 p { margin: 0 0 8px; }
+/* A pasted link or one very long word wraps instead of pushing the page wide. */
+#main :is(h1, h2, h3, a, mark, .agenda-title, .task-title, .project-card-title, .ptile-title), dialog h2 { overflow-wrap: anywhere; }
 a { color: var(--link); text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
 a:hover { text-decoration-color: currentColor; }
 code { font: 12.5px var(--font-mono); background: var(--panel-2); border: 1px solid var(--line); padding: 0 4px; border-radius: 4px; word-break: break-all; }
@@ -540,6 +542,7 @@ legend { font: 500 13.5px/1.3 var(--font-body); color: var(--fg-dim); padding: 0
 .chip-session { color: var(--you); border-color: var(--line-strong); }
 .prio-chip-1 { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 70%, transparent); }
 .prio-chip-3, .prio-chip-4 { color: var(--fg-faint); }
+.chip-project { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .chip-x { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 0 0 4px; font-size: 12px; }
 .tag {
   display: inline-block; font: 500 12px/1.45 var(--font-body); padding: 0 7px;
@@ -679,7 +682,8 @@ pre.code { font: 12px/1.45 var(--font-mono); background: var(--input-bg); border
 
 .check-list a { color: var(--fg-strong); text-decoration: none; }
 .check-list a:hover { text-decoration: underline; }
-.check-list li > :last-child { flex: none; }
+.check-list li > :first-child { min-width: 0; }
+.check-list li > :last-child:not(:first-child) { flex: none; }
 .past-sessions { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 .past-sessions h2 { color: var(--warn); }
 .past-sessions .h-icon { stroke: var(--warn); }
@@ -802,6 +806,7 @@ pre.code { font: 12px/1.45 var(--font-mono); background: var(--input-bg); border
 .task-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .small-actions { margin-top: 8px; }
 .detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.detail-head > div { min-width: 0; }
 .detail-head h2 { font-size: 26px; color: var(--fg-strong); margin-bottom: 8px; }
 
 .file { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--hair); }
