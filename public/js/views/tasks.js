@@ -12,6 +12,7 @@ import {
 } from '../ui.js';
 
 const FILTERS = [['open', 'Open'], ['unplanned', 'Not scheduled'], ['done', 'Finished']];
+const DONE_SHOWN = 100;
 let filter = 'open';
 let editingPlan = false;
 
@@ -171,7 +172,7 @@ export async function render(root, { params, rerender }) {
   const selectedId = params[0] ? Number(params[0]) : null;
   const [open, done, selected] = await Promise.all([
     api.get('/api/tasks', { status: 'open' }),
-    filter === 'done' ? api.get('/api/tasks', { status: 'done' }) : Promise.resolve([]),
+    filter === 'done' ? api.get('/api/tasks', { status: 'done', limit: DONE_SHOWN + 1 }) : Promise.resolve([]),
     selectedId ? api.get(`/api/tasks/${selectedId}`).catch(() => null) : Promise.resolve(null),
   ]);
   const busy = busyTaskIds();
@@ -184,7 +185,8 @@ export async function render(root, { params, rerender }) {
   let body;
   if (filter === 'done') {
     body = done.length
-      ? html`<ul class="task-list">${done.slice(0, 200).map((t) => taskRow(t, selectedId, busy))}</ul>`
+      ? html`<ul class="task-list">${done.slice(0, DONE_SHOWN).map((t) => taskRow(t, selectedId, busy))}</ul>
+          ${done.length > DONE_SHOWN ? html`<p class="muted small">Showing the latest ${DONE_SHOWN}. Search finds the older ones.</p>` : ''}`
       : html`<p class="empty">No finished tasks yet.</p>`;
   } else if (!shown.length) {
     body = filter === 'unplanned'

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { UserError } from './errors.js';
 import { listNotes, readNotes } from './map.js';
 import { describeRule } from './recurring.js';
-import { daysBetween, todayLocal } from './time.js';
+import { todayLocal } from './time.js';
 
 export const SEARCH_GROUPS = ['tasks', 'projects', 'calendar', 'money', 'map'];
 export const MIN_QUERY = 2;
@@ -27,7 +27,7 @@ function fold(text) {
   const map = [];
   let i = 0;
   for (const ch of s) {
-    const f = ch.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const f = ch < '\x80' ? ch.toLowerCase() : ch.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ς', 'σ');
     for (let k = 0; k < f.length; k++) map.push(i);
     out += f;
     i += ch.length;
@@ -36,7 +36,15 @@ function fold(text) {
   return { text: out, map };
 }
 
-const foldText = (text) => fold(text).text;
+/**
+ * The same folding without the map, for finding matches. Every search reads
+ * every item, so the common case (plain ASCII) only lowercases.
+ */
+function foldText(text) {
+  const s = String(text ?? '');
+  if (/^[\x00-\x7f]*$/.test(s)) return s.toLowerCase();
+  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ς', 'σ');
+}
 
 /** The words of a query. "$1,200.50" is searched as "1200.50", to match amounts. */
 export function queryTerms(query) {
@@ -70,16 +78,24 @@ export function markRanges(text, terms) {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** How well the title matches. Higher is better. */
-function titleScore(title, terms) {
-  const t = foldText(title);
+// Patterns for "this word starts a word", kept for the words of recent searches.
+const wordStarts = new Map();
+function wordStart(w) {
+  let re = wordStarts.get(w);
+  if (!re) {
+    if (wordStarts.size > 50) wordStarts.clear();
+    re = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(w)}`, 'u');
+    wordStarts.set(w, re);
+  }
+  return re;
+}
+
+/** How well a folded title matches. Higher is better. */
+function titleScore(t, terms) {
   const q = terms.join(' ');
   if (t === q) return 100;
   if (t.startsWith(q)) return 85;
-  if (terms.every((w) => t.includes(w))) {
-    const atWordStart = terms.every((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(w)}`, 'u').test(t));
-    return atWordStart ? 70 : 55;
-  }
+  if (terms.every((w) => t.includes(w))) return terms.every((w) => wordStart(w).test(t)) ? 70 : 55;
   return terms.some((w) => t.includes(w)) ? 30 : 15;
 }
 
@@ -110,32 +126,41 @@ function snippetOf(text, terms) {
 /**
  * Checks one candidate. fields: [{ text, label, date }] after the title, in
  * the order to look for a snippet. Returns null when a word is missing.
+ * Snippets and highlights cost more than matching and only a few results are
+ * shown, so `present` adds them once the best ones are picked.
  */
 function match(title, fields, terms) {
-  const haystack = foldText([title, ...fields.map((x) => x.text)].join('\n'));
-  if (!terms.every((w) => haystack.includes(w))) return null;
-  const score = titleScore(title, terms);
-  const out = { title, title_marks: markRanges(title, terms), score };
-  // Show where the words are when the title does not hold them all.
   const t = foldText(title);
-  if (!terms.every((w) => t.includes(w))) {
-    let best = null;
-    let bestCount = 0;
-    for (const field of fields) {
-      if (!field.text) continue;
-      const ft = foldText(field.text);
-      const count = terms.filter((w) => !t.includes(w) && ft.includes(w)).length;
-      if (count > bestCount) {
-        best = field;
-        bestCount = count;
-      }
+  const missing = terms.filter((w) => !t.includes(w));
+  if (!missing.length) return { title, score: titleScore(t, terms), from: null };
+  // Usually one field settles it. Look at all of them only while words are missing.
+  let left = missing;
+  let best = null;
+  let bestCount = 0;
+  for (const field of fields) {
+    if (!field.text) continue;
+    const ft = foldText(field.text);
+    const here = missing.filter((w) => ft.includes(w));
+    if (!here.length) continue;
+    if (here.length > bestCount) {
+      best = field;
+      bestCount = here.length;
     }
-    if (best) {
-      out.snippet = snippetOf(best.text, terms);
-      out.snippet_marks = markRanges(out.snippet, terms);
-      out.snippet_label = best.label;
-      if (best.date) out.snippet_date = best.date;
-    }
+    left = left.filter((w) => !here.includes(w));
+    if (bestCount === missing.length) break;
+  }
+  if (left.length) return null;
+  return { title, score: titleScore(t, terms), from: best };
+}
+
+/** Adds what a shown result needs: where the words are, and a line around them. */
+function present({ score: _score, live: _live, from, ...item }, terms) {
+  const out = { ...item, title_marks: markRanges(item.title, terms) };
+  if (from) {
+    out.snippet = snippetOf(from.text, terms);
+    out.snippet_marks = markRanges(out.snippet, terms);
+    out.snippet_label = from.label;
+    if (from.date) out.snippet_date = from.date;
   }
   return out;
 }
@@ -215,10 +240,10 @@ function searchCalendar(db, terms, today) {
     )
     .all();
   for (const s of sessions) {
-    if (!terms.every((w) => foldText(s.notes).includes(w))) continue;
-    const m = match(s.task_title, [{ text: s.notes, label: 'Session notes' }], terms);
+    const notes = foldText(s.notes);
+    if (!terms.every((w) => notes.includes(w))) continue;
     out.push({
-      kind: 'session', id: s.id, ...m, score: m.score - 20, task_id: s.task_id, start: s.start_at, end: s.end_at, status: s.status,
+      kind: 'session', id: s.id, title: s.task_title, score: titleScore(foldText(s.task_title), terms) - 20, from: { text: s.notes, label: 'Session notes' }, task_id: s.task_id, start: s.start_at, end: s.end_at, status: s.status,
       live: s.status === 'planned' && s.end_at.slice(0, 10) >= today, date: s.start_at.slice(0, 10),
     });
   }
@@ -242,7 +267,7 @@ function searchMoney(db, terms) {
     const m = match(title, [{ text: amountText(x.amount_cents), label: 'Amount' }, { text: x.category ?? '', label: 'Category' }], terms);
     if (!m) continue;
     // A word found only in the category ("groceries") is a weaker match than one in the description.
-    if (m.snippet_label === 'Category') m.score -= 10;
+    if (m.from?.label === 'Category') m.score -= 10;
     out.push({
       kind: 'transaction', id: x.id, ...m, description: x.description, direction: x.direction, amount_cents: x.amount_cents, category: x.category,
       month: x.date.slice(0, 7), live: false, date: x.date,
@@ -283,10 +308,15 @@ function searchMap(db, terms) {
   return out;
 }
 
+const dayNumber = (date) => Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) / 86400000;
+const byTitle = new Intl.Collator();
+
 /** Best first: score, then open or upcoming things, then nearest to today. */
 function rank(items, today) {
-  const distance = (it) => (it.date ? Math.abs(daysBetween(today, it.date)) : 100000);
-  return items.sort((a, b) => b.score - a.score || Number(b.live) - Number(a.live) || distance(a) - distance(b) || String(a.title).localeCompare(String(b.title)));
+  const now = dayNumber(today);
+  // Worked out once per item: a broad search sorts thousands.
+  const far = new Map(items.map((it) => [it, it.date ? Math.abs(dayNumber(it.date) - now) : 100000]));
+  return items.sort((a, b) => b.score - a.score || Number(b.live) - Number(a.live) || far.get(a) - far.get(b) || byTitle.compare(a.title, b.title));
 }
 
 /**
@@ -314,7 +344,7 @@ export function search(db, query, { limit = 5, clock } = {}) {
     total: found[g].length,
     items: rank(found[g], today)
       .slice(0, n)
-      .map(({ score: _score, live: _live, ...item }) => item),
+      .map((item) => present(item, terms)),
   }));
   return { query: q, terms, total: groups.reduce((sum, g) => sum + g.total, 0), groups };
 }

@@ -45,8 +45,9 @@ function enrich(row) {
  * @param {'open'|'done'|'dropped'|'all'} [opts.status]
  * @param {boolean} [opts.unscheduledOnly] only open tasks that still need time on the calendar
  * @param {string} [opts.dueBefore] YYYY-MM-DD, inclusive
+ * @param {number} [opts.limit] at most this many. Open tasks come first, soonest due, then the rest, latest finished
  */
-export function listTasks(db, { status = 'open', unscheduledOnly = false, dueBefore, projectId, clock } = {}) {
+export function listTasks(db, { status = 'open', unscheduledOnly = false, dueBefore, projectId, limit, clock } = {}) {
   const where = [];
   const params = { now: nowLocal(clock) };
   if (status !== 'all') {
@@ -62,13 +63,22 @@ export function listTasks(db, { status = 'open', unscheduledOnly = false, dueBef
     where.push('t.project_id = :project');
     params.project = int(projectId, 'project_id');
   }
+  const max = limit == null ? null : int(limit, 'limit', { min: 1, max: 5000 });
+  const order = `ORDER BY t.status = 'open' DESC, CASE WHEN t.status != 'open' THEN t.completed_at END DESC,
+    t.due_date IS NULL, t.due_date, t.priority, t.created_at, t.id`;
+  if (max && !unscheduledOnly) {
+    // Pick the rows first, so session times are only added up for the ones returned.
+    const picked = `SELECT t.id FROM tasks t ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ${order} LIMIT :limit`;
+    where.splice(0, where.length, `t.id IN (${picked})`);
+    params.limit = max;
+  }
   const sql = `${TASK_SELECT}
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
     GROUP BY t.id
-    ORDER BY t.status = 'open' DESC, t.due_date IS NULL, t.due_date, t.priority, t.created_at`;
+    ${order}`;
   let rows = db.prepare(sql).all(params).map(enrich);
   if (unscheduledOnly) rows = rows.filter((t) => t.needs_scheduling);
-  return rows;
+  return max ? rows.slice(0, max) : rows;
 }
 
 export function getTask(db, id, { clock, withSessions = true } = {}) {

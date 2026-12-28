@@ -159,11 +159,12 @@ tool(
       unscheduled_only: z.boolean().optional().describe('Only open tasks that still need time on the calendar'),
       due_before: date('Only tasks due on or before this date').optional(),
       project_id: z.number().int().optional(),
+      limit: z.number().int().min(1).max(500).optional().describe('Most tasks to return: open ones first, soonest due, then the latest finished. Default 500 for open tasks, 100 otherwise'),
     },
     annotations: { readOnlyHint: true },
   },
-  ({ status, unscheduled_only, due_before, project_id }) =>
-    tasks.listTasks(db, { status, unscheduledOnly: unscheduled_only, dueBefore: due_before, projectId: project_id }).map(compactTask),
+  ({ status, unscheduled_only, due_before, project_id, limit }) =>
+    tasks.listTasks(db, { status, unscheduledOnly: unscheduled_only, dueBefore: due_before, projectId: project_id, limit: limit ?? ((status ?? 'open') === 'open' ? 500 : 100) }).map(compactTask),
 );
 
 tool(

@@ -180,6 +180,37 @@ describe('scheduling sessions', () => {
   });
 });
 
+describe('task lists', () => {
+  it('lists open tasks by due date, then finished ones latest first, up to a limit', () => {
+    const add = (title, due) => createTask(db, { title, due_date: due }, { clock });
+    const later = add('Later', '2027-01-20');
+    const undated = add('Undated', null);
+    const soon = add('Soon', '2026-12-20');
+    const finished = [];
+    for (let i = 1; i <= 5; i++) {
+      // Finished in the opposite order to their due dates.
+      const t = add(`Finished ${i}`, `2026-11-0${6 - i}`);
+      updateTask(db, t.id, { status: 'done' }, { clock: new Date(`2026-12-0${i}T12:00:00`) });
+      finished.unshift(t.id);
+    }
+    const ids = (opts) => listTasks(db, { ...opts, clock }).map((t) => t.id);
+    assert.deepEqual(ids({ status: 'open' }), [soon.id, later.id, undated.id]);
+    assert.deepEqual(ids({ status: 'done' }), finished);
+    assert.deepEqual(ids({ status: 'done', limit: 2 }), finished.slice(0, 2));
+    assert.deepEqual(ids({ status: 'all', limit: 4 }), [soon.id, later.id, undated.id, finished[0]]);
+    assert.deepEqual(ids({ status: 'open', unscheduledOnly: true, limit: 1 }), [soon.id]);
+    assert.throws(() => listTasks(db, { limit: 0 }), /limit/);
+  });
+
+  it('still adds up session time for the tasks a limit returns', () => {
+    const t = createTask(db, { title: 'Report', due_date: '2026-12-20', estimate_minutes: 120 }, { clock });
+    createBlock(db, { kind: 'task', task_id: t.id, start: '2026-12-19T10:00', end: '2026-12-19T11:00' });
+    const [row] = listTasks(db, { limit: 1, clock });
+    assert.equal(row.scheduled_minutes, 60);
+    assert.equal(row.remaining_minutes, 60);
+  });
+});
+
 describe('projects', () => {
   it('computes progress from linked tasks and counts time invested', () => {
     const project = createProject(db, { title: 'Ship side project' }, { clock });

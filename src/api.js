@@ -35,7 +35,7 @@ export const routes = [
   ['GET', '/api/summary', (db, { query }) => monthSummary(db, query.month || currentMonth())],
 
   ['GET', '/api/tasks', (db, { query }) =>
-    tasks.listTasks(db, { status: query.status || 'open', unscheduledOnly: bool(query.unscheduled), projectId: query.project_id || null })],
+    tasks.listTasks(db, { status: query.status || 'open', unscheduledOnly: bool(query.unscheduled), projectId: query.project_id || null, limit: query.limit })],
   ['POST', '/api/tasks', (db, { body }) => tasks.createTask(db, body)],
   ['GET', '/api/tasks/:id', (db, { params }) => tasks.getTask(db, params.id)],
   ['PATCH', '/api/tasks/:id', (db, { params, body }) => tasks.updateTask(db, params.id, body)],
