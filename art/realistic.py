@@ -5,6 +5,8 @@
 
 The sea is a sum of thousands of waves (a wind spectrum, by Fourier transform)
 whose periods all divide the length of the film, so it loops without a seam.
+Where the water folds over itself it breaks, and the foam it leaves stays on that
+patch of water and thins out over a few seconds.
 The ship floats: each frame she takes the height and slope of the water under
 her hull.
 """
@@ -16,7 +18,7 @@ import sys
 import bpy
 import numpy as np
 
-SECONDS, FPS = 10, 20
+SECONDS, FPS = 10, 30
 TILE, N = 240.0, 512
 SIZE = (1280, 320)
 
@@ -44,7 +46,7 @@ class Sea:
             part[0, 0] = 0
         P = wind_sea * height ** 2 / wind_sea.sum() + long_swell * swell ** 2 / long_swell.sum()
         self.h0 = (rng.standard_normal((N, N)) + 1j * rng.standard_normal((N, N))) * np.sqrt(P / 2)
-        self.k, self.chop = k, chop
+        self.k, self.chop, self.broke = k, chop, {}
         self.grid = np.linspace(0, TILE, N, endpoint=False) - TILE / 2
 
     def at(self, t):
@@ -58,6 +60,22 @@ class Sea:
         jyy = 1 + np.gradient(dy, TILE / N, axis=1)
         jxy = np.gradient(dx, TILE / N, axis=1)
         return z, dx, dy, jxx * jyy - jxy ** 2
+
+    def foam(self, t, start=0.76, soft=0.16, last=2.4, step=1 / 6):
+        """White water: 1 where a crest is breaking now, fading where one broke before.
+
+        It belongs to the water, not to the wave, so it is left behind as the crest
+        runs on. The sea repeats, so its past does too, and the film still loops."""
+        old = np.zeros((N, N), np.float32)
+        for i in range(int(3 * last / step)):
+            ago = i * step
+            key = round(((t - ago) % SECONDS) * 3000) % (SECONDS * 3000)
+            if key not in self.broke:
+                j = self.at(key / 3000)[3]
+                self.broke[key] = np.clip((start - j) / soft, 0, 1).astype(np.float16)
+            rise = min(1.0, (ago + 0.12) / 0.3)  # a cap opens up, it does not pop
+            old = np.maximum(old, self.broke[key] * rise * math.exp(-ago / last))
+        return old
 
     def ride(self, z, length=52, beam=14):
         """Heave (m), pitch and roll (degrees) of a hull over the origin."""
@@ -129,6 +147,165 @@ def paint(name, color, rough=0.45, metal=0.0, wear=0.25, rust=0.0, emit=0.0, sca
     return mat
 
 
+RUST, DARK_RUST = (0.17, 0.055, 0.018), (0.055, 0.020, 0.010)
+
+
+def weathered(name, color, ship, kind='steel', rough=0.5, age=1.0):
+    """Paint that has been to sea for years. Dirt is placed by where it is on the ship:
+
+    hull    rust running from the scuppers and the anchor, repainted patches, fender
+            scuffs, plates dished in between the frames, salt and weed at the waterline
+    house   rust and dirt running from under each deck edge
+    funnel  soot from the top down
+    box     each one its own fading, dirt, scrapes and rusty edges
+    """
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    n, l = nodes(mat)
+    b = n['Principled BSDF']
+
+    def put(v, socket):
+        if isinstance(v, bpy.types.NodeSocket):
+            l.new(v, socket)
+        elif isinstance(v, tuple) and len(v) == 3 and socket.type == 'RGBA':
+            socket.default_value = (*v, 1)
+        else:
+            socket.default_value = v
+
+    def m(op, a, b=0.0, clamp=False):
+        q = n.new('ShaderNodeMath')
+        q.operation, q.use_clamp = op, clamp
+        put(a, q.inputs[0])
+        put(b, q.inputs[1])
+        return q.outputs[0]
+
+    def ramp(v, lo, hi, a=0.0, b=1.0):
+        q = n.new('ShaderNodeMapRange')
+        q.interpolation_type = 'SMOOTHSTEP'
+        for i, x in enumerate((v, lo, hi, a, b)):
+            put(x, q.inputs[i])
+        return q.outputs[0]
+
+    def noise(vec, stretch=(1, 1, 1), scale=1.0, detail=5, rough=0.6):
+        s = n.new('ShaderNodeVectorMath')
+        s.operation = 'MULTIPLY'
+        put(vec, s.inputs[0])
+        s.inputs[1].default_value = stretch
+        q = n.new('ShaderNodeTexNoise')
+        q.inputs['Scale'].default_value = scale
+        q.inputs['Detail'].default_value = detail
+        q.inputs['Roughness'].default_value = rough
+        l.new(s.outputs[0], q.inputs['Vector'])
+        return q.outputs['Fac']
+
+    def mix(f, a, b, how='MIX'):
+        q = n.new('ShaderNodeMix')
+        q.data_type, q.blend_type = 'RGBA', how
+        put(f, q.inputs[0])
+        put(a, q.inputs[6])
+        put(b, q.inputs[7])
+        return q.outputs[2]
+
+    def rand(v):
+        q = n.new('ShaderNodeTexWhiteNoise')
+        q.noise_dimensions = '1D'
+        put(v, q.inputs['W'])
+        return q.outputs['Value']
+
+    where = n.new('ShaderNodeTexCoord')
+    where.object = ship  # places on the ship, whichever part this is
+    at = where.outputs['Object']
+    xyz = n.new('ShaderNodeSeparateXYZ')
+    l.new(at, xyz.inputs[0])
+    x, y, z = xyz.outputs
+    times = lambda *v: v[0] if len(v) == 1 else m('MULTIPLY', v[0], times(*v[1:]))
+
+    blotch = noise(at, scale=0.22, detail=6)
+    grain = noise(at, scale=2.6, detail=6, rough=0.7)
+    runs = noise(at, (2.2, 2.2, 0.10), detail=5)       # everything that runs, runs down
+    fine = noise(at, (6.0, 6.0, 0.22), detail=3)
+    c = mix(ramp(blotch, 0.35, 0.68, 0.0, 0.34 * age), color, tuple(v * 0.45 + 0.13 for v in color))   # chalky, faded
+    c = mix(ramp(grain, 0.42, 0.72, 0.0, 0.30 * age), c, tuple(v * 0.45 for v in color))
+    rust = 0.0
+    height = m('MULTIPLY', grain, 0.03)
+
+    if kind == 'hull':
+        # patches touched up with whatever paint was aboard: plates of 5.3 by 1.9 m
+        cell = m('ADD', m('FLOOR', m('DIVIDE', m('ADD', x, 200), 5.3)), m('MULTIPLY', m('FLOOR', m('DIVIDE', m('ADD', z, 20), 1.9)), 37.0))
+        pick = rand(cell)
+        c = mix(times(m('GREATER_THAN', pick, 0.80), ramp(grain, 0.30, 0.42), 0.55), c, tuple(v * 1.7 + 0.012 for v in color))
+        c = mix(times(m('LESS_THAN', pick, 0.14), 0.45), c, tuple(v * 0.5 for v in color))
+        # plates dished between frames, and the welds round them
+        rib = m('ABSOLUTE', m('SINE', m('MULTIPLY', x, math.pi / 2.1)))
+        row = m('ABSOLUTE', m('SINE', m('MULTIPLY', z, math.pi / 1.9)))
+        dish = m('MULTIPLY', m('MULTIPLY', rib, row), ramp(noise(at, scale=0.13, detail=2), 0.35, 0.65, 0.25, 1.0))
+        height = m('ADD', height, m('MULTIPLY', dish, -0.09))
+        seam = m('MAXIMUM', ramp(m('ABSOLUTE', m('SUBTRACT', m('FRACT', m('DIVIDE', m('ADD', x, 200), 5.3)), 0.5)), 0.488, 0.498), 0.0)
+        c = mix(times(seam, 0.4), c, DARK_RUST)
+        # rust below each scupper, some long, some short
+        part = m('DIVIDE', m('ADD', x, 200), 6.35)
+        lot, off = rand(m('FLOOR', part)), m('MULTIPLY', m('ABSOLUTE', m('SUBTRACT', m('FRACT', part), 0.5)), 6.35)
+        fall = m('SUBTRACT', 4.7, z)
+        wide = m('ADD', 0.22, m('MULTIPLY', fall, 0.10))
+        drip = times(ramp(m('ADD', off, m('MULTIPLY', m('SUBTRACT', fine, 0.5), 0.9)), wide, 0.02),
+                     ramp(m('DIVIDE', fall, m('ADD', 1.4, m('MULTIPLY', lot, 4.0))), 1.0, 0.1), ramp(lot, 0.05, 0.5, 0.45, 1.0))
+        # the anchor drags and weeps
+        weep = times(ramp(m('ADD', m('ABSOLUTE', m('SUBTRACT', x, 40.0)), m('MULTIPLY', m('SUBTRACT', fine, 0.5), 2.0)), 1.5, 0.2), ramp(z, 6.4, 5.4), ramp(z, -0.5, 3.0, 0.4, 1.0))
+        general = times(ramp(runs, 0.57, 0.72), ramp(blotch, 0.42, 0.60), 0.8)
+        rust = m('MAXIMUM', m('MAXIMUM', drip, weep), general)
+        # bare steel and primer where tugs and quays have rubbed
+        band = times(ramp(z, 1.6, 2.3), ramp(z, 4.3, 3.6))
+        scuff = times(band, ramp(noise(at, (0.16, 0.16, 3.2), detail=5), 0.55, 0.66), ramp(noise(at, scale=0.09, detail=1), 0.42, 0.55))
+        c = mix(times(scuff, 0.75), c, (0.012, 0.012, 0.013))
+        flake = times(ramp(noise(at, (0.7, 0.7, 1.0), scale=1.3, detail=7, rough=0.72), 0.60, 0.64), ramp(z, 5.5, 0.5, 0.35, 1.0))
+        c = mix(times(flake, 0.8), c, (0.20, 0.075, 0.045))
+        # the waterline: dried salt above, weed and slime where she is always wet
+        tide = m('ADD', z, m('MULTIPLY', m('SUBTRACT', runs, 0.5), 1.6))
+        c = mix(times(ramp(tide, 0.5, 0.9), ramp(tide, 2.6, 1.0), 0.30), c, (0.42, 0.42, 0.38))
+        c = mix(times(ramp(tide, 0.55, -0.4), 0.42), c, (0.035, 0.040, 0.016))
+    elif kind == 'house':
+        level = m('FRACT', m('DIVIDE', m('SUBTRACT', z, 8.23), 2.65))   # 1 just under a deck edge
+        under = ramp(level, 0.25, 0.98)
+        rust = m('MAXIMUM', times(under, ramp(runs, 0.52, 0.66), 0.9), times(ramp(fine, 0.66, 0.74), under, 0.8))
+        c = mix(times(ramp(m('ADD', runs, m('MULTIPLY', under, 0.10)), 0.44, 0.70), 0.42), c, (0.20, 0.17, 0.12))
+        c = mix(times(ramp(z, 19.0, 6.0), ramp(x, -33.0, -40.0), 0.35), c, (0.10, 0.09, 0.08))  # soot that blew back
+    elif kind == 'funnel':
+        rust = times(ramp(runs, 0.52, 0.66), 0.8)
+        c = mix(ramp(m('ADD', z, m('MULTIPLY', m('SUBTRACT', runs, 0.5), 7.0)), 12.5, 17.5, 0.0, 0.88), c, (0.012, 0.011, 0.010))
+    elif kind == 'box':
+        info = n.new('ShaderNodeObjectInfo')
+        lot = info.outputs['Random']
+        c = mix(m('MULTIPLY', lot, 0.34 * age), c, tuple(v * 0.40 + 0.12 for v in color))  # years of sun
+        shade = n.new('ShaderNodeHueSaturation')
+        put(m('ADD', 0.45, m('MULTIPLY', rand(m('MULTIPLY', lot, 91.0)), 0.60)), shade.inputs['Value'])
+        put(c, shade.inputs['Color'])
+        c = shade.outputs['Color']
+        g = n.new('ShaderNodeSeparateXYZ')
+        l.new(where.outputs['Generated'], g.inputs[0])
+        edge = lambda v, w: ramp(m('ABSOLUTE', m('SUBTRACT', v, 0.5)), 0.5 - w, 0.5)
+        rim = m('MAXIMUM', edge(g.outputs[2], 0.10), edge(g.outputs[0], 0.045))
+        bad = ramp(rand(m('MULTIPLY', lot, 37.0)), 0.45, 1.0, 0.25, 1.0)
+        rust = m('MAXIMUM', times(rim, ramp(grain, 0.44, 0.60), bad), times(ramp(g.outputs[2], 0.1, 1.0), ramp(runs, 0.54, 0.68), bad))
+        c = mix(times(ramp(runs, 0.45, 0.7), 0.35), c, (0.07, 0.06, 0.05))
+        # corrugated steel, with a dent or two
+        wave = m('SINE', m('MULTIPLY', x, 2 * math.pi / 0.56))
+        height = m('ADD', m('MULTIPLY', wave, 0.035), m('MULTIPLY', ramp(noise(at, scale=0.45, detail=1), 0.60, 0.80), -0.10))
+        c = mix(ramp(wave, -0.2, -1.0, 0.0, 0.45), c, tuple(v * 0.35 for v in color))
+    else:
+        rust = times(ramp(grain, 0.50, 0.66), ramp(blotch, 0.35, 0.6), 0.9)
+
+    rusty = mix(ramp(grain, 0.35, 0.65), RUST, DARK_RUST)
+    c = mix(m('MULTIPLY', rust, min(1.0, 0.85 * age), True), c, rusty)
+    put(c, b.inputs['Base Color'])
+    put(m('ADD', rough, m('MULTIPLY', rust, 0.35), True), b.inputs['Roughness'])
+    bn = n.new('ShaderNodeBump')
+    bn.inputs['Distance'].default_value = 1.0
+    bn.inputs['Strength'].default_value = 0.8
+    put(height, bn.inputs['Height'])
+    l.new(bn.outputs[0], b.inputs['Normal'])
+    return mat
+
+
 def water(deep=(0.004, 0.030, 0.042), shallow=(0.012, 0.13, 0.14)):
     mat = bpy.data.materials.new('water')
     mat.use_nodes = True
@@ -163,14 +340,36 @@ def water(deep=(0.004, 0.030, 0.042), shallow=(0.012, 0.13, 0.14)):
     lace.inputs['Scale'].default_value = 0.9
     lace.inputs['Detail'].default_value = 9
     lace.inputs['Roughness'].default_value = 0.7
-    l.new(geo.outputs['Position'], lace.inputs['Vector'])
+    # the pattern is fixed to the water, so take off how far the wave has carried it
+    drift = n.new('ShaderNodeAttribute')
+    drift.attribute_name = 'drift'
+    rest = n.new('ShaderNodeVectorMath')
+    rest.operation = 'SUBTRACT'
+    l.new(geo.outputs['Position'], rest.inputs[0])
+    l.new(drift.outputs['Vector'], rest.inputs[1])
+    l.new(rest.outputs[0], lace.inputs['Vector'])
+    # the sea is one tile laid over and over: gusts, bigger than a tile, hide it
+    gust = n.new('ShaderNodeTexNoise')
+    gust.inputs['Scale'].default_value = 0.011
+    gust.inputs['Detail'].default_value = 3
+    l.new(rest.outputs[0], gust.inputs['Vector'])
+    gusts = n.new('ShaderNodeMapRange')
+    gusts.inputs['From Min'].default_value, gusts.inputs['From Max'].default_value = 0.36, 0.60
+    gusts.inputs['To Min'].default_value, gusts.inputs['To Max'].default_value = 0.45, 1.0
+    l.new(gust.outputs['Fac'], gusts.inputs['Value'])
+    blown = n.new('ShaderNodeMath')
+    blown.operation = 'MULTIPLY'
+    l.new(foam.outputs['Fac'], blown.inputs[0])
+    l.new(gusts.outputs[0], blown.inputs[1])
+    clock = n.new('ShaderNodeValue')
+    clock.name = 'clock'
     add = n.new('ShaderNodeMath')
     add.operation = 'MULTIPLY_ADD'
-    l.new(foam.outputs['Fac'], add.inputs[0])
+    l.new(blown.outputs[0], add.inputs[0])
     add.inputs[1].default_value = 1.0
     l.new(lace.outputs['Fac'], add.inputs[2])
     lim = n.new('ShaderNodeMapRange')
-    lim.inputs['From Min'].default_value, lim.inputs['From Max'].default_value = 0.92, 1.25
+    lim.inputs['From Min'].default_value, lim.inputs['From Max'].default_value = 0.80, 1.06
 
     def calc(op, a, b=0.0, clamp=False):
         q = n.new('ShaderNodeMath')
@@ -197,7 +396,27 @@ def water(deep=(0.004, 0.030, 0.042), shallow=(0.012, 0.13, 0.14)):
     trail = calc('MULTIPLY', calc('GREATER_THAN', behind, 0.01), calc('SUBTRACT', calc('SUBTRACT', 0.60, calc('MULTIPLY', behind, 0.0045)), calc('MULTIPLY', calc('MAXIMUM', calc('SUBTRACT', y, 5.0), 0.0), 0.10), True))
     wake = n.new('ShaderNodeValue')  # set to 0 where there is no ship
     wake.name, wake.outputs[0].default_value = 'wake', 1.0
-    l.new(calc('ADD', add.outputs[0], calc('MULTIPLY', wake.outputs[0], calc('MAXIMUM', skirt, trail))), lim.inputs['Value'])
+    # the bow throws water aside: thick at the stem, a line that spreads aft
+    aft = calc('MAXIMUM', calc('SUBTRACT', 46.0, x), 0.0)
+    line = calc('ABSOLUTE', calc('SUBTRACT', side, calc('MULTIPLY', aft, 0.13)))
+    thrown = calc('MULTIPLY', along, calc('SUBTRACT', calc('SUBTRACT', 0.80, calc('MULTIPLY', aft, 0.0085)), calc('MULTIPLY', line, 0.30), True))
+    # its foam streams aft. Two copies, each sliding 5 s and fading in and out, so it loops
+    flow = []
+    for shift in (0.0, 0.5):
+        phase = calc('FRACT', calc('ADD', calc('DIVIDE', clock.outputs[0], 5.0), shift))
+        move = n.new('ShaderNodeCombineXYZ')
+        l.new(calc('ADD', calc('MULTIPLY', phase, 17.0), shift * 90), move.inputs[0])
+        slid = n.new('ShaderNodeVectorMath')
+        l.new(turn.outputs[0], slid.inputs[0])
+        l.new(move.outputs[0], slid.inputs[1])
+        churn = n.new('ShaderNodeTexNoise')
+        churn.inputs['Scale'].default_value = 0.55
+        churn.inputs['Detail'].default_value = 8
+        churn.inputs['Roughness'].default_value = 0.68
+        l.new(slid.outputs[0], churn.inputs['Vector'])
+        flow.append(calc('MULTIPLY', churn.outputs['Fac'], calc('SUBTRACT', 1.0, calc('ABSOLUTE', calc('SUBTRACT', calc('MULTIPLY', phase, 2.0), 1.0)))))
+    hers = calc('ADD', calc('ADD', flow[0], flow[1]), calc('MAXIMUM', calc('MAXIMUM', skirt, trail), thrown))
+    l.new(calc('MAXIMUM', add.outputs[0], calc('MULTIPLY', wake.outputs[0], hers)), lim.inputs['Value'])
     white = n.new('ShaderNodeBsdfDiffuse')
     white.inputs['Color'].default_value = (0.78, 0.83, 0.85, 1)
     ms = n.new('ShaderNodeMixShader')
@@ -280,6 +499,18 @@ def cylinder(x, y, z0, z1, r0, r1, mat, parent=None, seg=32, smooth=True):
     return o
 
 
+def hull_half(x, z):
+    """Half the hull's breadth."""
+    h = np.clip((z + 4.4) / 9, 0, 1)
+    nose = 41.0 + 7.4 * h ** 1.5
+    half = 7.4 * (1 - 0.16 * (1 - h) ** 4)
+    if x > 17:
+        half *= max(0.0, 1 - np.clip((x - 17) / (nose - 17), 0, 1) ** (2.0 + 0.9 * h)) ** (0.95 - 0.25 * h)
+    if x < -34:
+        half *= 1 - 0.32 * (1 - h) * np.clip((-34 - x) / 12, 0, 1)
+    return half
+
+
 def hull_mesh(mats, parent):
     """A 92 m cargo hull from cross sections: flared bow, square stern."""
     xs = np.concatenate([np.linspace(-46, -36, 8), np.linspace(-32, 18, 14), np.linspace(21, 48.5, 24)])
@@ -290,14 +521,7 @@ def hull_mesh(mats, parent):
         ring = []
         for z in zs:
             zz = min(z, top)
-            h = np.clip((zz + 4.4) / 9, 0, 1)
-            nose = 41.0 + 7.4 * h ** 1.5
-            half = 7.4 * (1 - 0.16 * (1 - h) ** 4)
-            if x > 17:
-                half *= max(0.0, 1 - np.clip((x - 17) / (nose - 17), 0, 1) ** (2.0 + 0.9 * h)) ** (0.95 - 0.25 * h)
-            if x < -34:
-                half *= 1 - 0.32 * (1 - h) * np.clip((-34 - x) / 12, 0, 1)
-            ring.append((x, half, zz))
+            ring.append((x, hull_half(x, zz), zz))
         rows.append(ring)
     v, f, mi = [], [], []
     nz = len(zs)
@@ -324,15 +548,107 @@ def hull_mesh(mats, parent):
     return o
 
 
+def fittings(root, rng, white, dark, iron, galv, rope, hole, orange):
+    """What a working ship carries, and what the work has done to it."""
+    skin = lambda x, z, s: s * (hull_half(x, z) + 0.02)
+    # rail along the main deck, a few stanchions knocked out of true
+    for s in (-1, 1):
+        posts = [(x, s * (hull_half(x, 4.7) - 0.12)) for x in np.arange(-26.5, 27, 1.9)]
+        tops = [(x + rng.normal(0, 0.05), y + rng.normal(0, 0.07), 5.75 + rng.normal(0, 0.03)) for x, y in posts]
+        for (x, y), t in zip(posts, tops):
+            tube([(x, y, 4.65), t], 0.035, white, root)
+        tube(tops, 0.035, white, root)
+        tube([((p[0] + t[0]) / 2, (p[1] + t[1]) / 2, 5.2) for p, t in zip(posts, tops)], 0.025, white, root)
+        # rubbing strake, dented, and the scuppers the rust runs from
+        tube([(x, skin(x, 4.35, s) + s * rng.normal(0, 0.03), 4.35 + rng.normal(0, 0.03)) for x in np.arange(-45, 30, 2.5)], 0.13, iron, root)
+        for i in range(-7, 5):
+            x = (i + 0.5) * 6.35 - 200 % 6.35
+            if -44 < x < 28:
+                y = skin(x, 4.62, s)
+                cube(x - 0.28, x + 0.28, y - 0.05, y + 0.05, 4.48, 4.72, hole, root)
+        # draft marks at bow, midships and stern
+        for x in (-43.5, 0.0, 37.0):
+            for i in range(7):
+                z = 0.9 + i * 0.45
+                y = skin(x, z, s)
+                cube(x - 0.16, x + 0.16, y - 0.03, y + 0.03, z, z + 0.2, white, root)
+        # anchor, hauled up tight in its pipe
+        ax, az = 40.0, 5.6
+        ay = skin(ax, az, s)
+        ball(ax, ay - s * 0.15, az + 0.55, 0.62, hole, root)
+        tube([(ax, ay, az + 0.7), (ax, ay + s * 0.22, az - 1.0)], 0.17, iron, root)
+        tube([(ax - 0.95, ay + s * 0.24, az - 0.25), (ax - 0.75, ay + s * 0.24, az - 0.95), (ax, ay + s * 0.22, az - 1.2), (ax + 0.75, ay + s * 0.24, az - 0.95), (ax + 0.95, ay + s * 0.24, az - 0.25)], 0.17, iron, root)
+        # gangway stowed along the rail, with its net
+        y = s * 7.25
+        cube(-25.5, -14.5, y - 0.12, y + 0.12, 5.1, 5.65, galv, root)
+        # coils of mooring line and bollards, fore and aft
+        for x, z in ((34.0, 6.2), (36.5, 6.9), (-43.5, 5.2)):
+            y = s * (hull_half(x, 4.7) - 1.1)
+            for d in (-0.35, 0.35):
+                cylinder(x + d, y, z, z + 0.8, 0.2, 0.22, iron, root, 12)
+            tube([(x + 1.4 + 0.5 * math.cos(a), y + 0.5 * math.sin(a), z + 0.12 + a * 0.018) for a in np.arange(0, 25, 0.5)], 0.07, rope, root)
+        # liferafts, a lifebuoy on each deck, floodlights, whip aerials
+        for x in (-30.2, -31.9):
+            cylinder(x, s * 7.0, 8.3, 9.4, 0.45, 0.45, white, root, 14)
+        for z in (9.6, 12.3, 15.0):
+            ball(-27.75, s * 5.0, z, 0.38, orange, root, 1.0).scale = (0.2, 1, 1)
+        tube([(-37.4, s * 5.4, 22.7), (-37.4 + rng.normal(0, 0.15), s * 5.5, 28.0 + s)], 0.03, white, root)
+        tube([(-33.5, 0, 30.5), (-28.6, s * 6.0, 22.8)], 0.02, dark, root)
+        # stairs up the back of the house, zigzag
+        for i in range(4):
+            z = 8.3 + i * 2.65
+            a, b = (-40.9, -39.7) if i % 2 else (-39.7, -40.9)
+            for d in (0.0, 0.9):
+                tube([(a, s * 4.6, z + d), (b, s * 4.6, z + 2.65 + d)], 0.05, galv, root)
+        cube(-41.2, -39.4, s * 4.6 - 0.5, s * 4.6 + 0.5, 13.5, 13.6, galv, root)
+        # air conditioners bolted on afterwards, and vents along the deck
+        for x, z in ((-29.4, 10.7), (-37.1, 13.3), (-32.5, 16.0)):
+            cube(x, x + 0.9, s * 6.0, s * 6.45, z - 0.25, z + 0.35, galv, root)
+        for x in (-26.0, -25.0, 34.4):
+            z = 4.7 if x < 0 else 6.2
+            cylinder(x, s * 5.4, z, z + 1.5, 0.16, 0.16, galv, root, 10)
+            ball(x, s * 5.4, z + 1.55, 0.32, galv, root, 0.7, 12)
+    # lashing bridges between the bays, with their rods
+    for bay in range(10):
+        x = -23.4 + bay * 6.35 - 0.15
+        tall = 8.9 if bay in (0, 9) else 11.4
+        for y in (-6.75, -3.95, 3.95, 6.75):
+            cube(x - 0.07, x + 0.07, y - 0.07, y + 0.07, 4.7, tall, iron, root)
+        cube(x - 0.10, x + 0.10, -6.8, 6.8, 8.75, 8.88, galv, root)
+        for s in (-1, 1):
+            if 0 < bay < 9:
+                for side in (-1, 1):
+                    tube([(x, s * 6.72, 6.1), (x + side * 2.4, s * 6.50, 8.7)], 0.03, galv, root)
+    # hatch covers show as a joint along the coaming
+    for x in np.arange(-24, 34, 6.35):
+        cube(x - 0.05, x + 0.05, -6.68, 6.68, 4.7, 6.1, iron, root)
+    # uptakes out of the funnel, uneven and burnt
+    for x, y, h, r in ((-43.9, -0.8, 19.6, 0.36), (-43.2, 0.7, 19.9, 0.40), (-42.6, -0.2, 19.1, 0.20), (-42.5, 1.1, 19.0, 0.16)):
+        cylinder(x, y, 18.3, h, r, r, hole, root, 14)
+    # stores crane abaft the house, ladder up the mast, an ensign frayed by the wind
+    cylinder(-40.4, -5.0, 8.2, 12.2, 0.28, 0.22, orange, root, 14)
+    tube([(-40.4, -5.0, 12.0), (-44.6, -5.6, 13.6)], 0.14, orange, root)
+    tube([(-44.6, -5.6, 13.5), (-44.6, -5.6, 10.4)], 0.025, dark, root)
+    for z in np.arange(23, 30, 0.6):
+        tube([(-33.9, -0.22, z), (-33.9, 0.22, z)], 0.025, galv, root)
+    tube([(-45.6, 0, 5.6), (-46.6, 0, 9.4)], 0.05, white, root)
+
+
 def cargo_ship(lights=0.0, seed=5):
     root = bpy.data.objects.new('ship', None)
     bpy.context.scene.collection.objects.link(root)
     rng = np.random.default_rng(seed)
-    navy = paint('navy', (0.018, 0.055, 0.10), 0.38, rust=0.55, wear=0.35)
-    red = paint('antifouling', (0.22, 0.035, 0.025), 0.6, wear=0.45, rust=0.3)
-    deck = paint('deck', (0.10, 0.035, 0.028), 0.8)
-    white = paint('white', (0.62, 0.62, 0.59), 0.42, rust=0.28, wear=0.18)
-    dark = paint('dark', (0.03, 0.035, 0.04), 0.5)
+    navy = weathered('navy', (0.018, 0.055, 0.10), root, 'hull', 0.42)
+    red = weathered('antifouling', (0.20, 0.036, 0.026), root, 'hull', 0.62)
+    deck = weathered('deck', (0.10, 0.035, 0.028), root, 'steel', 0.8)
+    white = weathered('white', (0.60, 0.59, 0.54), root, 'house', 0.48)
+    funnel = weathered('funnel', (0.018, 0.055, 0.10), root, 'funnel', 0.5)
+    band = weathered('band', (0.60, 0.59, 0.54), root, 'funnel', 0.5)
+    dark = weathered('dark', (0.03, 0.035, 0.04), root, 'steel', 0.6)
+    iron = weathered('iron', (0.05, 0.028, 0.02), root, 'steel', 0.85)
+    galv = weathered('galv', (0.20, 0.20, 0.19), root, 'steel', 0.6)
+    rope = paint('rope', (0.30, 0.24, 0.14), 0.95, wear=0.5, scale=3)
+    hole = paint('hole', (0.004, 0.004, 0.005), 0.9, wear=0)
     glass = paint('glass', (0.012, 0.02, 0.025), 0.06, wear=0.05)
     orange = paint('orange', (0.55, 0.12, 0.02), 0.4)
     lamp = paint('lamp', (1.0, 0.78, 0.45), emit=lights * 5, wear=0) if lights else glass
@@ -340,14 +656,16 @@ def cargo_ship(lights=0.0, seed=5):
     # hatch coaming and boxes: 11 bays, 5 across, up to 4 high
     cube(-24, 33, -6.6, 6.6, 4.6, 6.1, dark, root)
     pal = [(0.30, 0.045, 0.03), (0.02, 0.10, 0.22), (0.05, 0.16, 0.12), (0.38, 0.13, 0.03), (0.40, 0.40, 0.38), (0.10, 0.11, 0.13), (0.03, 0.20, 0.28), (0.34, 0.24, 0.05), (0.20, 0.06, 0.08)]
-    boxes = [paint(f'box{i}', c, 0.55, wear=0.3, rust=0.25, bump=2.6) for i, c in enumerate(pal)]
+    boxes = [weathered(f'box{i}', c, root, 'box', 0.55) for i, c in enumerate(pal)]
     for bay in range(9):
         x0 = -23.4 + bay * 6.35
         tall = [3, 4, 4, 4, 3, 4, 4, 3, 2][bay]
         for col in range(5):
             y0 = -6.4 + col * 2.57
             for k in range(tall - (rng.random() < 0.28)):
-                cube(x0, x0 + 6.05, y0, y0 + 2.44, 6.15 + k * 2.62, 6.15 + k * 2.62 + 2.55, boxes[rng.integers(len(boxes))], root, 0.05)
+                sx, sy = rng.normal(0, 0.05), rng.normal(0, 0.03)  # nobody lands a box dead square
+                z0 = 6.15 + k * 2.62
+                cube(x0 + sx, x0 + sx + 6.05, y0 + sy, y0 + sy + 2.44, z0, z0 + 2.55, boxes[rng.integers(len(boxes))], root, 0.05)
     # accommodation aft
     cube(-41, -27.5, -6.8, 6.8, 4.6, 8.2, white, root, 0.08)
     cube(-39.5, -28, -6.0, 6.0, 8.2, 19.4, white, root, 0.08)
@@ -366,8 +684,8 @@ def cargo_ship(lights=0.0, seed=5):
             tube([(-39.6, y, z + 0.6), (-27.9, y, z + 0.6)], 0.035, white, root)
             tube([(-39.6, y, z + 0.3), (-27.9, y, z + 0.3)], 0.025, white, root)
     # funnel, mast, scanners, satellite domes, lifeboat
-    cube(-45, -41.6, -2.4, 2.4, 5, 17.6, navy, root, 0.35)
-    cube(-45.05, -41.55, -2.45, 2.45, 13.4, 15.2, white, root, 0.35)
+    cube(-45, -41.6, -2.4, 2.4, 5, 17.6, funnel, root, 0.35)
+    cube(-45.05, -41.55, -2.45, 2.45, 13.4, 15.2, band, root, 0.35)
     cube(-44.6, -42, -1.8, 1.8, 17.6, 18.5, dark, root, 0.2)
     cylinder(-33.5, 0, 22.7, 31.5, 0.42, 0.20, white, root)
     for z, w in ((26.0, 2.5), (28.4, 1.8)):
@@ -391,6 +709,7 @@ def cargo_ship(lights=0.0, seed=5):
             tube([(x, y * s, z + up) for x, y, z in edge], 0.035, white, root)
         for x, y, z in edge:
             tube([(x, y * s, z), (x, y * s, z + 1.0)], 0.03, white, root)
+    fittings(root, rng, white=white, dark=dark, iron=iron, galv=galv, rope=rope, hole=hole, orange=orange)
     if lights:
         for p, c in (((-33.5, 0, 31.7), (1, 0.95, 0.85)), ((40.5, 0, 17.1), (1, 0.95, 0.85)), ((-33, -8.5, 20.4), (0.1, 1.0, 0.25))):
             ball(*p, 0.30, paint('nav', c, emit=lights * 40, wear=0), root)
@@ -556,6 +875,7 @@ def stage(kind, size=SIZE, samples=40, scale=1.0, threads=0, sea=None):
     me.polygons.foreach_set('use_smooth', np.ones(len(faces), bool))
     me.attributes.new('foam', 'FLOAT', 'POINT')
     me.attributes.new('crest', 'FLOAT', 'POINT')
+    me.attributes.new('drift', 'FLOAT_VECTOR', 'POINT')
     me.update()
     wet = water()
     me.materials.append(wet)
@@ -570,17 +890,105 @@ def stage(kind, size=SIZE, samples=40, scale=1.0, threads=0, sea=None):
     return s, k, sea, me, wet, wrap, X, Y
 
 
-def pour(me, wet, sea, wrap, X, Y, t):
+def pour(me, wet, sea, wrap, X, Y, t, caps=False):
     z, dx, dy, j = sea.at(t)
-    co = np.stack([X + wrap(dx), Y + wrap(dy), wrap(z)], -1).astype(np.float32)
+    foam = wrap(sea.foam(t)) if caps else np.clip((0.74 - wrap(j)) * 1.6, 0, 0.9)
+    thick = 0.36 * foam ** 1.5 if caps else 0  # a breaking crest stands up: seen from low down, flat foam is nothing
+    co = np.stack([X + wrap(dx), Y + wrap(dy), wrap(z) + thick], -1).astype(np.float32)
     me.vertices.foreach_set('co', co.ravel())
-    foam = np.clip((0.74 - wrap(j)) * 1.6, 0, 0.9)
+    me.attributes['drift'].data.foreach_set('vector', np.stack([wrap(dx), wrap(dy), wrap(z)], -1).astype(np.float32).ravel())
     me.attributes['foam'].data.foreach_set('value', foam.astype(np.float32).ravel())
     me.attributes['crest'].data.foreach_set('value', np.clip((wrap(z) - 0.2) / 4.6, 0, 1).astype(np.float32).ravel())
     me.update()
     a = 2 * math.pi * t / SECONDS
     wet.node_tree.nodes['ripple'].inputs['W'].default_value = 1.6 * math.sin(a)
+    wet.node_tree.nodes['clock'].outputs[0].default_value = t
     return z
+
+
+class BowWave:
+    """The water she shoulders aside: a white ridge from the stem aft, tumbling as it goes."""
+    TURN = math.radians(-7)
+
+    def __init__(self):
+        self.x = np.linspace(47.5, -47, 240)
+        self.u = np.linspace(0, 1, 12)
+        nx, nu = len(self.x), len(self.u)
+        faces = [(i * nu + j, (i + 1) * nu + j, (i + 1) * nu + j + 1, i * nu + j + 1) for i in range(nx - 1) for j in range(nu - 1)]
+        mat = bpy.data.materials.new('spray')
+        mat.use_nodes = True
+        n, l = nodes(mat)
+        self.sides = []
+        for s in (-1, 1):
+            o = add_mesh('spray', np.zeros((nx * nu, 3)), faces, mat, smooth=True)
+            o.data.attributes.new('white', 'FLOAT', 'POINT')
+            o.rotation_euler[2] = self.TURN
+            self.sides.append((s, o))
+        b = n['Principled BSDF']
+        b.inputs['Base Color'].default_value = (0.80, 0.85, 0.87, 1)
+        b.inputs['Roughness'].default_value = 0.9
+        a = n.new('ShaderNodeAttribute')
+        a.attribute_name = 'white'
+        # torn into froth, by a pattern that streams aft like the one in the wake
+        self.clock = n.new('ShaderNodeValue')
+        co = n.new('ShaderNodeTexCoord')
+
+        def calc(op, *v):
+            q = n.new('ShaderNodeMath')
+            q.operation = op
+            for i, w in enumerate(v):
+                if isinstance(w, (int, float)):
+                    q.inputs[i].default_value = w
+                else:
+                    l.new(w, q.inputs[i])
+            return q.outputs[0]
+        froth = []
+        for shift in (0.0, 0.5):
+            phase = calc('FRACT', calc('ADD', calc('DIVIDE', self.clock.outputs[0], 5.0), shift))
+            move = n.new('ShaderNodeCombineXYZ')
+            l.new(calc('MULTIPLY_ADD', phase, 25.0, shift * 90), move.inputs[0])
+            slid = n.new('ShaderNodeVectorMath')
+            l.new(co.outputs['Object'], slid.inputs[0])
+            l.new(move.outputs[0], slid.inputs[1])
+            tex = n.new('ShaderNodeTexNoise')
+            tex.inputs['Scale'].default_value, tex.inputs['Detail'].default_value, tex.inputs['Roughness'].default_value = 1.1, 6, 0.7
+            l.new(slid.outputs[0], tex.inputs['Vector'])
+            froth.append(calc('MULTIPLY', tex.outputs['Fac'], calc('SUBTRACT', 1.0, calc('ABSOLUTE', calc('MULTIPLY_ADD', phase, 2.0, -1.0)))))
+        torn = n.new('ShaderNodeMapRange')
+        torn.inputs['From Min'].default_value, torn.inputs['From Max'].default_value = 0.78, 1.12
+        l.new(calc('ADD', calc('ADD', froth[0], froth[1]), calc('MULTIPLY', a.outputs['Fac'], 0.62)), torn.inputs['Value'])
+        l.new(calc('MULTIPLY', torn.outputs[0], calc('MINIMUM', calc('MULTIPLY', a.outputs['Fac'], 4.0), 1.0)), b.inputs['Alpha'])
+        rng = np.random.default_rng(3)
+        # ripples that run aft; each comes round a whole number of times in the film
+        self.waves = [(rng.uniform(0.3, 2.0), rng.uniform(-2.5, 2.5), rng.uniform(0, 6.28)) for _ in range(26)]
+
+    def tumble(self, x, v, t):
+        base = 2 * math.pi / SECONDS
+        out = 0
+        for k, kv, p in self.waves:
+            out = out + np.sin(k * x + kv * v + round(k * 5.0 / base) * base * t + p)
+        return out / math.sqrt(len(self.waves) / 2)
+
+    def pour(self, sea, z, dx, dy, t):
+        self.clock.outputs[0].default_value = t
+        c, q = math.cos(self.TURN), math.sin(self.TURN)
+        x, u = np.meshgrid(self.x, self.u, indexing='ij')
+        aft = 47.5 - x
+        for s, o in self.sides:
+            half = np.array([hull_half(v, 0.0) for v in self.x])[:, None]
+            wide = 0.7 + 3.0 * (1 - np.exp(-aft / 14))
+            y = half - 0.25 + u * wide
+            wx, wy = x * c - y * s * q, x * q + y * s * c
+            i, j = [np.round((w + TILE / 2) / (TILE / N)).astype(int) % N for w in (wx, wy)]
+            i, j = [np.round((w - d[i, j] + TILE / 2) / (TILE / N)).astype(int) % N for w, d in ((wx, dx), (wy, dy))]
+            rough = self.tumble(x, u * wide * 0.5 + s, t)
+            high = (0.30 + 1.05 * np.exp(-((aft - 9) / 8) ** 2) + 0.35 * np.exp(-aft / 40)) * np.clip((aft - 1) / 7, 0, 1)
+            shape = np.sin(np.pi * np.clip(0.30 + 0.70 * u, 0, 1)) ** 1.2
+            up = z[i, j] - 0.10 + shape * high * np.clip(0.75 + 0.20 * rough, 0.2, 1.4)
+            o.data.vertices.foreach_set('co', np.stack([x, y * s, up], -1).astype(np.float32).ravel())
+            much = np.clip(1.25 - aft / 75, 0.25, 1) * np.clip(shape * 1.6, 0, 1) + 0.38 * self.tumble(x * 1.9 + 4, u * wide + s * 2, t) - 0.12
+            o.data.attributes['white'].data.foreach_set('value', np.clip(much * np.clip((aft - 0.5) / 4, 0, 1), 0, 1).astype(np.float32).ravel())
+            o.data.update()
 
 
 def camera(s, loc, look, lens=None, fov=None):
@@ -599,16 +1007,20 @@ def camera(s, loc, look, lens=None, fov=None):
     return o
 
 
-def film(kind, folder, first=0, last=None, scale=1.0, samples=28, threads=0, name='{:03d}.png', step=1):
-    s, k, sea, me, wet, wrap, X, Y = stage(kind, samples=samples, scale=scale, threads=threads)
+def film(kind, folder, first=0, last=None, scale=1.0, samples=12, threads=0, name='{:03d}.png', step=1):
+    # a fresh breeze: enough wind for the crests to break
+    sea = Sea(wind=9.5, swell=1.25, height=0.52, chop=1.12)
+    s, k, sea, me, wet, wrap, X, Y = stage(kind, samples=samples, scale=scale, threads=threads, sea=sea)
     ship = cargo_ship(k['lamps'])
     ship.rotation_mode = 'XYZ'
+    bow = BowWave()
     camera(s, (-58, -290, 11), (-58, 0, 9.5), fov=56)
     last = SECONDS * FPS if last is None else last
     for f in range(first, last, step):
         if last - first > 1 and os.path.exists(f'{folder}/{name.format(f)}'):
             continue  # a film can be stopped and taken up again
-        z = pour(me, wet, sea, wrap, X, Y, f / FPS)
+        z = pour(me, wet, sea, wrap, X, Y, f / FPS, caps=True)
+        bow.pour(sea, *sea.at(f / FPS)[:3], f / FPS)
         up, pitch, roll = sea.ride(z)
         ship.location = (0, 0, up * 1.25)
         ship.rotation_euler = (math.radians(roll * 0.6), math.radians(-pitch * 0.62), math.radians(-7))
