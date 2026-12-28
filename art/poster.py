@@ -143,10 +143,10 @@ def poster_plate(sky):
             x, y = r.uniform(600, W), r.uniform(8, horizon - 40)
             if math.hypot(x - CX, y - CY) > 246:
                 sh.flat(star(x, y, r.choice([2.6, 4.2])), CREAM)
-    # patrol planes, wing to wing
-    for i, (x, y) in enumerate(((700, 54), (744, 34), (744, 78), (788, 14), (788, 98))):
+    # patrol planes, wing to wing, on the side the words never reach
+    for x, y in ((1326, 58), (1364, 40), (1364, 80), (1402, 22), (1402, 98)):
         col = CREAM if sky in ('dusk', 'night') else NAVY
-        with sh.at(x, y, 0.62, -9):
+        with sh.at(x, y, 0.50, -9):
             sh.flat(P(34, 0, 12, -4, 4, -26, -6, -26, 0, -4, -18, -3, -24, -11, -30, -11, -27, 0, -30, 11, -24, 11, -18, 3, 0, 4, -6, 26, 4, 26, 12, 4), col)
             sh.flat(P(-34, -1.2, -120, -0.4, -120, 0.4, -34, 1.2), col, alpha=0.7)
     # the shore: works, masts and a second scanner
