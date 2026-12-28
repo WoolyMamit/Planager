@@ -144,36 +144,96 @@ def sun_face(sh, x, y, r, moon=False):
     sh.shape(smooth(P(x - r * 0.26, y + r * 0.46, x, y + r * 0.41, x + r * 0.26, y + r * 0.46, x, y + r * 0.58), True, 5), VERMILION, 0.8)
 
 
-def town(sh, x, y, k=1.0, lit=False):
-    """A walled harbor town on its rock."""
+# ---------- the castle ----------
+
+STONE, SHADOW = '#f3ebd6', '#a8977c'
+
+
+def tower(sh, x, w, base, top, roof, color, windows=()):
+    """A round tower: plain wall, one ledge, a tall roof with a gilt foot and tip. windows: their sills."""
+    h = w / 2
+    body_ = np.array([[x - h, base], [x - h, top], [x + h, top], [x + h, base]])
+    sh.wash(body_, STONE, edge=0)
+    with sh.inside(body_):
+        for s in (-1, 1):  # light down the middle, shade at both edges
+            sh.wash(np.array([[x + s * (h + 4), base + 4], [x + s * (h + 4), top - 4], [x + s * h * 0.55, top - 4], [x + s * h * 0.55, base + 4]]), SHADOW, glaze=True, alpha=0.6, soft=w * 0.09)
+    sh.ink(body_, 1.0, closed=True)
+    out = h + 2.6
+    sh.shape(np.array([[x - out, top - 5], [x + out, top - 5], [x + out, top + 1.5], [x - out, top + 1.5]]), STONE, 0.95, edge=0)
+    foot, half = top - 7.5, h * 1.02
+    t = np.linspace(0, 1, 18)
+    side = half * (1 - t) * (1 - 0.18 * np.sin(math.pi * t)) + 0.3
+    yy = foot - roof * t
+    cone = np.vstack([np.column_stack([x - side, yy]), np.column_stack([x + side, yy])[::-1]])
+    sh.wash(cone, color, edge=0)
+    with sh.inside(cone):
+        for s in (-1, 1):
+            sh.wash(np.vstack([np.column_stack([x + s * side * 0.40, yy]), np.column_stack([x + s * (side + 5), yy])[::-1]]), mix(color, '#1a1420', 0.45), glaze=True, alpha=0.5, soft=w * 0.06)
+    sh.ink(cone, 1.0, closed=True)
+    sh.shape(np.array([[x - half - 0.8, foot - 1.2], [x + half + 0.8, foot - 1.2], [x + half + 0.8, foot + 1.6], [x - half - 0.8, foot + 1.6]]), GOLD, 0.7)
+    sh.shape(np.array([[x - 1.1, foot - roof + 1], [x, foot - roof - 9], [x + 1.1, foot - roof + 1]]), GOLD, 0.6)
+    sh.shape(ellipse(x, foot - roof - 1.4, 2.1, n=18), GOLD, 0.7)
+    for sill, glass in windows:
+        sh.shape(pointed(x, w * 0.24, w * 0.24 + 6, sill), glass, 0.8, edge=0)
+
+
+def pointed(x, w, h, base):
+    """The outline of a Gothic arch."""
+    t = np.linspace(0, 1, 10)
+    left = np.column_stack([-w / 2 * np.cos(t * math.pi / 2) ** 0.75, base - h + w * 0.8 * (1 - np.sin(t * math.pi / 2))])
+    right = left[::-1] * [-1, 1]
+    return np.vstack([[[-w / 2, base]], left, right[1:], [[w / 2, base]]]) + [x, 0]
+
+
+def castle(sh, x, y, k=1.0, lit=False, roofs=(VERMILION, LAPIS)):
+    """A castle on its rock, 260 wide and 205 high, standing on y=0. One half is drawn and mirrored."""
+    glass = '#f6cf6e' if lit else '#3b2c22'
+    main, second = roofs
     with sh.at(x, y, k):
-        rock = smooth(P(-128, 10, -112, -8, -88, -14, -74, -30, -44, -34, -20, -44, 26, -46, 58, -38, 82, -26, 108, -22, 132, 0, 150, 10), n=8)
-        sh.shape(rock, LEAF, 1.1, to='#a9884e', angle=90)
-        r = np.random.default_rng(5)
-        for _ in range(11):
-            bx = r.uniform(-90, 110)
-            by = np.interp(bx, rock[:, 0], rock[:, 1]) + r.uniform(8, 18)
-            sh.ink(smooth(P(bx - 7, by + 3, bx - 3, by - 3, bx + 2, by, bx + 6, by - 4, bx + 9, by + 3), n=5), 0.8)
-        wall = np.array([[-52, -30], [-52, -58], [66, -58], [66, -30]])
-        sh.shape(wall, '#ecdcb8', 1.0, to='#cbb288', angle=0)
-        for i in range(12):
-            cube = np.array([[-52 + i * 10, -58], [-52 + i * 10, -63], [-46.5 + i * 10, -63], [-46.5 + i * 10, -58]])
-            sh.shape(cube, '#ecdcb8', 0.8)
-        for by in (-51, -44, -37):
-            for bx in range(-50 + (by % 2) * 5, 62, 11):
-                sh.ink([(bx, by), (bx + 7, by)], 0.5, alpha=0.55)
-        win = '#f4cd74' if lit else '#3a2a1c'
-        for tx, w, top, roof, col in ((-52, 18, -88, 20, VERMILION), (-20, 14, -100, 26, LAPIS), (8, 24, -118, 32, VERMILION), (40, 14, -94, 22, LAPIS), (66, 18, -84, 19, VERMILION)):
-            sh.shape(np.array([[tx - w / 2, -40], [tx - w / 2, top], [tx + w / 2, top], [tx + w / 2, -40]]), '#f3e6c8', 1.0, to='#c9b087', angle=0)
-            sh.shape(np.array([[tx - w / 2 - 2.5, top], [tx, top - roof], [tx + w / 2 + 2.5, top]]), col, 1.0)
-            for q in (0.35, 0.68):
-                sh.ink([(tx - w / 2 * (1 - q) - 1, top - roof * q), (tx + w / 2 * (1 - q) + 1, top - roof * q)], 0.5, color='#f7efdc', alpha=0.7)
-            sh.ink([(tx, top - roof), (tx, top - roof - 9)], 0.9)
-            sh.shape(P(tx, top - roof - 9, tx + 9, top - roof - 6.5, tx, top - roof - 4), GOLD, 0.6)
-            for wy in range(int(top) + 9, -62, 15):
-                sh.shape(smooth(P(tx - 2, wy + 6, tx - 2, wy, tx, wy - 2.4, tx + 2, wy, tx + 2, wy + 6), True, 3), win, 0.6)
-        gate = np.vstack([smooth(P(-6, -30, -6, -43, 1, -50, 8, -43, 8, -30), n=5)])
-        sh.shape(gate, '#4a2d1a', 0.9)
+        def both(draw):
+            for flip in (False, True):
+                with sh.at(flip=flip):
+                    draw()
+        both(lambda: tower(sh, 36, 17, -60, -112, 40, second, [(-90, glass)]))
+        tower(sh, 0, 36, -60, -132, 52, main, [(-104, glass)])
+        wall = np.array([[-86, -18], [-86, -64], [86, -64], [86, -18]])
+        sh.shape(wall, STONE, 1.0, to='#dccdae', angle=90, edge=0)
+        both(lambda: [sh.shape(np.array([[q - 4.4, -66], [q - 4.4, -73.5], [q + 4.4, -73.5], [q + 4.4, -66]]), STONE, 0.9, edge=0) for q in (29, 46, 63)])
+        sh.shape(np.array([[-87, -68], [87, -68], [87, -61], [-87, -61]]), STONE, 0.95, edge=0)
+        both(lambda: tower(sh, 86, 25, -18, -98, 46, main, [(-72, glass)]))
+        # the gate, with a compass star over it
+        sh.shape(np.array([[-19, -18], [-19, -78], [19, -78], [19, -18]]), STONE, 1.0, edge=0)
+        for c in (-1, 0, 1):
+            sh.shape(np.array([[c * 15 - 4.4, -80], [c * 15 - 4.4, -88], [c * 15 + 4.4, -88], [c * 15 + 4.4, -80]]), STONE, 0.9, edge=0)
+        sh.shape(np.array([[-21, -82.5], [21, -82.5], [21, -76], [-21, -76]]), STONE, 0.95, edge=0)
+        sh.shape(pointed(0, 19, 31, -18), '#4a2d1a', 1.0, edge=0)
+        with sh.inside(pointed(0, 19, 31, -18)):
+            for q in (-4.8, 0, 4.8):
+                sh.ink([(q, -52), (q, -31)], 1.0, color='#c99a3a', taper=(1, 1))
+            for q in (-42, -36):
+                sh.ink([(-11, q), (11, q)], 1.0, color='#c99a3a', taper=(1, 1))
+        for a in range(0, 360, 90):
+            sh.shape(move(np.array([[0, 0], [1.9, -2.1], [0, -8.4], [-1.9, -2.1]]), 0, -62, 1, a), GOLD, 0.6)
+        # a green hill on three plain crags a side, and the road to the water
+        right = smooth(P(0, -18, 50, -18.5, 96, -17, 116, -9, 128, 6), n=9)
+        hill = np.vstack([(right * [-1, 1])[::-1], right[1:], [[128, 14], [-128, 14]]])
+        sh.wash(hill, LEAF, to='#9c9a5c', angle=90, edge=0)
+        sh.ink(hill[:len(right) * 2 - 1], 1.0, taper=(1, 1))
+
+        def crags():
+            for cx, cw, ch, lean in ((118, 30, 13, -3), (91, 34, 19, 3), (61, 32, 15, -2), (34, 30, 17, 2)):
+                l, r, top = cx - cw / 2, cx + cw / 2, 14 - ch
+                face = np.array([[l, 15], [l + 3, top + ch * 0.36], [cx + lean, top], [r - 3, top + ch * 0.42], [r, 15]])
+                sh.wash(face, '#d8c69c', to='#a8946c', angle=90, edge=0)
+                sh.wash(np.array([[cx + lean, top], [cx + lean + 2, 15], [r, 15], [r - 3, top + ch * 0.42]]), '#8d7a58', edge=0)
+                sh.ink(face, 0.95, taper=(1, 1))
+        both(crags)
+        sh.shape(np.array([[-9.5, -18], [9.5, -18], [16, 15], [-16, 15]]), '#ead9b0', 0.95, edge=0)
+        sh.ink([(0, -199), (0, -214)], 1.0, taper=(1, 1))
+        t = np.linspace(0, 1, 26)
+        mid = np.column_stack([t * 26, -210 + np.sin(t * 6.4) * 1.6 * t])
+        flag = ribbon(mid, 3.6 * (1 - 0.7 * t))
+        sh.shape(np.vstack([flag[:26], [mid[-5]], flag[26:]]), main, 0.9, edge=0)
 
 
 def serpent(sh, x, y, k=1.0, color=LEAF, belly=GOLD, fin=VERMILION):

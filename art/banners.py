@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 from engrave import Engraving, cumulus
-from illuminate import (AZURE, GOLD, LAPIS, LEAF, ROSE, VELLUM, VERMILION, Illumination, nebuly, rinceaux, serpent, sun_face, town)
+from illuminate import (AZURE, GOLD, LAPIS, LEAF, ROSE, VELLUM, VERMILION, Illumination, nebuly, rinceaux, serpent, sun_face, castle)
 from paint import P, Sheet, ellipse, hexrgb, mix, normals, resample, ribbon, smooth, spiral
 from ships import SHIPS
 
@@ -207,16 +207,17 @@ def book_plate(sky):
     else:
         for i, y in enumerate((22, 66, 110)):
             rinceaux(sh, -20 + i * 19, W + 30, y, 16, seed=i + 3)
-    pos = {'dawn': (1160, 176, 25), 'day': (1190, 64, 34), 'dusk': (1180, 184, 27), 'night': (1190, 66, 28)}[sky]
+    pos = {'dawn': (1160, 176, 25), 'day': (1174, 60, 32), 'dusk': (1180, 184, 27), 'night': (1190, 66, 28)}[sky]
     sun_face(sh, *pos, moon=sky == 'night')
-    for cx, cy, w, k in ((640, 62, 200, 3), (1000, 44, 130, 2), (1370, 104, 190, 3)):
+    for cx, cy, w, k in ((640, 62, 200, 3), (1000, 44, 130, 2)):
         nebuly(sh, cx, cy, w, k, dusk={'day': 0, 'dawn': 0.25, 'dusk': 0.5, 'night': 0.85}[sky])
     # far sea, and what is on it
     sh.wash(np.array([[-10, horizon], [W + 10, horizon], [W + 10, H + 9], [-10, H + 9]]), {'night': '#1d3f6e', 'dusk': '#4f6f8c'}.get(sky, '#5d95ac'), edge=0)
     for i in range(3):
         xs = np.linspace(-5, W + 5, 400)
         sh.ink(np.column_stack([xs, horizon + 5 + i * 7 + 1.8 * np.sin(xs / 7 + i * 2)]), 0.9, color='#e9efe6', alpha=0.7, taper=(1, 1))
-    town(sh, 1322, horizon + 3, lit=sky in ('dusk', 'night'))
+    # roofs that stand out against each sky
+    castle(sh, 1326, horizon + 4, 0.80, lit=sky in ('dusk', 'night'), roofs={'day': (VERMILION, LAPIS), 'night': (VERMILION, AZURE)}.get(sky, (LAPIS, VERMILION)))
     serpent(sh, 752, horizon + 8, 0.92)
     return sh
 

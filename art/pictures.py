@@ -11,7 +11,7 @@ import numpy as np
 
 import banners as B
 from engrave import Engraving, cumulus
-from illuminate import GOLD, LAPIS, ROSE, VELLUM, VERMILION, Illumination, nebuly, rinceaux, sun_face, town
+from illuminate import AZURE, GOLD, LAPIS, ROSE, VELLUM, VERMILION, Illumination, nebuly, rinceaux, sun_face, castle
 from paint import P, Sheet, ellipse, hexrgb, mix, move, normals, resample, ribbon, smooth, spiral
 from poster import CREAM, MUSTARD, NAVY, RED, TEAL, Poster, rays, star
 from sealife import anemone, bubbles, coral, fish, kelp, pebbles, scallop, snail
@@ -399,11 +399,11 @@ def great_wave(sh, st):
 def harbor(sh, st):
     kind = 'night' if st in ('story', 'poster', 'book') else 'dusk'
     line = 150
-    sky(sh, st, line, kind, (336, 40), ((120, 40, 110),) if st in ('story', 'print', 'book') else ())
+    sky(sh, st, line, kind, (336, 40), {'story': ((120, 40, 110),), 'print': ((120, 40, 110),), 'book': ((58, 46, 86),)}.get(st, ()))
     r = np.random.default_rng(7)
     lit = '#f4cd74'
     if st == 'book':
-        town(sh, 200, line + 3, 1.18, lit=True)
+        castle(sh, 200, line + 3, 0.70, lit=True, roofs=(VERMILION, AZURE))
     else:
         sh.shape(np.vstack([smooth(P(-12, 112, 50, 86, 120, 98, 190, 72, 270, 94, 340, 80, 412, 104), n=8), [[412, line + 8], [-12, line + 8]]]), '#5f7484' if kind == 'night' else '#a08a7a', 0.9)
         x = -8
