@@ -339,7 +339,7 @@ export function onActions(root, handlers) {
 /** Applies the theme and screen effects from settings.appearance. */
 export function applyAppearance(appearance = {}) {
   const root = document.documentElement;
-  root.dataset.theme = appearance.theme || 'tallship';
+  root.dataset.theme = appearance.theme || 'steamship';
   root.dataset.effects = appearance.effects === false ? 'off' : 'on';
   // The desktop window paints this behind the page while it is being resized.
   document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue('--bg').trim();

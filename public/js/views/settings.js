@@ -6,7 +6,7 @@
 import { api } from '../api.js';
 import { openAssistant } from '../assistant.js';
 import { openBannerPicker } from '../pictures.js';
-import { ERAS, seaScene, SKIES } from '../sea.js';
+import { ERAS, seaCard, SKIES } from '../sea.js';
 import {
   applyAppearance, fmtDate, fmtTime, html, onActions, openDialog, option, plural, raw, toast, toastError,
 } from '../ui.js';
@@ -56,9 +56,8 @@ function claudeCodeStatus(st) {
 
 const noMd = (s) => s.replace(/\.md$/i, '');
 
-function bannerLabel(ref, era) {
+function bannerLabel(ref) {
   if (ref.startsWith('file:')) return 'your own image';
-  if (era === 'radar') return 'the radar scope';
   const sky = ref.slice(4);
   return SKIES.includes(sky) ? `the sea, always at ${sky === 'day' ? 'midday' : sky}` : 'the sea, at the time of day outside';
 }
@@ -170,17 +169,17 @@ export async function render(root, { rerender, reloadSettings }) {
     <section class="card" data-section="appearance">
       <header class="card-head"><h2>Appearance</h2></header>
       <div class="theme-picks" role="radiogroup" aria-label="Theme: an era of maritime technology">
-        ${ERAS.map(({ id, name, when: era, tech }) => html`
+        ${ERAS.map(({ id, name, when: era, art }) => html`
           <label class="theme-pick ${look.theme === id ? 'selected' : ''}">
             <input type="radio" name="theme" value="${id}" ${look.theme === id ? raw('checked') : ''} />
-            <span class="theme-scene">${raw(seaScene({ era: id, sky: id === 'satellite' ? 'day' : 'dusk', seed: 5 }))}</span>
+            <span class="theme-scene">${raw(seaCard(id, id === 'radar' ? 'dusk' : 'day'))}</span>
             <span class="theme-name">${name}, ${era}</span>
-            <span class="theme-when">${tech}</span>
+            <span class="theme-when">${art}</span>
           </label>`)}
       </div>
       <label class="check"><input type="checkbox" name="effects" ${look.effects ? raw('checked') : ''} /> Moving sea <small class="muted">(the ship rides the waves on Overview)</small></label>
       <div class="row gap-s wrap settings-banner">
-        <span class="muted small">Overview picture: ${bannerLabel(look.banner, look.theme)}</span>
+        <span class="muted small">Overview picture: ${bannerLabel(look.banner)}</span>
         <button class="btn btn-small" type="button" data-action="banner">Change picture</button>
       </div>
     </section>

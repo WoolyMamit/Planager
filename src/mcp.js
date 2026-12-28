@@ -425,7 +425,7 @@ tool(
     title: 'Add recurring event',
     description:
       'Blocks out time that repeats, when the user asks. freq daily, weekly (give weekdays) or monthly (give month_day, or month_week 1-4/-1 ' +
-      'plus month_weekday for "the last Friday"). interval 2 means every other day/week/month. Times are HH:MM on the same day.',
+      'plus month_weekday for "the last Friday"). interval 2 means every other day/week/month. Times are HH:MM. An end before the start is the next morning.',
     inputSchema: {
       title: z.string(),
       freq: z.enum(['daily', 'weekly', 'monthly']),

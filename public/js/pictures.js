@@ -4,7 +4,7 @@
 
 import { api } from './api.js';
 import { autoPreset, drawPreset, PRESETS } from './art.js';
-import { seaScene, SKIES, skyFor } from './sea.js';
+import { seaCard, SKIES, skyFor } from './sea.js';
 import { html, openDialog, raw, toast } from './ui.js';
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
@@ -18,21 +18,21 @@ const ownOption = (ref, checked) => html`
   </label>`;
 
 /**
- * choices: [value, label, svg markup]. current: the stored reference.
+ * choices: [value, label, markup of the picture]. current: the stored reference.
  * save(ref) stores the choice and may throw to keep the dialog open.
  */
-function openPicker({ title, choices, current, wideArt = false, save }) {
+function openPicker({ title, choices, current, save }) {
   const known = choices.some(([v]) => v === current);
   openDialog({
     title,
     wide: true,
     submitLabel: 'Use this picture',
     body: html`
-      <div class="pic-grid ${wideArt ? 'pic-grid-wide' : ''}" role="radiogroup" aria-label="Pictures">
+      <div class="pic-grid" role="radiogroup" aria-label="Pictures">
         ${choices.map(([value, label, art]) => html`
           <label class="pic-option">
             <input type="radio" name="pic" value="${value}" ${value === current || (!known && !current.startsWith('file:') && value === '') ? raw('checked') : ''} />
-            <span class="${wideArt ? 'theme-scene' : 'art'}">${raw(art)}</span>
+            <span class="art">${raw(art)}</span>
             <span class="pic-name">${label}</span>
           </label>`)}
         ${current.startsWith('file:') ? ownOption(current, true) : ''}
@@ -85,8 +85,8 @@ export function openProjectPicker(project, onSaved) {
   const seed = project.id;
   const auto = autoPreset(seed);
   const choices = [
-    ['', 'Automatic', drawPreset(auto, seed)],
-    ...PRESETS.filter(([id]) => id !== auto).map(([id, label]) => [`art:${id}`, label, drawPreset(id, seed)]),
+    ['', 'Automatic', drawPreset(auto)],
+    ...PRESETS.filter(([id]) => id !== auto).map(([id, label]) => [`art:${id}`, label, drawPreset(id)]),
   ];
   openPicker({
     title: `Picture for ${project.title}`,
@@ -102,18 +102,13 @@ export function openProjectPicker(project, onSaved) {
 
 /** The Overview banner. era: the theme, for its ship. onSaved runs after settings are updated. */
 export function openBannerPicker(current, era, onSaved) {
-  const scene = (sky) => seaScene({ era, sky, seed: 3 });
   openPicker({
     title: 'Overview picture',
-    // A radar scope shows no sky, so there is nothing to choose between.
-    choices: era === 'radar'
-      ? [['', 'Radar scope', scene('night')]]
-      : [
-        ['', 'Follows the time of day', scene(skyFor(new Date().getHours()))],
-        ...SKIES.map((id) => [`art:${id}`, `Always ${id}`, scene(id)]),
-      ],
-    current: era === 'radar' && !current?.startsWith('file:') ? '' : current ?? '',
-    wideArt: true,
+    choices: [
+      ['', 'Follows the time of day', seaCard(era, skyFor(new Date().getHours()))],
+      ...SKIES.map((id) => [`art:${id}`, `Always ${id}`, seaCard(era, id)]),
+    ],
+    current: current ?? '',
     save: async (banner) => {
       await api.patch('/api/settings', { appearance: { banner } });
       toast('Picture changed');

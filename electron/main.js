@@ -193,7 +193,7 @@ function createWindow() {
     minHeight: 520,
     title: app.getName(),
     icon: ICON,
-    backgroundColor: '#07111f',
+    backgroundColor: '#e9e0c8',
     autoHideMenuBar: process.platform !== 'darwin',
     show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },

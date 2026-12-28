@@ -43,7 +43,8 @@ function normalize(input, existing) {
   out.interval = int(merged.interval ?? 1, 'interval', { min: 1, max: 52 });
   const start = parseClock(merged.start_time, 'start_time');
   const end = parseClock(merged.end_time, 'end_time');
-  if (end <= start) throw new UserError('end_time must be after start_time (events that cross midnight are not supported, split them in two)');
+  // An end before the start means the next morning.
+  if (end === start) throw new UserError('end_time is the same as start_time');
   out.start_time = String(merged.start_time).trim().padStart(5, '0');
   out.end_time = String(merged.end_time).trim().padStart(5, '0');
   out.start_date = parseDate(merged.start_date, 'start_date');
@@ -150,13 +151,18 @@ export function occursOn(r, day) {
   return r.month_week === -1 ? last : n === r.month_week;
 }
 
-/** Every occurrence on days [from, to], shaped like calendar blocks. */
+/**
+ * Every occurrence that touches days [from, to], shaped like calendar blocks.
+ * One that ran past midnight into the first day counts, under the date it began.
+ */
 export function occurrences(db, from, to, { rules } = {}) {
   const list = rules ?? listRecurring(db);
   if (!list.length) return [];
   const out = [];
-  for (const day of eachDay(from, to)) {
+  for (const day of eachDay(addDays(from, -1), to)) {
     for (const r of list) {
+      const overnight = r.end_time < r.start_time;
+      if (day < from && !(overnight && r.end_time > '00:00')) continue;
       if (!occursOn(r, day)) continue;
       out.push({
         id: `r${r.id}-${day}`,
@@ -164,11 +170,11 @@ export function occurrences(db, from, to, { rules } = {}) {
         kind: 'recurring',
         title: r.title,
         start: `${day}T${r.start_time}`,
-        end: `${day}T${r.end_time}`,
+        end: `${overnight ? addDays(day, 1) : day}T${r.end_time}`,
         date: day,
         notes: r.notes,
         summary: r.summary,
-        minutes: parseClock(r.end_time) - parseClock(r.start_time),
+        minutes: parseClock(r.end_time) - parseClock(r.start_time) + (overnight ? 1440 : 0),
       });
     }
   }

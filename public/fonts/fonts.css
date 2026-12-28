@@ -4,13 +4,6 @@
    Alegreya: longer prose (descriptions, plans, Claude's replies) and big
    figures, where Marcellus SC would turn "0h" into "OH". */
 @font-face {
-  font-family: 'Marcellus SC';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url(./marcellus-sc-latin-400-normal.woff2) format('woff2');
-}
-@font-face {
   font-family: 'Alegreya Sans';
   font-style: normal;
   font-weight: 400;
@@ -60,13 +53,15 @@
   src: url(./alegreya-latin-700-normal.woff2) format('woff2');
 }
 
-/* Marcellus has a round zero, so "CS 150" reads "CS 15O". Its numbers come from Alegreya. */
-@font-face { font-family: 'Marcellus Figures'; src: url('alegreya-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; unicode-range: U+0030-0039; size-adjust: 104%; }
-
-/* Titles for each maritime era. Only the one in use is ever loaded.
+/* Titles, one voice per maritime era. Only the one in use is ever loaded.
    size-adjust evens out their very different natural sizes. */
-@font-face { font-family: 'IM Fell English SC'; src: url('im-fell-english-sc-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; size-adjust: 106%; }
-@font-face { font-family: 'League Gothic'; src: url('league-gothic-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; size-adjust: 124%; }
-@font-face { font-family: 'Share Tech'; src: url('share-tech-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'B612'; src: url('b612-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; size-adjust: 88%; }
-@font-face { font-family: 'B612'; src: url('b612-latin-700-normal.woff2') format('woff2'); font-weight: 700; font-display: swap; size-adjust: 88%; }
+@font-face { font-family: 'Almendra'; src: url('almendra-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; size-adjust: 112%; }
+@font-face { font-family: 'Almendra'; src: url('almendra-latin-700-normal.woff2') format('woff2'); font-weight: 700; font-display: swap; size-adjust: 112%; }
+@font-face { font-family: 'Pinyon Script'; src: url('pinyon-script-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Libre Caslon Text'; src: url('libre-caslon-text-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; size-adjust: 90%; }
+@font-face { font-family: 'Federo'; src: url('federo-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; size-adjust: 104%; }
+@font-face { font-family: 'Anton'; src: url('anton-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; size-adjust: 92%; }
+@font-face { font-family: 'Inter'; src: url('inter-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url('inter-latin-500-normal.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url('inter-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url('inter-latin-700-normal.woff2') format('woff2'); font-weight: 700; font-display: swap; }

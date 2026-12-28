@@ -15,14 +15,13 @@ export const blockTitle = (b) => (b.kind === 'task' ? b.task_title || b.title : 
 
 /** Blocks and repeating events that touch `date`, in time order. */
 export function itemsOn(cal, date) {
-  const blocks = cal.blocks.filter((b) => {
+  return [...cal.blocks, ...cal.recurring].filter((b) => {
     const s = b.start.slice(0, 10);
     const e = b.end.slice(0, 10);
     if (s > date || e < date) return false;
     // An event ending at midnight does not spill into the next day.
     return !(e === date && s !== date && b.end.slice(11) === '00:00');
-  });
-  return [...blocks, ...cal.recurring.filter((o) => o.date === date)].sort((a, b) => a.start.localeCompare(b.start));
+  }).sort((a, b) => a.start.localeCompare(b.start));
 }
 
 export function sessionButtons(b) {

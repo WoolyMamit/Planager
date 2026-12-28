@@ -169,19 +169,19 @@ Clearing the folder field turns the map off. The notes stay where they are.
 
 A task belongs to one project at most. Pick the most specific one: a problem set goes under its course, not under a wider aim such as making the Dean's List. Track a wide aim like that as its own project with check-ins.
 
-<a id="eras"></a>**Eras.** The themes, oldest first:
+<a id="eras"></a>**Eras.** Each theme is an era of maritime technology, in the art of its own time:
 
-| Theme | Era | Look |
+| Theme | Era | Art |
 | --- | --- | --- |
-| **Caravel** | 1400s, magnetic compass and portolan chart | Light: ink on parchment |
-| **Tall Ship** (the default) | 1700s, sextant and chronometer | Dark: navy, brass and sailcloth |
-| **Steamship** | 1900s, iron, coal and the engine telegraph | Dark: black iron, copper and cream |
-| **Radar** | 1950s, cathode-ray scopes | Dark: green phosphor |
-| **Satellite** | Today, GPS and electronic charts | Light: a clean day chart |
+| **Caravel** | 1400s | An illuminated manuscript: gold leaf, lapis and vermilion on vellum. Light |
+| **Tall Ship** | 1700s | A copperplate engraving, tinted by hand. Light |
+| **Steamship** (the default) | 1900s | A storybook plate in ink and watercolor, cut open at the waterline. Light |
+| **Radar** | 1950s | A Cold War propaganda poster. Dark |
+| **Satellite** | Today | Realistic: a film of a cargo ship on a simulated sea. Dark |
 
 The sea keeps moving only while you can see it. It rests when the banner is scrolled out of sight, and 30 seconds after you switch to another window.
 
-**Pictures.** Every project and the Overview banner has one. By default each project gets built-in art (a lighthouse, a whale, a sea chart, a compass rose and others), and the banner shows your era's ship under a sky that follows the time of day. **Change picture** (on the banner, on a project's page, or in Settings for the banner) lets you pick another built-in picture or use your own PNG, JPEG, WebP or GIF up to 8 MB. Your images are copied into an `images` folder next to the database and deleted once nothing uses them.
+**Pictures.** Every project and the Overview banner has one. By default each project gets one of ten built-in pictures (a lighthouse, a whale, a sea chart, a compass and others) in the art of the era you use, and the banner shows your era's ship under a sky that follows the time of day. **Change picture** (on the banner, on a project's page, or in Settings for the banner) lets you pick another built-in picture or use your own PNG, JPEG, WebP or GIF up to 8 MB. Your images are copied into an `images` folder next to the database and deleted once nothing uses them.
 
 **Money**, one month at a time:
 
@@ -214,7 +214,7 @@ The calendar hides daily spending unless you tick **Show spending** under the mo
 ## Your data
 
 - Everything lives in `~/.compass/` (on Windows, `C:\Users\<you>\.compass\`): the database `compass.db`, task attachments in `files/` and your pictures in `images/`. If you used Planager, your data stays in `~/.planager/planager.db` and Compass keeps using it there (see below). Back up by copying the folder while Compass is stopped.
-- Compass also copies the database into `backups/` in that folder before every `npm run update` and before upgrading the database layout, keeping the newest 10. These copies hold the database only, not attachments or pictures. To restore one, quit Compass, delete `compass.db-wal` and `compass.db-shm` (or the `planager.db` ones) if they exist, then copy the backup over the database file.
+- Compass also copies the database into `backups/` in that folder before every `npm run update` and before upgrading the database layout, keeping the newest 10. `npm run update` also copies attachments and pictures into `backups/files/` and `backups/images/`, once each, and keeps every one that a kept backup still refers to. To restore a backup, quit Compass, delete `compass.db-wal` and `compass.db-shm` (or the `planager.db` ones) if they exist, copy the backup over the database file, then copy `backups/files/` and `backups/images/` back over `files/` and `images/`.
 - The app's server listens on 127.0.0.1 only. It rejects requests addressed to other host names and cross-site writes, so web pages you visit cannot read or change your planner.
 - The window cannot leave the app. Links to web pages open in your browser, links to map notes open in Obsidian, and an attachment opens in the app for its type (PDFs, images, text and office documents). Any other attachment, a script or a program for example, is shown in its folder instead of being run.
 - Attachments are served back as downloads (images inline) with a sandbox policy, so an uploaded HTML or SVG file cannot run script against the app. Pictures are checked by their first bytes, so only real PNG, JPEG, WebP and GIF files are stored, and they are served with the same sandbox.
@@ -285,7 +285,8 @@ src/mcp.js      tool server (MCP) that Claude Code uses in the Ask Claude panel
 electron/      the desktop app: window, links, attachments, start and quit
 src/assistant.js  runs Claude Code headless for the Ask Claude panel
 src/prompts.js  planning prompts shared by both routes
-public/        the UI (plain ES modules, no build step). public/js/sea.js, ships.js and art.js draw the banner, the ships and the project pictures as SVG. Fonts are Alegreya, Alegreya Sans, Marcellus SC, IM Fell English SC, League Gothic, Share Tech and B612 under the SIL Open Font License, see public/fonts/
+public/        the UI (plain ES modules, no build step). public/art holds the finished pictures. Fonts are Alegreya, Alegreya Sans, Almendra, Libre Caslon Text, Pinyon Script, Federo, Anton and Inter under the SIL Open Font License, see public/fonts/
+art/           the programs that painted public/art, in Python. Compass does not need them to run. build.py paints the four drawn eras (engrave.py, illuminate.py and poster.py are their media, paint.py the ink and watercolor), realistic.py and realistic_pictures.py model and render the modern one in Blender, film.sh turns its frames into the film
 scripts/       demo and test data, update
 samples/       assignment files and map notes for the test planner
 ```
@@ -295,12 +296,10 @@ samples/       assignment files and map notes for the test planner
 - Web averages are only as good as the sources. Price sites measure different things (median rent versus average listing, a single adult versus a family), and a plain average of three does not fix that. Read the sources in each note. With web search off, Claude's estimates come from general knowledge. Either way the ledger is what corrects them after a month or two.
 - Estimate corrections need history. With fewer than about three finished tasks that have both an estimate and a real time, Claude says it is guessing.
 - Claude reads text, images and PDFs. Word, Excel and other office files are stored but cannot be read, so export them to PDF first. PDFs are read through Claude Code.
-- A repeating event cannot cross midnight. Split an overnight shift into two events.
 - Month cells do not show the fixed schedule, to keep them readable. The Week view, the day panel and Routine do.
 - Routine draws repeating events that fall on the same weekdays every week. Monthly events, and daily ones that skip days, are listed under it instead.
 - Search matches the words you type, not their meaning or misspellings: "sevilla" does not find "Seville", and "dentist" does not find "teeth cleaning". It reads file names, not what is inside the files, and it does not search Claude conversations, which Compass does not keep.
 - A task belongs to one project at most. Work that serves two aims counts toward one of them.
-- Backups copy the database only. Copy `images/` and `files/` yourself if you want pictures and attachments in a backup too.
 - No bank import. Transactions are entered by hand or through Claude. A CSV import is the obvious next step.
 - No sync with Google or Outlook calendars. Add outside commitments as events.
 - Spelling is checked in US English only (macOS uses its own languages). The dictionary comes with Compass, so checking it contacts nothing. Right-click an underlined word for suggestions.

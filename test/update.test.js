@@ -9,7 +9,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
-import { backupDatabase, pruneBackups } from '../src/backup.js';
+import { backupDatabase, backupFiles, pruneBackups } from '../src/backup.js';
+import { addTaskFile, deleteTaskFile } from '../src/core/files.js';
+import { saveImage } from '../src/core/images.js';
+import { listRecurring } from '../src/core/recurring.js';
+import { updateSettings } from '../src/core/settings.js';
 import { createTask, listTasks } from '../src/core/tasks.js';
 import { MIGRATIONS, openDb } from '../src/db.js';
 import { runUpdate, UpdateStop } from '../src/update.js';
@@ -51,6 +55,55 @@ describe('database backups', () => {
     fs.writeFileSync(path.join(folder, 'notes.txt'), 'not a backup');
     pruneBackups(folder, 'planager', 2);
     assert.deepEqual(fs.readdirSync(folder).sort(), ['notes.txt', 'planager-20240103-000000-old.db', path.basename(copy)].sort());
+  });
+
+  it('keeps attachments and pictures as long as a backup needs them', () => {
+    const dir = fs.mkdtempSync(path.join(root, 'a-'));
+    const db = openDb(path.join(dir, 'compass.db'));
+    const task = createTask(db, { title: 'Essay' });
+    const kept = addTaskFile(db, task.id, { name: 'draft.txt', data: Buffer.from('first') });
+    const { ref } = saveImage(db, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+    updateSettings(db, { appearance: { banner: ref } });
+    backupDatabase(db, { reason: 'one' });
+    assert.deepEqual(backupFiles(db), []);
+    const copy = path.join(dir, 'backups', 'files', String(task.id), path.basename(kept.path));
+    assert.equal(fs.readFileSync(copy, 'utf8'), 'first');
+    assert.ok(fs.existsSync(path.join(dir, 'backups', 'images', ref.slice(5))));
+
+    // Edited in its own program: the copy follows. Deleted in Compass: the copy stays for the old backup.
+    fs.writeFileSync(kept.path, 'second draft');
+    backupFiles(db);
+    assert.equal(fs.readFileSync(copy, 'utf8'), 'second draft');
+    deleteTaskFile(db, kept.id);
+    backupDatabase(db, { reason: 'two' });
+    backupFiles(db);
+    assert.ok(fs.existsSync(copy));
+
+    // Once no kept backup refers to it, it goes. An unreadable backup stops any cleaning up.
+    const folder = path.join(dir, 'backups');
+    const [oldest] = fs.readdirSync(folder).filter((f) => f.endsWith('.db')).sort();
+    fs.writeFileSync(path.join(folder, 'compass-20200101-000000-000-odd.db'), 'not a database, but long enough to look at');
+    fs.rmSync(path.join(folder, oldest));
+    backupFiles(db);
+    assert.ok(fs.existsSync(copy));
+    fs.rmSync(path.join(folder, 'compass-20200101-000000-000-odd.db'));
+    backupFiles(db);
+    assert.ok(!fs.existsSync(copy));
+    db.close();
+  });
+
+  it('carries repeating events over to the layout that allows night shifts', () => {
+    const dir = fs.mkdtempSync(path.join(root, 'v5-'));
+    const file = path.join(dir, 'planager.db');
+    const old = new DatabaseSync(file);
+    for (const m of MIGRATIONS.slice(0, 4)) old.exec(m);
+    old.exec("INSERT INTO recurring_events (id, title, freq, weekdays, start_time, end_time, start_date, skip_dates, created_at) VALUES (7, 'Class', 'weekly', 'mon,wed', '10:00', '11:15', '2026-09-01', '2026-11-25', '2026-08-20T09:00')");
+    old.exec('PRAGMA user_version = 4');
+    old.close();
+    const db = openDb(file);
+    const [r] = listRecurring(db);
+    assert.deepEqual([r.id, r.title, r.weekdays, r.start_time, r.end_time, r.skip_dates], [7, 'Class', ['mon', 'wed'], '10:00', '11:15', ['2026-11-25']]);
+    db.close();
   });
 
   it('backs up an existing database before upgrading it', () => {

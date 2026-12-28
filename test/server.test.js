@@ -134,13 +134,36 @@ describe('the spelling dictionary', () => {
   });
 });
 
+describe('pictures and film', () => {
+  const get = (headers) => fetch(`http://127.0.0.1:${port}/art/caravel/day.webp`, { headers });
+
+  it('are sent once, and only again if an update changed them', async () => {
+    const first = await get({});
+    assert.equal(first.headers.get('content-type'), 'image/webp');
+    const again = await get({ 'If-None-Match': first.headers.get('etag') });
+    assert.equal(again.status, 304);
+    assert.equal((await get({ 'If-None-Match': '"old"' })).status, 200);
+  });
+
+  it('are served in pieces, so a film can be rewound', async () => {
+    const whole = Buffer.from(await (await get({})).arrayBuffer());
+    const part = await get({ Range: 'bytes=10-19' });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get('content-range'), `bytes 10-19/${whole.length}`);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), whole.subarray(10, 20));
+    const rest = await get({ Range: `bytes=${whole.length - 5}-` });
+    assert.equal((await rest.arrayBuffer()).byteLength, 5);
+    assert.equal((await get({ Range: `bytes=${whole.length}-` })).status, 200);
+  });
+});
+
 describe('the page', () => {
   it('arrives in the saved theme', async () => {
     const page = async () => /<html[^>]*>/.exec(await (await fetch(`http://127.0.0.1:${port}/`)).text())[0];
-    assert.match(await page(), /data-theme="tallship" data-effects="on"/);
+    assert.match(await page(), /data-theme="steamship" data-effects="on"/);
     updateSettings(db, { appearance: { theme: 'satellite', effects: false } });
     assert.match(await page(), /data-theme="satellite" data-effects="off"/);
-    updateSettings(db, { appearance: { theme: 'tallship', effects: true } });
+    updateSettings(db, { appearance: { theme: 'steamship', effects: true } });
   });
 });
 

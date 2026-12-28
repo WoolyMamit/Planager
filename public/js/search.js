@@ -222,7 +222,9 @@ export function initSearch() {
   window.addEventListener('resize', () => !pop.hidden && place());
   // A refresh of the page under the list must not leave it pointing at old results.
   window.addEventListener('hashchange', () => {
-    if (!location.hash.startsWith('#/search/') && document.activeElement !== input) close();
+    if (location.hash.startsWith('#/search/') || document.activeElement === input) return;
+    close();
+    input.value = ''; // the words belonged to the results you just left
   });
 
   return {

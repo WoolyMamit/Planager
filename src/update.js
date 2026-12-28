@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { backupDatabase } from './backup.js';
+import { backupDatabase, backupFiles } from './backup.js';
 import { defaultDbPath, openDb } from './db.js';
 import { missingDependencies } from './deps.js';
 
@@ -98,14 +98,17 @@ export async function runUpdate({
   }
 
   let backup = null;
+  let missed = [];
   if (fs.existsSync(dbFile)) {
     const db = openDb(dbFile);
     try {
       backup = backupDatabase(db, { reason: 'before-update' });
+      missed = backupFiles(db);
     } finally {
       db.close();
     }
-    log(`Backed up your data to ${backup}`);
+    log(`Backed up your data, attachments and pictures to ${backup}`);
+    if (missed.length) log(`These could not be copied, probably because they are open in another program: ${missed.join(', ')}`);
   }
 
   const merged = git('merge', '--ff-only', '--quiet', '@{u}');

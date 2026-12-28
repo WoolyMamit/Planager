@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS = {
   // banner: the Overview picture. '' is built-in art that follows the time of
   // day, 'art:<preset>' fixed built-in art, 'file:<name>' your own image.
   appearance: {
-    theme: 'tallship',
+    theme: 'steamship',
     effects: true,
     banner: '',
   },

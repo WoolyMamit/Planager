@@ -54,11 +54,6 @@ function greeting(hour) {
   return 'Good evening';
 }
 
-function dayOfYear(date) {
-  const d = parseISODate(date);
-  return Math.round((d - new Date(d.getFullYear(), 0, 1)) / 86400000) + 1;
-}
-
 /** Claude at work on a task, if it is. */
 function claudeState(t, busy) {
   const state = busy.get(t.id);
@@ -81,7 +76,8 @@ function hero({ settings, today, sessions, events, dueToday, overdue, billsSoon,
   const era = settings.appearance?.theme;
   const own = banner.startsWith('file:');
   const fixed = banner.slice(4); // 'art:dusk' keeps it dusk
-  const art = raw(own ? ownPicture(banner, 'hero-art') : seaScene({ era, sky: SKIES.includes(fixed) ? fixed : skyFor(now.getHours()), seed: dayOfYear(today), className: 'hero-art' }));
+  const sky = SKIES.includes(fixed) ? fixed : skyFor(now.getHours());
+  const art = raw(own ? ownPicture(banner, 'hero-art') : seaScene({ era, sky, className: 'hero-art' }));
   const name = settings.profile?.name;
   const done = sessions.filter((b) => b.status === 'done').length;
   const facts = [
@@ -93,7 +89,7 @@ function hero({ settings, today, sessions, events, dueToday, overdue, billsSoon,
     billsSoon && `${plural(billsSoon, 'bill')} due this week`,
   ].filter(Boolean);
   return html`
-    <section class="hero ${own ? 'hero-photo' : `hero-${era}`}">
+    <section class="hero ${own ? 'hero-photo' : `hero-${era} hero-${sky}`}">
       ${art}
       <div class="hero-body">
         <p class="hero-date">${fmtDate(today, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>

@@ -262,14 +262,21 @@ async function renderRoutine(root, { settings, rerender, reloadSettings }) {
   const order = settings.week_start === 'mon' ? [...WEEKDAY_KEYS.slice(1), 'sun'] : WEEKDAY_KEYS;
   const byKey = new Map();
   const cols = order.map((key) => {
+    const before = WEEKDAY_KEYS[(WEEKDAY_KEYS.indexOf(key) + 6) % 7];
     const items = layout(
-      rules.filter((r) => onWeekday(r, key)).map((r) => {
-        const it = {
-          ...r, kind: 'recurring', key: `r${r.id}-${key}`, rule: r,
-          start: `2000-01-01T${r.start_time}`, end: `2000-01-01T${r.end_time}`, from: toMin(r.start_time), to: toMin(r.end_time),
-        };
-        byKey.set(it.key, it);
-        return it;
+      rules.flatMap((r) => {
+        const from = toMin(r.start_time);
+        const to = toMin(r.end_time);
+        const overnight = to < from;
+        const part = (name, a, b) => ({
+          ...r, kind: 'recurring', key: `r${r.id}-${key}-${name}`, rule: r, clipped: overnight,
+          start: `2000-01-01T${r.start_time}`, end: `2000-01-0${overnight ? 2 : 1}T${r.end_time}`, from: a, to: b,
+        });
+        const parts = [];
+        if (onWeekday(r, key)) parts.push(part('day', from, overnight ? 1440 : to));
+        if (overnight && to > 0 && onWeekday(r, before)) parts.push(part('morning', 0, to));
+        for (const it of parts) byKey.set(it.key, it);
+        return parts;
       }),
     );
     const mins = minutesOf(availability[key]);

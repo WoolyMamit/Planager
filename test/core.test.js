@@ -370,7 +370,7 @@ describe('recurring events', () => {
     assert.deepEqual(days('Pay review', '2026-12-01', '2026-12-31'), []);
     skipOccurrence(db, pay.id, '2026-12-31', { restore: true });
     assert.deepEqual(days('Pay review', '2026-12-01', '2026-12-31'), ['2026-12-31']);
-    assert.throws(() => createRecurring(db, { title: 'Night', freq: 'daily', start_time: '22:00', end_time: '02:00' }), /cross midnight/);
+    assert.throws(() => createRecurring(db, { title: 'Night', freq: 'daily', start_time: '22:00', end_time: '22:00' }), /same as start_time/);
   });
 
   it('blocks out free time and rejects sessions that clash', () => {
@@ -382,6 +382,36 @@ describe('recurring events', () => {
       () => scheduleSessions(db, [{ task_id: t.id, start: '2026-12-15T19:00', end: '2026-12-15T20:00' }], { clock }),
       /recurring event/,
     );
+  });
+});
+
+describe('repeating events past midnight', () => {
+  const shift = () => createRecurring(db, { title: 'Night shift', freq: 'weekly', weekdays: ['fri'], start_time: '22:00', end_time: '06:00', start_date: '2026-12-01' });
+
+  it('end the next morning and count on both days', () => {
+    shift();
+    const [fri] = getCalendar(db, '2026-12-18', '2026-12-18', { clock }).recurring;
+    assert.deepEqual([fri.start, fri.end, fri.date, fri.minutes], ['2026-12-18T22:00', '2026-12-19T06:00', '2026-12-18', 480]);
+    // Saturday on its own still shows the shift it began with.
+    assert.deepEqual(getCalendar(db, '2026-12-19', '2026-12-19', { clock }).recurring.map((o) => o.id), [fri.id]);
+    assert.equal(getCalendar(db, '2026-12-20', '2026-12-20', { clock }).recurring.length, 0);
+  });
+
+  it('block the early hours of the next day', () => {
+    const r = shift();
+    updateSettings(db, { availability: { sat: [['05:00', '09:00']] }, planning: { buffer_minutes: 0 } });
+    const free = () => findFreeSlots(db, '2026-12-19', '2026-12-19', { clock }).days[0].free_slots.map((s) => [s.start.slice(11), s.end.slice(11)]);
+    assert.deepEqual(free(), [['06:00', '09:00']]);
+    const t = createTask(db, { title: 'Read' });
+    assert.throws(() => scheduleSessions(db, [{ task_id: t.id, start: '2026-12-19T05:00', end: '2026-12-19T06:00' }], { clock }), /could not be scheduled|overlaps/);
+    skipOccurrence(db, r.id, '2026-12-18');
+    assert.deepEqual(free(), [['05:00', '09:00']]);
+  });
+
+  it('that end exactly at midnight stay on their own day', () => {
+    createRecurring(db, { title: 'Late class', freq: 'daily', start_time: '20:00', end_time: '00:00', start_date: '2026-12-15', end_date: '2026-12-15' });
+    assert.equal(getCalendar(db, '2026-12-15', '2026-12-15', { clock }).recurring[0].minutes, 240);
+    assert.equal(getCalendar(db, '2026-12-16', '2026-12-16', { clock }).recurring.length, 0);
   });
 });
 
@@ -455,8 +485,8 @@ describe('day labels for Claude', () => {
 });
 
 describe('appearance', () => {
-  it('defaults to the tall ship and accepts every era', () => {
-    assert.equal(getSettings(db).appearance.theme, 'tallship');
+  it('defaults to the steamship and accepts every era', () => {
+    assert.equal(getSettings(db).appearance.theme, 'steamship');
     for (const theme of THEMES) assert.equal(updateSettings(db, { appearance: { theme } }).appearance.theme, theme);
     assert.equal(updateSettings(db, { appearance: { theme: 'caravel', effects: false } }).appearance.effects, false);
   });
@@ -466,7 +496,7 @@ describe('appearance', () => {
     for (const [old, now] of [
       ['midnight', 'tallship'], ['aurora', 'radar'], ['chart', 'caravel'],
       ['verdigris', 'tallship'], ['neon', 'steamship'], ['parchment', 'caravel'],
-      ['green', 'radar'], ['amber', 'steamship'], ['enamel', 'satellite'], ['nonsense', 'tallship'],
+      ['green', 'radar'], ['amber', 'steamship'], ['enamel', 'satellite'], ['nonsense', 'steamship'],
     ]) {
       save.run(JSON.stringify({ theme: old, effects: true }));
       assert.equal(getSettings(db).appearance.theme, now);

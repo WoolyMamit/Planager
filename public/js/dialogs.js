@@ -321,9 +321,10 @@ export function openRecurringDialog({ rule = null, date, start = '09:00', end = 
       ${repeatFields(r, { allowNever: false })}
       <label>Notes<textarea name="notes" rows="2">${r.notes ?? ''}</textarea></label>
       ${rule?.skip_dates?.length ? html`<p class="muted small">Skipped: ${rule.skip_dates.map((d) => fmtDate(d)).join(', ')}</p>` : ''}
-      <p class="muted small">Claude never schedules over this time. Events that run past midnight are not supported: split them into two.</p>`,
+      <p class="muted small">Claude never schedules over this time. An end before the start means the next morning.</p>`,
     extraActions: rule ? html`<button type="button" class="btn btn-ghost-danger" data-delete>Delete series</button>` : '',
     onSubmit: async (v) => {
+      if (v.start_time === v.end_time) throw new Error('The end time is the same as the start.');
       const payload = { title: v.title, start_time: v.start_time, end_time: v.end_time, start_date: v.start_date, notes: v.notes, ...readRepeat(v) };
       if (rule) await api.patch(`/api/recurring/${rule.id}`, payload);
       else await api.post('/api/recurring', payload);
@@ -485,7 +486,7 @@ export async function openBlockDialog({ block = null, date, start = usualTime(da
     onSubmit: async (v) => {
       const k = block ? block.kind : v.kind;
       if (!block && k === 'event' && v.freq) {
-        if (v.end <= v.start) throw new Error('A repeating event must end after it starts on the same day.');
+        if (v.end === v.start) throw new Error('The end time is the same as the start.');
         await api.post('/api/recurring', {
           title: v.title, start_time: v.start, end_time: v.end, start_date: v.date, notes: v.notes, ...readRepeat(v),
         });

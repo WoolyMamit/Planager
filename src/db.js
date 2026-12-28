@@ -234,6 +234,32 @@ export const MIGRATIONS = [
   CREATE INDEX tasks_project ON tasks(project_id);
   ALTER TABLE projects ADD COLUMN image TEXT NOT NULL DEFAULT '';
   `,
+
+  // v5: a repeating event may end the next day (a night shift, 22:00-06:00).
+  // SQLite cannot change a CHECK, so the table is rebuilt around the new one.
+  `
+  CREATE TABLE recurring_new (
+    id            INTEGER PRIMARY KEY,
+    title         TEXT NOT NULL,
+    freq          TEXT NOT NULL CHECK (freq IN ('daily', 'weekly', 'monthly')),
+    interval      INTEGER NOT NULL DEFAULT 1 CHECK (interval BETWEEN 1 AND 52),
+    weekdays      TEXT NOT NULL DEFAULT '',
+    month_day     INTEGER CHECK (month_day BETWEEN 1 AND 31),
+    month_week    INTEGER CHECK (month_week IN (1, 2, 3, 4, -1)),
+    month_weekday TEXT,
+    start_time    TEXT NOT NULL,
+    end_time      TEXT NOT NULL,
+    start_date    TEXT NOT NULL,
+    end_date      TEXT,
+    skip_dates    TEXT NOT NULL DEFAULT '',
+    notes         TEXT NOT NULL DEFAULT '',
+    created_at    TEXT NOT NULL,
+    CHECK (end_time <> start_time)
+  );
+  INSERT INTO recurring_new SELECT id, title, freq, interval, weekdays, month_day, month_week, month_weekday, start_time, end_time, start_date, end_date, skip_dates, notes, created_at FROM recurring_events;
+  DROP TABLE recurring_events;
+  ALTER TABLE recurring_new RENAME TO recurring_events;
+  `,
 ];
 
 const DEFAULT_CATEGORIES = [

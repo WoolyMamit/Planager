@@ -2,6 +2,7 @@
 // Compass web app: serves the UI and a JSON API on 127.0.0.1 only.
 
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -21,6 +22,8 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.webm': 'video/webm',
   '.ico': 'image/x-icon',
   '.json': 'application/json',
   '.woff2': 'font/woff2',
@@ -169,11 +172,27 @@ function serveStatic(req, res, pathname, db) {
       if (!path.extname(rel)) return serveStatic(req, res, '/', db);
       return send(res, 404, { error: 'not found' });
     }
-    send(res, 200, rel === 'index.html' ? inTheme(data, db) : data, {
+    const headers = {
       'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream',
       'Cache-Control': 'no-cache',
       'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'",
-    });
+    };
+    if (rel === 'index.html') return send(res, 200, inTheme(data, db), headers);
+    // Pictures, film and fonts are asked for again on every visit, and are only sent if an update changed them.
+    headers.ETag = `"${crypto.createHash('sha1').update(data).digest('base64url')}"`;
+    headers['Accept-Ranges'] = 'bytes';
+    if (req.headers['if-none-match'] === headers.ETag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    // A film is read in pieces, and rewound by asking for its beginning again.
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
+    if (range && Number(range[1]) < data.length) {
+      const from = Number(range[1]);
+      const to = Math.min(range[2] ? Number(range[2]) : Infinity, data.length - 1);
+      if (to >= from) return send(res, 206, data.subarray(from, to + 1), { ...headers, 'Content-Range': `bytes ${from}-${to}/${data.length}` });
+    }
+    send(res, 200, data, headers);
   });
 }
 
