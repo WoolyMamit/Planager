@@ -105,11 +105,14 @@ export function openBannerPicker(current, era, onSaved) {
   const scene = (sky) => seaScene({ era, sky, seed: 3 });
   openPicker({
     title: 'Overview picture',
-    choices: [
-      ['', 'Follows the time of day', scene(skyFor(new Date().getHours()))],
-      ...SKIES.map((id) => [`art:${id}`, `Always ${id}`, scene(id)]),
-    ],
-    current: current ?? '',
+    // A radar scope shows no sky, so there is nothing to choose between.
+    choices: era === 'radar'
+      ? [['', 'Radar scope', scene('night')]]
+      : [
+        ['', 'Follows the time of day', scene(skyFor(new Date().getHours()))],
+        ...SKIES.map((id) => [`art:${id}`, `Always ${id}`, scene(id)]),
+      ],
+    current: era === 'radar' && !current?.startsWith('file:') ? '' : current ?? '',
     wideArt: true,
     save: async (banner) => {
       await api.patch('/api/settings', { appearance: { banner } });

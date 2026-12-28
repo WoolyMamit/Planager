@@ -56,8 +56,9 @@ function claudeCodeStatus(st) {
 
 const noMd = (s) => s.replace(/\.md$/i, '');
 
-function bannerLabel(ref) {
+function bannerLabel(ref, era) {
   if (ref.startsWith('file:')) return 'your own image';
+  if (era === 'radar') return 'the radar scope';
   const sky = ref.slice(4);
   return SKIES.includes(sky) ? `the sea, always at ${sky === 'day' ? 'midday' : sky}` : 'the sea, at the time of day outside';
 }
@@ -179,7 +180,7 @@ export async function render(root, { rerender, reloadSettings }) {
       </div>
       <label class="check"><input type="checkbox" name="effects" ${look.effects ? raw('checked') : ''} /> Moving sea <small class="muted">(the ship rides the waves on Overview)</small></label>
       <div class="row gap-s wrap settings-banner">
-        <span class="muted small">Overview picture: ${bannerLabel(look.banner)}</span>
+        <span class="muted small">Overview picture: ${bannerLabel(look.banner, look.theme)}</span>
         <button class="btn btn-small" type="button" data-action="banner">Change picture</button>
       </div>
     </section>
