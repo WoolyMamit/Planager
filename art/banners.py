@@ -408,17 +408,33 @@ def story_wave(i, sky):
 def story_ship(sky):
     sh = Sheet(500, 172, 2, paper=None, seed=4)
     with sh.at(300, 146, 0.80):
-        SHIPS['steamship'](sh)
+        SHIPS['steamship'](sh, smoke=False)  # hers moves, so it is a layer of its own
     return grade(sh, sky, 0.7)
 
 
-from poster import poster_plate, poster_ship, poster_wave  # noqa: E402  1950s
+def story_puff(sky):
+    """One curl of coal smoke, 64 across."""
+    sh = Sheet(64, 64, 2, paper=None, seed=12)
+    for i, (x, y, r) in enumerate(((33, 24, 17), (22, 40, 15), (43, 41, 14))):
+        q = ellipse(x, y, r, r * 0.92)
+        for _ in range(3):  # laid on until nothing shows through
+            sh.wash(q, '#e0d8c8', to='#96938d', angle=100, edge=0, flow=0.15)
+        sh.ink(q, 1.5, closed=True)
+        sh.ink(spiral(x, y, r * 0.70, r * 0.12, 1.3, start=2.6 + i, n=50), 1.1, alpha=0.8, taper=(0.2, 0.3))
+    return grade(sh, sky, 0.7)
+
+
+from poster import poster_plate, poster_puff, poster_ship, poster_wave  # noqa: E402  1950s
 
 DRAWN = {
     'caravel': (book_plate, book_wave, book_ship), 'tallship': (print_plate, print_wave, print_ship),
     'steamship': (story_plate, story_wave, story_ship), 'radar': (poster_plate, poster_wave, poster_ship),
 }
 SHIP_BOX = {'caravel': (330, 246, 150, 222), 'tallship': (420, 236, 200, 214), 'steamship': (500, 172, 300, 146), 'radar': (430, 250, 215, 224)}
+# Smoke, the same numbers as in public/js/sea.js: funnel tops from the ship's middle,
+# how many puffs from each, how far they go, and their size.
+PUFFS = {'steamship': story_puff, 'radar': poster_puff}
+SMOKE = {'steamship': ([(-58, -90), (-23, -90), (12, -90), (47, -90)], 5, (-165, -46), 38), 'radar': ([(-47, -147)], 9, (-200, -44), 54)}
 LAYOUT = {'steamship': (STORY_WAVES, STORY_LOW)}
 
 
@@ -433,6 +449,18 @@ def preview(era, sky):
     waves, low = LAYOUT.get(era, (WAVES, 0))
     for i, (L, A, base) in enumerate(waves):
         if i == 2:
+            if era in SMOKE:
+                puff = img(PUFFS[era](sky))
+                funnels, n, (dx, dy), size = SMOKE[era]
+                for j, (fx, fy) in enumerate(funnels):
+                    for q in range(n):
+                        f = ((q + 0.5) / n + j * 0.37) % 1
+                        g = (0.42 + 0.80 * f) if era != 'radar' else (0.30 + 1.6 * f if f < 0.45 else 1.02 * (1 - f) / 0.55)
+                        d = max(2, round(size * g * k))
+                        p = puff.resize((d, d), Image.LANCZOS)
+                        if era != 'radar':
+                            p.putalpha(p.getchannel('A').point(lambda v: round(v * min(1, 8 * f, 2.4 * (1 - f)))))
+                        out.alpha_composite(p, (round((W * 0.70 + fx + dx * f ** 1.15) * k - d / 2), round((H - waves[2][2] + 2 + fy + dy * f ** 0.7) * k - d / 2)))
             s = img(ship(sky)).resize((round(bw * k), round(bh * k)), Image.LANCZOS)
             out.alpha_composite(s, (round((W * 0.70 - bx) * k), round((H - waves[2][2] + 2 - by) * k)))
         t = img(wave(i, sky))

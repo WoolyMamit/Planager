@@ -258,3 +258,18 @@ def poster_ship(sky):
         # white water at the forefoot
         F(np.vstack([smooth(P(104, 26, 118, 6, 134, -2, 128, 8, 146, -8, 146, 4, 168, -10, 162, 6, 184, 2, 172, 14, 200, 18, 206, 26), n=5)]), CREAM if sky != 'night' else '#a9c4b4')
     return sh
+
+
+def poster_puff(sky):
+    """Smoke cut from paper: a dark round heap with one lit side. 64 across."""
+    sh = Poster(64, 64, 2, paper=None, seed=5)
+    body, lit = {'dawn': (NAVY, '#7d9a92'), 'day': (NAVY, '#7d9a92'), 'dusk': (NAVY, '#8f8a78'), 'night': ('#7d9a92', '#cfd6c0')}[sky]
+    heap = ((22, 38, 15), (42, 39, 14), (33, 24, 16))
+    for x, y, r in heap:
+        sh.flat(ellipse(x, y, r, n=40), body)
+    for x, y, r in heap[::2]:  # the light comes from the scanner, ahead of her
+        a = np.linspace(-1.75, 0.35, 16)
+        outer = np.column_stack([x + np.cos(a) * (r - 1.6), y + np.sin(a) * (r - 1.6)])
+        inner = np.column_stack([x - 2.6 + np.cos(a) * (r - 3.4), y + 2.4 + np.sin(a) * (r - 3.4)])
+        sh.flat(np.vstack([outer, inner[::-1]]), lit)
+    return sh

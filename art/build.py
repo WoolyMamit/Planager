@@ -5,6 +5,7 @@
   <sky>.webp            the banner behind everything, for dawn, day, dusk and night
   <sky>-wave0..3.webp   one length of each sliding wave
   <sky>-ship.webp       the ship
+  <sky>-puff.webp       one puff of her smoke, if she has funnels
   veil.webp             bare paper that covers the scene where the words stand
   <sky>-card.webp       the same at a glance, for choosing a theme or a sky
   page.webp             the paper behind the whole app
@@ -97,6 +98,8 @@ def paint(job):
             plate(sky).save(path, 80)
         elif part == 'ship':
             ship(sky).save(path, 86)
+        elif part == 'puff':
+            B.PUFFS[era](sky).save(path, 86)
         else:
             wave(int(part[4:]), sky).save(path, 82)
     return f'{era}/{what}', os.path.getsize(path)
@@ -111,6 +114,8 @@ def jobs(eras):
             yield era, sky
             yield era, f'{sky}-card'
             yield era, f'{sky}-ship'
+            if era in B.PUFFS:
+                yield era, f'{sky}-puff'
             for i in range(4):
                 yield era, f'{sky}-wave{i}'
         for name in pictures.SUBJECTS:

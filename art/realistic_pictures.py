@@ -19,10 +19,10 @@ from realistic import add_mesh, ball, camera, cargo_ship, cube, cylinder, nodes,
 SIZE = (640, 360)
 
 
-def afloat(kind, sea, t, scale, samples, wake=0.0):
+def afloat(kind, sea, t, scale, samples, wake=0.0, caps=False):
     s, sky, sea, me, wet, wrap, X, Y = stage(kind, size=SIZE, scale=scale, samples=samples, sea=sea)
     wet.node_tree.nodes['wake'].outputs[0].default_value = wake
-    z = pour(me, wet, sea, wrap, X, Y, t)
+    z = pour(me, wet, sea, wrap, X, Y, t, caps=caps)
     return s, sky, sea, z
 
 
@@ -155,7 +155,8 @@ def focus(cam, dist, f=2.0):
 # ---------- at sea ----------
 
 def ship(tex, scale, samples):
-    s, k, sea, z = afloat('dusk', R.Sea(swell=1.1, height=0.42), 2.2, scale, samples, wake=1.0)
+    s, k, sea, z = afloat('dusk', R.Sea(wind=9.5, swell=1.1, height=0.44, chop=1.0), 2.2, scale, samples, wake=1.0, caps=True)
+    R.BowWave().pour(sea, *sea.at(2.2)[:3], 2.2)
     v = cargo_ship(0.5)
     up, pitch, roll = sea.ride(z)
     v.location = (0, 0, up)

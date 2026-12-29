@@ -7,7 +7,7 @@
 .sea { position: absolute; inset: 0; overflow: hidden; contain: strict; }
 .sea-plate { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; object-position: right bottom; }
 .sea-anchor { position: absolute; left: 70%; bottom: 0; width: 0; height: 0; }
-.sea-wave, .sea-ship, .sea-pitch, .sea-pitch img { position: absolute; }
+.sea-wave, .sea-ship, .sea-pitch, .sea-pitch img, .sea-puff { position: absolute; }
 .sea-ship { left: 0; }
 .sea-pitch { left: 0; top: 0; }
 .sea-pitch img { max-width: none; }
@@ -28,11 +28,29 @@
   0%, 100% { transform: rotate(calc(var(--pitch) * -1)); }
   50% { transform: rotate(var(--pitch)); }
 }
+/* Smoke thins into the air. On a poster nothing fades: it is cut smaller instead. */
+.sea-puff { max-width: none; opacity: calc(2.4 * (1 - var(--at))); transform: translate(calc(var(--dx) * var(--at)), calc(var(--dy) * (0.1 + 0.9 * var(--at)))) scale(calc(0.42 + 0.8 * var(--at))); }
+.sea-radar .sea-puff { opacity: 1; transform: translate(calc(var(--dx) * var(--at)), calc(var(--dy) * (0.35 + 0.65 * var(--at)))) scale(calc(1.02 - 0.75 * var(--at))); }
+@keyframes sea-smoke {
+  0% { transform: translate3d(0, 9px, 0) scale(0.3); opacity: 0; }
+  6% { transform: translate3d(calc(var(--dx) * 0.04), calc(var(--dy) * 0.14), 0) scale(calc(0.44 * var(--k))); opacity: 1; }
+  28% { transform: translate3d(calc(var(--dx) * 0.23), calc(var(--dy) * 0.41), 0) scale(calc(0.66 * var(--k))); }
+  62% { transform: translate3d(calc(var(--dx) * 0.58), calc(var(--dy) * 0.72), 0) scale(calc(0.92 * var(--k))); opacity: 0.9; }
+  100% { transform: translate3d(var(--dx), var(--dy), 0) scale(calc(1.2 * var(--k))); opacity: 0; }
+}
+@keyframes sea-smoke-cut {
+  0% { transform: translate3d(0, 12px, 0) scale(0.3); }
+  8% { transform: translate3d(calc(var(--dx) * 0.05), calc(var(--dy) * 0.28), 0) scale(calc(0.46 * var(--k))); }
+  45% { transform: translate3d(calc(var(--dx) * 0.45), calc(var(--dy) * 0.67), 0) scale(var(--k)); }
+  100% { transform: translate3d(var(--dx), var(--dy), 0) scale(0); }
+}
+[data-effects='on'] .sea-puff { animation: sea-smoke var(--t) linear var(--d) infinite; will-change: transform, opacity; }
+[data-effects='on'] .sea-radar .sea-puff { animation-name: sea-smoke-cut; will-change: transform; }
 [data-effects='on'] .sea-wave { animation: sea-slide var(--t) linear var(--d) infinite; will-change: transform; }
 [data-effects='on'] .sea-ship { animation: sea-heave var(--t) var(--d) infinite; will-change: transform; }
 [data-effects='on'] .sea-pitch { animation: sea-pitch var(--t) cubic-bezier(0.37, 0, 0.63, 1) var(--d) infinite; will-change: transform; }
 /* Nobody is looking: see tendSea in sea.js. */
-[data-sea='resting'] :is(.sea-wave, .sea-ship, .sea-pitch) { animation-play-state: paused; }
+[data-sea='resting'] :is(.sea-wave, .sea-ship, .sea-pitch, .sea-puff) { animation-play-state: paused; }
 
 /* ---------- the banner around it, one layout per era ---------- */
 
