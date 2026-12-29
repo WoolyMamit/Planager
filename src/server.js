@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matchRoute } from './api.js';
 import { Assistant } from './assistant.js';
+import { createChores } from './chores.js';
 import { UserError } from './core/errors.js';
 import { MAX_FILE_BYTES, getTaskFile } from './core/files.js';
 import { imageFile } from './core/images.js';
@@ -197,7 +198,11 @@ function serveStatic(req, res, pathname, db) {
   });
 }
 
-export function createServer(db, port, { assistant = new Assistant(db) } = {}) {
+/**
+ * `desktop` is the desktop app's side of things (electron/desktop.js), absent in
+ * a browser. `logged` tells where an error's details went.
+ */
+export function createServer(db, port, { assistant = new Assistant(db), chores = createChores(db), desktop = null, logged = 'the terminal running Compass' } = {}) {
   const server = http.createServer(async (req, res) => {
     // Everything runs inside the try: an exception that escaped this async handler
     // would be an unhandled rejection, which ends the whole process.
@@ -219,21 +224,25 @@ export function createServer(db, port, { assistant = new Assistant(db) } = {}) {
       const raw = writes && route.raw ? await readBody(req, MAX_FILE_BYTES + 1) : null;
       const body = writes && !route.raw ? await readJson(req) : {};
       const query = Object.fromEntries(url.searchParams);
-      const run = () => route.handler(db, { params: route.params, query, body, raw, headers: req.headers, assistant });
+      const run = () => route.handler(db, { params: route.params, query, body, raw, headers: req.headers, assistant, chores, desktop });
       // A change runs whole or not at all, and under the write lock, so Claude
       // writing from another process cannot slip in between its read and write.
-      const result = await (req.method === 'GET' ? run() : transaction(db, run));
+      const result = await (req.method === 'GET' || route.free ? run() : transaction(db, run));
       send(res, 200, result ?? { ok: true });
     } catch (err) {
       if (res.headersSent) return res.destroy();
       if (err instanceof TooLarge) return send(res, 413, { error: err.message }, { Connection: 'close' });
       if (err instanceof UserError) return send(res, err.name === 'NotFoundError' ? 404 : 400, { error: err.message, details: err.details });
       console.error(err);
-      send(res, 500, { error: 'internal error, see the terminal running Compass' });
+      send(res, 500, { error: `Something went wrong inside Compass. The details are in ${logged}.` });
     }
   });
   server.assistant = assistant;
-  server.on('close', () => assistant.shutdown());
+  server.chores = chores;
+  server.on('close', () => {
+    assistant.shutdown();
+    chores.stop();
+  });
   return server;
 }
 
@@ -277,6 +286,7 @@ async function main() {
     console.log(`Compass is running at ${url}`);
     console.log(`Data file: ${db.file}`);
     console.log('Press Ctrl+C to stop. The desktop app is npm start.');
+    server.chores.start();
     if (open) openBrowser(url);
   });
   const stop = () => {

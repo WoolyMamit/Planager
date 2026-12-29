@@ -118,6 +118,17 @@ export function addDays(date, n) {
   return wallDate(wall(y, m, d + n));
 }
 
+/**
+ * The same day n months later, or the last day of a shorter month. `day` is the
+ * day of the month that is meant, for a date an earlier short month cut down.
+ */
+export function addMonths(date, n, day = Number(date.slice(8))) {
+  const [y, m] = date.split('-').map(Number);
+  const at = y * 12 + m - 1 + n;
+  const [year, month] = [Math.floor(at / 12), (at % 12) + 1];
+  return `${year}-${pad(month)}-${pad(Math.min(day, daysInMonth(year, month)))}`;
+}
+
 export function addMinutes(dateTime, n) {
   return wallDateTime(new Date(toWall(dateTime).getTime() + n * 60000));
 }

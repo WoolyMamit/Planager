@@ -1,11 +1,13 @@
 // Dialogs shared by several views: tasks, the "how long did it take" prompt,
-// calendar blocks and recurring events.
+// calendar blocks and recurring events. Finding time and running late are in
+// reschedule.js, semesters and breaks in semester.js.
 
 import { api } from './api.js';
 import { planTask } from './assistant.js';
+import { offerNextSlot } from './reschedule.js';
 import { cue } from './sound.js';
 import {
-  bindDropZone, confirmDialog, duration, fileSize, fmtDate, fmtRange, html, openDialog, option, parseDuration,
+  bindDropZone, confirmDialog, duration, fileSize, fmtDate, fmtRange, html, nextDue, openDialog, option, parseDuration,
   PRIORITY, raw, ruleText, toast, toastError, todayISO,
 } from './ui.js';
 
@@ -22,6 +24,67 @@ function fileRow(f, { pending = false } = {}) {
       <span class="file-meta">${fileSize(f.size)}${pending ? ' · not uploaded yet' : ''}${unreadable ? ' · Claude cannot read this type' : ''}</span>
       <button type="button" class="icon-btn" data-remove-file="${pending ? `p${f.key}` : f.id}" aria-label="Remove ${f.name}">✕</button>
     </li>`;
+}
+
+// ---------- a task that repeats ----------
+
+const REPEAT_UNITS = { day: ['day', 'days'], week: ['week', 'weeks'], month: ['month', 'months'] };
+
+/** Reads as a sentence: "Repeats On a schedule, Every 1 week, Next one due Jan 22". */
+function repeatRow(t) {
+  const on = t.repeat_every ? t.repeat_from : '';
+  return html`
+    <div class="grid-3" data-repeat-row>
+      <label>Repeats<select name="repeat_from">${option('', 'Never', on)}${option('due', 'On a schedule', on)}${option('done', 'After I finish it', on)}</select></label>
+      <label data-when="due done"><span data-word></span>
+        <span class="inline-field"><input type="number" name="repeat_every" min="1" max="365" value="${t.repeat_every ?? 1}" class="narrow" />
+          <select name="repeat_unit">${Object.keys(REPEAT_UNITS).map((u) => option(u, REPEAT_UNITS[u][1], t.repeat_unit ?? 'week'))}</select></span></label>
+      <label data-when="due">Next one due<input type="date" name="repeat_next" value="${t.repeat_next ?? ''}" /></label>
+    </div>`;
+}
+
+/**
+ * Keeps "Next one due" in step with the rule. Moving the due date of a task
+ * that already repeats (an extension, say) leaves the next one where it was.
+ */
+function bindRepeat(dlg, task) {
+  const f = (name) => dlg.querySelector(`[name=${name}]`);
+  const show = () => {
+    const mode = f('repeat_from').value;
+    dlg.querySelectorAll('[data-repeat-row] [data-when]').forEach((el) => (el.hidden = !mode || !el.dataset.when.includes(mode)));
+    dlg.querySelector('[data-word]').textContent = mode === 'done' ? 'Wait' : 'Every';
+    const one = Number(f('repeat_every').value) === 1;
+    for (const o of f('repeat_unit').options) o.textContent = REPEAT_UNITS[o.value][one ? 0 : 1];
+  };
+  const count = () => {
+    const [due, n] = [f('due_date').value, Number(f('repeat_every').value)];
+    f('repeat_next').value = f('repeat_from').value === 'due' && due && n >= 1 && n <= 365 ? nextDue(due, n, f('repeat_unit').value) : '';
+  };
+  let chosen = !!task.repeat_next;
+  for (const name of ['repeat_from', 'repeat_every', 'repeat_unit']) {
+    f(name).addEventListener('input', () => {
+      chosen = false;
+      show();
+      count();
+    });
+  }
+  f('repeat_next').addEventListener('input', () => (chosen = !!f('repeat_next').value));
+  f('due_date').addEventListener('change', () => {
+    if (!chosen) return count();
+    const [due, n] = [f('due_date').value, Number(f('repeat_every').value)];
+    let next = f('repeat_next').value;
+    while (due && n >= 1 && next <= due) next = nextDue(next, n, f('repeat_unit').value);
+    f('repeat_next').value = next;
+  });
+  show();
+}
+
+function readRepeatRow(v, task) {
+  if (!v.repeat_from) return task.repeat_every ? { repeat_every: null } : {};
+  const n = Number(v.repeat_every);
+  if (!Number.isInteger(n) || n < 1 || n > 365) throw new Error('Repeats: enter a whole number from 1 to 365.');
+  if (v.repeat_from === 'due' && !v.due_date) throw new Error('Pick a due date. A task on a schedule counts from it.');
+  return { repeat_from: v.repeat_from, repeat_every: n, repeat_unit: v.repeat_unit, ...(v.repeat_from === 'due' && v.repeat_next ? { repeat_next: v.repeat_next } : {}) };
 }
 
 /**
@@ -60,6 +123,7 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
         <input name="estimate" value="${task.estimate_minutes ? duration(task.estimate_minutes) : ''}" placeholder="e.g. 3h or 90" inputmode="text" /></label>
       <label>Priority<select name="priority">${[1, 2, 3, 4].map((p) => option(p, PRIORITY[p], task.priority))}</select></label>
     </div>
+    ${open ? repeatRow(task) : ''}
     <div class="grid-3">
       <label>Project<select name="project_id">${option('', 'None', task.project_id)}${projectChoices.map(([pid, title]) => option(pid, title, task.project_id))}</select></label>
       ${id ? html`<label>Status<select name="status">${['open', 'done', 'dropped'].map((s) => option(s, s[0].toUpperCase() + s.slice(1), task.status))}</select></label>` : ''}
@@ -97,6 +161,7 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
         estimate_minutes: parseDuration(v.estimate),
         priority: Number(v.priority),
         project_id: blankToNull(v.project_id) && Number(v.project_id),
+        ...(open ? readRepeatRow(v, task) : {}),
       };
       if (id) {
         payload.status = v.status;
@@ -121,12 +186,12 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
       if (action === 'plan') {
         toast('Saved. Claude is planning it now.');
         planTask(saved.id);
-      } else toast(id ? 'Task saved' : 'Task added');
+      } else toast(saved.next_task ? `Task saved. The next one is due ${fmtDate(saved.next_task.due_date)}.` : id ? 'Task saved' : 'Task added');
       onSaved?.(saved);
     },
     onOpen: (d, close) => {
       d.querySelector('[data-delete]')?.addEventListener('click', async () => {
-        if (!(await confirmDialog(`Delete "${task.title}", its sessions and its files?`))) return;
+        if (!(await confirmDialog(`Delete "${task.title}", its sessions and its files?${task.repeat_every && open ? ' It will not come back.' : ''}`))) return;
         await api.del(`/api/tasks/${id}`);
         close();
         toast('Task deleted');
@@ -135,6 +200,7 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
     },
   });
 
+  if (open) bindRepeat(dlg, task);
   const list = dlg.querySelector('.file-list');
   const renderFiles = () => {
     list.innerHTML = String(html`${files.map((f) => fileRow(f))}${pending.map((f) => fileRow(f, { pending: true }))}`);
@@ -220,10 +286,10 @@ export function openDoneDialog(task, { onSaved } = {}) {
           if (!m) throw new Error('Enter a time, or choose "Done, no time".');
           patch.actual_minutes = m;
         }
-        await api.patch(`/api/tasks/${task.id}`, patch);
+        const { next_task: next } = await api.patch(`/api/tasks/${task.id}`, patch);
         done = true;
         cue('done');
-        toast('Done. Its future sessions were cleared.');
+        toast(next ? `Done. The next one is due ${fmtDate(next.due_date)}.` : 'Done. Its future sessions were cleared.');
       },
     });
     dlg.addEventListener('close', () => {
@@ -278,7 +344,8 @@ function repeatFields(r, { allowNever }) {
         the <select name="month_week" aria-label="Which week">${ORDINALS.map(([v, l]) => option(v, l, r.month_week ?? facts.week))}</select>
         <select name="month_weekday" aria-label="Weekday">${WEEKDAY_KEYS.map((k) => option(k, LONG_DAY[k], r.month_weekday ?? facts.key))}</select></label>
       <p class="muted small">Day 29, 30 or 31 falls on the last day in shorter months.</p>
-    </fieldset>`;
+    </fieldset>
+    <label class="check" data-repeat><input type="checkbox" name="pauses" ${r.pauses ? raw('checked') : ''} /> Stops during breaks <small class="muted">(for classes)</small></label>`;
 }
 
 const UNITS = { daily: ['day', 'days'], weekly: ['week', 'weeks'], monthly: ['month', 'months'] };
@@ -295,7 +362,7 @@ function syncRepeat(dlg) {
 }
 
 function readRepeat(v) {
-  const rule = { freq: v.freq, interval: Number(v.interval || 1), end_date: blankToNull(v.end_date) };
+  const rule = { freq: v.freq, interval: Number(v.interval || 1), end_date: blankToNull(v.end_date), pauses: !!v.pauses };
   if (v.freq === 'weekly') {
     rule.weekdays = WEEKDAY_KEYS.filter((k) => v[`wd_${k}`]);
     if (!rule.weekdays.length) throw new Error('Pick at least one weekday.');
@@ -511,7 +578,10 @@ export async function openBlockDialog({ block = null, date, start = usualTime(da
       } else {
         await api.post('/api/blocks', { ...payload, kind: k, task_id: k === 'task' ? Number(v.task_id) : null });
       }
-      toast(block ? 'Saved' : 'Added to calendar');
+      if (block && b.kind === 'task' && v.status === 'skipped' && b.status !== 'skipped') {
+        // Once this dialog is out of the way.
+        setTimeout(() => offerNextSlot(block.id, block.task_title || block.title, { onSaved }).catch(toastError), 0);
+      } else toast(block ? 'Saved' : 'Added to calendar');
       onSaved?.();
     },
     onOpen: (d, close) => {

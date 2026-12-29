@@ -1,6 +1,7 @@
 // Cross-cutting read models: the month calendar, the month summary strip, and
 // the context Claude reads before it plans.
 
+import { breaksBetween } from './breaks.js';
 import { budgetSummary, listBills } from './budget.js';
 import { listProjects } from './projects.js';
 import { describeRule, listRecurring, occurrences } from './recurring.js';
@@ -36,7 +37,7 @@ export function getCalendar(db, from, to, { clock } = {}) {
     Object.assign(spending, budgetSummary(db, m).daily);
   }
   const recurring = occurrences(db, f, t);
-  return { start: f, end: t, today: todayLocal(clock), now: nowLocal(clock), blocks, recurring, tasks_due: tasksDue, projects, bills, spending };
+  return { start: f, end: t, today: todayLocal(clock), now: nowLocal(clock), blocks, recurring, breaks: breaksBetween(db, f, t), tasks_due: tasksDue, projects, bills, spending };
 }
 
 /** Headline numbers for a month. */
@@ -105,7 +106,8 @@ export function plannerContext(db, { clock } = {}) {
     time_zone: timeZoneName(),
     availability: settings.availability,
     planning: settings.planning,
-    recurring_events: listRecurring(db).map((r) => ({ id: r.id, title: r.title, when: describeRule(r), until: r.end_date })),
+    recurring_events: listRecurring(db).map((r) => ({ id: r.id, title: r.title, when: describeRule(r), until: r.end_date, stops_during_breaks: r.pauses ? true : undefined })),
+    breaks: breaksBetween(db, today, addDays(today, 180)).map(({ title, start_date, end_date }) => ({ title, start_date, end_date })),
     estimation_track_record: estimationHistory(db, { limit: 30 }).summary,
     tasks: {
       open: open.length,
@@ -125,7 +127,7 @@ export function plannerContext(db, { clock } = {}) {
       'All times are local wall-clock times in the format YYYY-MM-DDTHH:MM.',
       'Priority: 1 = high, 2 = medium, 3 = low, 4 = someday.',
       'Unconfirmed past sessions were planned but never marked done or skipped. Ask the user about them before replanning those tasks.',
-      'Recurring events already block their time: find_free_slots and schedule_sessions account for them.',
+      'Recurring events already block their time: find_free_slots and schedule_sessions account for them. Those with stops_during_breaks do not happen during `breaks`.',
       'Pinned sessions were placed by the user. Do not move or remove them without asking.',
       "A task's effective estimate is Claude's estimate if set, else the user's. Never overwrite the user's estimate_minutes: set claude_estimate_minutes and estimate_note instead.",
       'map_of_user lists the notes Claude keeps about the user (the map). Read the ones that bear on the request with read_map_notes before planning. The server instructions say how to keep it.',

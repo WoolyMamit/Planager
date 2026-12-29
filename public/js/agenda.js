@@ -1,10 +1,10 @@
 // One day's schedule as a list, shared by Today and the calendar's day panel.
-// Work sessions get labeled Done and Skipped buttons. Clicking an item opens it.
+// Work sessions get labeled Done and Skipped buttons, and the one going on now
+// gets Finish now. Clicking an item opens it.
 
-import { api } from './api.js';
 import { openBlockDialog, openOccurrenceDialog } from './dialogs.js';
-import { cue } from './sound.js';
-import { fmtRange, html, toast } from './ui.js';
+import { finishSession, isRunning, markSession } from './reschedule.js';
+import { fmtRange, html } from './ui.js';
 
 export function blockClass(b) {
   if (b.kind === 'recurring') return 'item-recurring';
@@ -28,7 +28,9 @@ export function itemsOn(cal, date) {
 export function sessionButtons(b) {
   if (b.kind !== 'task') return '';
   return b.status === 'planned'
-    ? html`<button class="btn btn-small" data-action="block-status" data-status="done" data-id="${b.id}">Done</button>
+    ? html`${isRunning(b)
+        ? html`<button class="btn btn-small" data-action="finish-now" data-id="${b.id}" title="Ends it now and frees the rest of its time">Finish now</button>`
+        : html`<button class="btn btn-small" data-action="block-status" data-status="done" data-id="${b.id}">Done</button>`}
            <button class="btn btn-small btn-ghost" data-action="block-status" data-status="skipped" data-id="${b.id}" title="Frees the time so it can be planned again">Skipped</button>`
     : html`<span class="tag ${b.status === 'done' ? 'tag-ok' : ''}">${b.status}</span>
            <button class="btn btn-small btn-ghost" data-action="block-status" data-status="planned" data-id="${b.id}">Undo</button>`;
@@ -47,17 +49,14 @@ export function agendaItem(b) {
     </li>`;
 }
 
-const STATUS_TOAST = { done: 'Session marked done', skipped: 'Marked skipped. That time is free again.', planned: 'Back to planned' };
-
 /** Click handlers for agendaItem. `cal` is a function returning the calendar data on screen. */
 export function agendaHandlers(cal, rerender) {
   return {
-    'block-status': async (el) => {
-      await api.patch(`/api/blocks/${el.dataset.id}`, { status: el.dataset.status });
-      if (el.dataset.status === 'done') cue('done');
-      toast(STATUS_TOAST[el.dataset.status]);
-      rerender();
+    'block-status': (el) => {
+      const block = cal().blocks.find((b) => String(b.id) === el.dataset.id);
+      return markSession({ id: el.dataset.id, status: el.dataset.status, title: blockTitle(block) }, rerender);
     },
+    'finish-now': (el) => finishSession(el.dataset.id, rerender),
     'edit-block': (el) => {
       const block = cal().blocks.find((b) => String(b.id) === el.dataset.id);
       if (block) openBlockDialog({ block, onSaved: rerender });

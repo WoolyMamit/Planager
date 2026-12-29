@@ -76,7 +76,16 @@ const compactTask = (t) => ({
   files: t.file_count || undefined,
   project: t.project_id ? { id: t.project_id, title: t.project_title } : undefined,
   has_plan: !!t.plan,
+  repeats: t.repeat_text || undefined,
+  next_task: t.next_task,
 });
+
+// How a task comes back. One copy is open at a time, so never create the later ones yourself.
+const repeatInput = {
+  repeat_every: z.number().int().min(1).max(365).nullable().optional().describe('For a task that comes back: every this many repeat_unit. Finishing it creates the next one. null stops it'),
+  repeat_unit: z.enum(['day', 'week', 'month']).optional().describe('Default week'),
+  repeat_from: z.enum(['due', 'done']).optional().describe('"due" (default) keeps to the schedule and needs a due_date. "done" counts from the day it is finished'),
+};
 
 const compactBlock = (b) => ({
   id: b.id,
@@ -246,6 +255,7 @@ tool(
       estimate_note: z.string().optional().describe('Why you estimated that'),
       priority: z.number().int().min(1).max(4).optional().describe('1 high, 2 medium (default), 3 low, 4 someday'),
       project_id: z.number().int().optional(),
+      ...repeatInput,
     },
   },
   (args) => compactTask(tasks.createTask(db, args)),
@@ -258,7 +268,8 @@ tool(
     description:
       'Changes a task. Save your estimate in claude_estimate_minutes with a short estimate_note. Never change estimate_minutes (the user\'s own) ' +
       'unless they ask. Save the work plan in `plan`: numbered steps, each tagged with the session that covers it. ' +
-      'Setting status "done" or "dropped" removes its future sessions. Pass due_date null to clear it.',
+      'Setting status "done" or "dropped" removes its future sessions. For a repeating task it also creates the next one, returned in ' +
+      'next_task. Pass due_date null to clear it.',
     inputSchema: {
       id: z.number().int(),
       title: z.string().optional(),
@@ -272,6 +283,7 @@ tool(
       status: z.enum(['open', 'done', 'dropped']).optional(),
       project_id: z.number().int().nullable().optional(),
       plan: z.string().optional().describe('The work plan, simple markdown'),
+      ...repeatInput,
     },
   },
   ({ id, ...patch }) => compactTask(tasks.updateTask(db, id, patch)),
@@ -439,9 +451,10 @@ tool(
       start_date: date('First day it applies').optional().describe('Default today'),
       end_date: date('Last day it applies').optional(),
       notes: z.string().optional(),
+      stops_during_breaks: z.boolean().optional().describe('true for classes, which stop during school breaks. false (default) for a job'),
     },
   },
-  (args) => recurring.createRecurring(db, args),
+  ({ stops_during_breaks, ...args }) => recurring.createRecurring(db, { ...args, pauses: !!stops_during_breaks }),
 );
 
 tool(

@@ -40,7 +40,7 @@ export function getBlock(db, id) {
 }
 
 /** Everything that takes up time: blocks (except skipped ones) and recurring events. */
-function busyBlocks(db, fromDT, toDT, excludeIds = []) {
+export function busyBlocks(db, fromDT, toDT, excludeIds = []) {
   const blocks = db
     .prepare(
       `SELECT id, kind, title, start_at AS start, end_at AS end FROM blocks

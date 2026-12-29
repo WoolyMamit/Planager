@@ -1,7 +1,7 @@
 // npm run update and database backups, against real git repositories in a temp folder.
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -257,10 +257,64 @@ describe('npm run update', () => {
     const fake = http.createServer((req, res) => res.end(JSON.stringify({ ok: true, app: 'planager' })));
     await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
     try {
-      await assert.rejects(update({ port: fake.address().port }), (err) => err instanceof UpdateStop && /Compass is open. Quit it first/.test(err.message));
+      await assert.rejects(update({ port: fake.address().port }), (err) => err instanceof UpdateStop && /Compass is open. Close its window/.test(err.message));
     } finally {
       await new Promise((resolve) => fake.close(resolve));
     }
+  });
+
+  // A Compass whose window is closed: it answers, and ends its program when asked to quit.
+  const inTray = async ({ stubborn = false } = {}) => {
+    const program = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    const asked = [];
+    const fake = http.createServer((req, res) => {
+      asked.push(`${req.method} ${req.url}`);
+      if (req.method !== 'POST') return res.end(JSON.stringify({ ok: true, app: 'compass', tray: true }));
+      if (stubborn) return res.writeHead(400).end('{"error":"Compass is open."}');
+      res.end(JSON.stringify({ quitting: true, pid: program.pid }));
+      setTimeout(() => {
+        program.kill('SIGKILL');
+        fake.close();
+        fake.closeAllConnections();
+      }, 300);
+    });
+    await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
+    return { port: fake.address().port, asked, end: () => { program.kill('SIGKILL'); fake.close(); fake.closeAllConnections(); } };
+  };
+
+  it('closes a Compass that waits in the tray, and only when there is something to install', async () => {
+    await update();
+    const idle = await inTray();
+    try {
+      assert.equal((await update({ port: idle.port })).updated, false);
+      assert.deepEqual(idle.asked, ['GET /api/health'], 'nothing new, so it goes on running');
+    } finally {
+      idle.end();
+    }
+    publish('README.md', 'v5\n');
+    const app = await inTray();
+    try {
+      const r = await update({ port: app.port });
+      assert.equal(r.updated, true);
+      assert.ok(app.asked.includes('POST /api/desktop/quit'));
+      assert.ok(r.lines.some((l) => /Closing Compass/.test(l)));
+      assert.ok(r.lines.at(-1).includes('npm start'));
+    } finally {
+      app.end();
+    }
+  });
+
+  it('changes nothing when that Compass does not close', async () => {
+    publish('README.md', 'v6\n');
+    const head = git(user, 'rev-parse', 'HEAD');
+    const app = await inTray({ stubborn: true });
+    try {
+      await assert.rejects(update({ port: app.port }), (err) => err instanceof UpdateStop && /did not close/.test(err.message));
+      assert.equal(git(user, 'rev-parse', 'HEAD'), head);
+    } finally {
+      app.end();
+    }
+    assert.equal((await update()).updated, true);
   });
 
   it('installs missing dependencies even when the code is already up to date', async () => {

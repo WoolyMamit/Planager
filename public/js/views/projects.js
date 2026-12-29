@@ -11,7 +11,7 @@ import { renderMarkdown } from '../markdown.js';
 import { openProjectPicker } from '../pictures.js';
 import { cue } from '../sound.js';
 import {
-  confirmDialog, duration, fmtDate, html, onActions, openDialog, plural, progressBar, raw, relativeDistance, relativeDay, toast, toastError, todayISO,
+  confirmDialog, duration, fmtDate, fmtTime, html, onActions, openDialog, plural, progressBar, raw, relativeDistance, relativeDay, ruleText, toast, toastError, todayISO,
 } from '../ui.js';
 
 const fmtNum = (n) => (Number.isInteger(n) ? n.toLocaleString() : Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }));
@@ -84,6 +84,9 @@ export function openNewProject() {
   });
 }
 
+/** A course's final exam, until it is over. */
+const examAhead = (g) => (g.final_exam && g.final_exam.end.slice(0, 10) >= todayISO() ? g.final_exam : null);
+
 function projectCard(g) {
   const progress = g.measurable
     ? html`${progressBar(g.progress, { tone: 'project' })}<p class="small muted">${fmtNum(g.current_value)} of ${fmtNum(g.target_value)} ${g.unit}</p>`
@@ -95,6 +98,7 @@ function projectCard(g) {
       <div class="task-meta">
         ${g.status !== 'active' ? html`<span class="chip">${g.status === 'completed' ? 'Finished' : 'Archived'}</span>` : ''}
         ${g.target_date && g.status === 'active' ? html`<span class="chip">Deadline ${relativeDistance(g.target_date)}</span>` : ''}
+        ${examAhead(g) && g.status === 'active' ? html`<span class="chip">Final exam ${relativeDistance(g.final_exam.start.slice(0, 10))}</span>` : ''}
         ${g.invested_minutes ? html`<span class="chip">${duration(g.invested_minutes)} invested</span>` : ''}
         ${g.tasks_open ? html`<span class="chip">${plural(g.tasks_open, 'open task')}</span>` : ''}
       </div>
@@ -132,6 +136,7 @@ function detail(g) {
           <h2>${g.title}</h2>
           <div class="task-meta">
             ${g.target_date ? html`<span class="chip">Deadline ${fmtDate(g.target_date, { month: 'short', day: 'numeric', year: 'numeric' })}, ${relativeDistance(g.target_date)}</span>` : ''}
+            ${g.final_exam ? html`<a class="chip" href="#/calendar/week/${g.final_exam.start.slice(0, 10)}">Final exam ${fmtDate(g.final_exam.start.slice(0, 10))}, ${fmtTime(g.final_exam.start)}${g.final_exam.notes ? `, ${g.final_exam.notes}` : ''}</a>` : ''}
             ${g.status !== 'active' ? html`<span class="chip">${g.status === 'completed' ? 'Finished' : 'Archived'}</span>` : ''}
           </div>
         </div>
@@ -161,6 +166,8 @@ function detail(g) {
               : ''}
           </div>`
         : ''}
+
+      ${g.classes ? html`<h3>Class times</h3><ul class="mini-list">${g.classes.map((c) => html`<li>${c.title === g.title ? '' : html`<span>${c.title}</span> `}<span class="muted">${ruleText(c.summary)}${c.notes ? `, ${c.notes}` : ''}</span></li>`)}</ul>` : ''}
 
       <h3>What and why</h3>
       ${g.description
@@ -266,7 +273,8 @@ export async function render(root, { params, rerender }) {
         onOpen: (dlg, close) => {
           syncMeasured(dlg);
           dlg.querySelector('[data-delete]').addEventListener('click', async () => {
-            if (!(await confirmDialog(`Delete "${g.title}" and its check-ins? Linked tasks are kept.`))) return;
+            const course = [g.classes && 'its class times', g.final_exam && 'its final exam'].filter(Boolean).map((x) => `, ${x}`).join('');
+            if (!(await confirmDialog(`Delete "${g.title}"${course} and its check-ins? Linked tasks are kept.`))) return;
             await api.del(`/api/projects/${g.id}`);
             close();
             location.hash = '#/projects';

@@ -7,6 +7,7 @@
 import { transaction } from '../db.js';
 import { checkImageRef, pruneImages } from './images.js';
 import { NotFoundError, UserError } from './errors.js';
+import { listRecurring } from './recurring.js';
 import { monthBounds, nowLocal, parseDate, todayLocal, currentMonth } from './time.js';
 import { has, int, num, oneOf, str } from './validate.js';
 
@@ -25,8 +26,9 @@ const PROJECT_SELECT = `
        WHERE t.project_id = g.id AND b.status = 'done' AND b.start_at >= :month_start) AS month_minutes,
     (SELECT COUNT(*) FROM project_checkins c WHERE c.project_id = g.id) AS checkin_count,
     (SELECT MAX(c.date) FROM project_checkins c WHERE c.project_id = g.id) AS last_checkin,
-    (SELECT c.note FROM project_checkins c WHERE c.project_id = g.id ORDER BY c.date DESC, c.id DESC LIMIT 1) AS last_note
-  FROM projects g
+    (SELECT c.note FROM project_checkins c WHERE c.project_id = g.id ORDER BY c.date DESC, c.id DESC LIMIT 1) AS last_note,
+    e.start_at AS exam_start, e.end_at AS exam_end, e.notes AS exam_notes
+  FROM projects g LEFT JOIN blocks e ON e.id = g.exam_id
 `;
 
 const measurable = (g) => g.target_value != null && g.target_value > 0;
@@ -36,9 +38,15 @@ function enrich(g) {
   if (measurable(g)) progress = g.current_value / g.target_value;
   else if (g.tasks_total) progress = g.tasks_done / g.tasks_total;
   const invested = g.session_minutes + g.unsessioned_minutes;
-  const { session_minutes: _s, unsessioned_minutes: _u, month_minutes: month, ...rest } = g;
+  const {
+    session_minutes: _s, unsessioned_minutes: _u, month_minutes: month,
+    semester_id: semester, exam_id: examId, exam_start: start, exam_end: end, exam_notes: notes, ...rest
+  } = g;
   return {
     ...rest,
+    // Only a course has these. See semesters.js.
+    ...(semester ? { semester_id: semester } : {}),
+    ...(start ? { final_exam: { block_id: examId, start, end, notes } } : {}),
     measurable: measurable(g),
     progress: progress == null ? null : Math.max(0, Math.min(1, Math.round(progress * 1000) / 1000)),
     invested_minutes: invested,
@@ -68,6 +76,8 @@ export function getProject(db, id, { clock } = {}) {
     )
     .all(project.id);
   project.checkins = db.prepare('SELECT id, date, note FROM project_checkins WHERE project_id = ? ORDER BY date DESC, id DESC LIMIT 50').all(project.id);
+  const classes = listRecurring(db).filter((r) => r.project_id === project.id);
+  if (classes.length) project.classes = classes.map((r) => ({ id: r.id, title: r.title, summary: r.summary, notes: r.notes, start_date: r.start_date, end_date: r.end_date }));
   return project;
 }
 
@@ -144,9 +154,20 @@ export function deleteCheckin(db, checkinId) {
   return { deleted: true };
 }
 
+/** Takes a course's class times and final exam off the calendar. */
+export function removeCourseTimes(db, projectId) {
+  db.prepare('DELETE FROM recurring_events WHERE project_id = ?').run(projectId);
+  db.prepare('DELETE FROM blocks WHERE id = (SELECT exam_id FROM projects WHERE id = ?)').run(projectId);
+}
+
+/** Deletes a project. Its tasks stay. A course takes its class times and exam with it. */
 export function deleteProject(db, id) {
-  const { changes } = db.prepare('DELETE FROM projects WHERE id = ?').run(int(id, 'project id'));
-  if (!changes) throw new NotFoundError('Project', id);
+  const projectId = int(id, 'project id');
+  transaction(db, () => {
+    removeCourseTimes(db, projectId);
+    const { changes } = db.prepare('DELETE FROM projects WHERE id = ?').run(projectId);
+    if (!changes) throw new NotFoundError('Project', id);
+  });
   pruneImages(db);
   return { deleted: true };
 }

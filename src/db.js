@@ -260,6 +260,52 @@ export const MIGRATIONS = [
   DROP TABLE recurring_events;
   ALTER TABLE recurring_new RENAME TO recurring_events;
   `,
+
+  // v6: breaks and semesters, tasks that repeat, and reminders already given.
+  // A course is a project that belongs to a semester. Its class times are
+  // repeating events that name it, and its final exam is an event on the calendar.
+  `
+  CREATE TABLE breaks (
+    id         INTEGER PRIMARY KEY,
+    title      TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date   TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    CHECK (end_date >= start_date)
+  );
+
+  CREATE TABLE semesters (
+    id         INTEGER PRIMARY KEY,
+    title      TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date   TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    CHECK (end_date >= start_date)
+  );
+
+  ALTER TABLE projects ADD COLUMN semester_id INTEGER REFERENCES semesters(id) ON DELETE SET NULL;
+  ALTER TABLE projects ADD COLUMN exam_id INTEGER REFERENCES blocks(id) ON DELETE SET NULL;
+  ALTER TABLE recurring_events ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+  -- 1: stops during breaks, like a class. 0: goes on, like a job.
+  ALTER TABLE recurring_events ADD COLUMN pauses INTEGER NOT NULL DEFAULT 0;
+
+  -- A task that comes back once it is finished. repeat_from 'due' keeps to a
+  -- schedule: repeat_next is when the next one is due, and repeat_day keeps a
+  -- monthly one on the 31st through shorter months. 'done' waits that long
+  -- after you finish. repeat_of is the finished task a copy came from.
+  ALTER TABLE tasks ADD COLUMN repeat_every INTEGER;
+  ALTER TABLE tasks ADD COLUMN repeat_unit TEXT CHECK (repeat_unit IN ('day', 'week', 'month'));
+  ALTER TABLE tasks ADD COLUMN repeat_from TEXT CHECK (repeat_from IN ('due', 'done'));
+  ALTER TABLE tasks ADD COLUMN repeat_next TEXT;
+  ALTER TABLE tasks ADD COLUMN repeat_day INTEGER;
+  ALTER TABLE tasks ADD COLUMN repeat_of INTEGER REFERENCES tasks(id) ON DELETE SET NULL;
+  CREATE INDEX tasks_repeat_of ON tasks(repeat_of);
+
+  CREATE TABLE reminders_sent (
+    key TEXT PRIMARY KEY,
+    at  TEXT NOT NULL
+  );
+  `,
 ];
 
 const DEFAULT_CATEGORIES = [

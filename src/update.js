@@ -1,7 +1,8 @@
 // `npm run update`: brings this copy of Compass up to date from GitHub.
-// It refuses while Compass is running, backs up the database, only ever
-// fast-forwards (never merges or overwrites your own commits), and reinstalls
-// dependencies only when they changed.
+// It refuses while Compass's window is open, and closes a Compass that only
+// waits in the system tray. It backs up the database, only ever fast-forwards
+// (never merges or overwrites your own commits), and reinstalls dependencies
+// only when they changed.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,16 +22,50 @@ function run(cmd, args, cwd, { inherit = false, shell = false } = {}) {
   return { ok: r.status === 0, out: (r.stdout ?? '').trimEnd(), err: (r.stderr ?? '').trim() };
 }
 
-async function appRunning(port) {
+/** What answers on Compass's port: null when nothing of ours does. */
+async function runningApp(port) {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) });
-    return ['compass', 'planager'].includes((await r.json()).app);
+    const health = await r.json();
+    return ['compass', 'planager'].includes(health.app) ? health : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+/** Asks a Compass in the tray to quit, and waits until its program is gone: Windows cannot replace files in use. */
+async function closeFromTray(port) {
+  let pid;
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/api/desktop/quit`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(3000),
+    });
+    if (!r.ok) return false;
+    ({ pid } = await r.json());
+  } catch {
+    return false;
+  }
+  for (let i = 0; i < 60; i++) {
+    if (!alive(pid) && !(await runningApp(port))) {
+      // Its helper programs end a moment later, and Windows holds on to their files until then.
+      if (process.platform === 'win32') await wait(1000);
+      return true;
+    }
+    await wait(250);
+  }
+  return false;
+}
 
 export async function runUpdate({
   repoDir,
@@ -47,9 +82,16 @@ export async function runUpdate({
         'Clone it once with the git clone command in the README. Your data lives in your home folder (~/.compass, or ~/.planager from before the rename), not in this folder, so nothing is lost.',
     );
   }
-  if (await appRunning(port)) {
-    throw new UpdateStop('Compass is open. Quit it first (close its window, or press Ctrl+C where npm run serve is running), then run npm run update again.');
+  const app = await runningApp(port);
+  if (app && !app.tray) {
+    throw new UpdateStop('Compass is open. Close its window (or press Ctrl+C where npm run serve is running), then run npm run update again.');
   }
+  // One that waits in the tray goes on giving reminders until there is something to install.
+  const closeApp = async () => {
+    if (!app) return;
+    log('Closing Compass, which was waiting in the system tray.');
+    if (!(await closeFromTray(port))) throw new UpdateStop('Compass did not close. Right-click its icon by the clock, pick Quit Compass, then run npm run update again.');
+  };
 
   log('Checking GitHub for a newer version.');
   const fetched = git('fetch', '--quiet');
@@ -70,6 +112,7 @@ export async function runUpdate({
     // Code that arrived some other way (a plain git pull) can need packages that were never installed.
     if (missingDependencies(repoDir).length) {
       log('Already up to date, but some dependencies are missing.');
+      await closeApp();
       install();
       return { updated: false, installed: true };
     }
@@ -97,6 +140,7 @@ export async function runUpdate({
     );
   }
 
+  await closeApp();
   let backup = null;
   let missed = [];
   if (fs.existsSync(dbFile)) {

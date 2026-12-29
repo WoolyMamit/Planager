@@ -65,6 +65,14 @@ export function addDays(s, n) {
   return isoDate(d);
 }
 
+/** When the next one of a repeating task is due: n days, weeks or months on. The 31st becomes the last day of a shorter month. */
+export function nextDue(due, n, unit) {
+  if (unit !== 'month') return addDays(due, unit === 'week' ? n * 7 : n);
+  const d = parseISODate(due);
+  const last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0);
+  return isoDate(new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate())));
+}
+
 export function shiftMonth(month, n) {
   const [y, m] = month.split('-').map(Number);
   const d = new Date(y, m - 1 + n, 1);
@@ -225,7 +233,7 @@ export const toastError = (err) => toast(err?.message ?? String(err), { tone: 'd
  */
 export function openDialog({ title, body, submitLabel = 'Save', buttons = null, onSubmit, extraActions = '', wide = false, onOpen, cancelLabel = 'Cancel' }) {
   const dlg = document.createElement('dialog');
-  dlg.className = wide ? 'wide' : '';
+  dlg.className = wide === 'x' ? 'wide xwide' : wide ? 'wide' : '';
   dlg.innerHTML = String(html`
     <form method="dialog" novalidate>
       <header><h2>${title}</h2><button type="button" class="icon-btn" data-close aria-label="Close">✕</button></header>
@@ -254,7 +262,7 @@ export function openDialog({ title, body, submitLabel = 'Save', buttons = null, 
   let asking = false;
   const leave = async () => {
     if (asking) return;
-    if (hasUnsaved(form)) {
+    if (hasUnsaved(form) || form.dataset.changed) {
       asking = true;
       const discard = await confirmDialog('Close without saving? What you typed here is lost.', { confirmLabel: 'Discard' });
       asking = false;

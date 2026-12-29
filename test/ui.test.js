@@ -2,7 +2,10 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { duration, html, parseDuration, ruleText } from '../public/js/ui.js';
+import { duration, html, nextDue, parseDuration, ruleText } from '../public/js/ui.js';
+import { createTask } from '../src/core/tasks.js';
+import { addDays } from '../src/core/time.js';
+import { openDb } from '../src/db.js';
 
 describe('lengths of time', () => {
   it('reads the ways people type them', () => {
@@ -14,6 +17,19 @@ describe('lengths of time', () => {
 
   it('writes back what it reads', () => {
     for (const m of [5, 45, 60, 95, 600]) assert.equal(parseDuration(duration(m)), m);
+  });
+});
+
+describe('the next one of a repeating task', () => {
+  it('is due when the form says it is, on any date', () => {
+    const db = openDb(':memory:');
+    for (let day = '2027-01-01'; day < '2028-03-02'; day = addDays(day, 1)) {
+      for (const [n, unit] of [[1, 'day'], [2, 'week'], [1, 'month'], [7, 'month'], [14, 'month']]) {
+        const t = createTask(db, { title: 'x', due_date: day, repeat_every: n, repeat_unit: unit });
+        assert.equal(nextDue(day, n, unit), t.repeat_next, `${day} + ${n} ${unit}`);
+      }
+    }
+    db.close();
   });
 });
 

@@ -1,6 +1,8 @@
-// REST routes for the web UI. Each handler receives (db, { params, query, body, assistant })
-// and returns JSON-serializable data, or a promise of it.
+// REST routes for the web UI. Each handler receives (db, { params, query, body, assistant, chores, desktop })
+// and returns JSON-serializable data. One that changes the planner runs inside a
+// transaction. A route marked `free` does not, and may return a promise.
 
+import * as breaks from './core/breaks.js';
 import * as budget from './core/budget.js';
 import { UserError } from './core/errors.js';
 import * as files from './core/files.js';
@@ -9,14 +11,25 @@ import * as projects from './core/projects.js';
 import * as map from './core/map.js';
 import * as recurring from './core/recurring.js';
 import { getCalendar, monthSummary } from './core/overview.js';
+import * as planning from './core/planning.js';
 import * as schedule from './core/schedule.js';
 import { search } from './core/search.js';
+import * as semesters from './core/semesters.js';
 import { getSettings, updateSettings } from './core/settings.js';
 import * as tasks from './core/tasks.js';
 import { currentMonth } from './core/time.js';
 import { dataVersion } from './db.js';
+import { isThere, listBackups, restoreBackup } from './restore.js';
 
 const bool = (v) => v === 'true' || v === '1';
+
+const backupsNow = async (db) => listBackups(db, { there: await isThere(getSettings(db).backup.folder) });
+
+/** What only the desktop app can do: its window, the tray, a folder picker. In a browser these say so. */
+const needsDesktop = (fn) => (db, ctx) => {
+  if (!ctx.desktop) throw new UserError('Only the desktop app can do that.');
+  return fn(ctx.desktop, ctx.body);
+};
 
 function decodeParam(part) {
   try {
@@ -27,7 +40,8 @@ function decodeParam(part) {
 }
 
 export const routes = [
-  ['GET', '/api/health', () => ({ ok: true, app: 'compass' })],
+  // `tray` is true when the window is closed and nothing is going on, so an update may close the app (src/update.js).
+  ['GET', '/api/health', (db, { desktop, assistant }) => ({ ok: true, app: 'compass', ...(desktop?.inTray() && !assistant?.active ? { tray: true } : {}) })],
   ['GET', '/api/version', (db) => ({ version: dataVersion(db) })],
 
   ['GET', '/api/calendar', (db, { query }) => getCalendar(db, query.start, query.end)],
@@ -48,6 +62,9 @@ export const routes = [
   // Pictures for the banner and project cards. GET /api/images/<name> is served by server.js.
   ['POST', '/api/images', (db, { raw }) => images.saveImage(db, raw), { raw: true }],
   ['GET', '/api/estimation-history', (db) => tasks.estimationHistory(db)],
+  // Find time: a proposal, and booking what was accepted of it.
+  ['GET', '/api/tasks/:id/find-time', (db, { params, query }) => planning.proposeSessions(db, params.id, { minutes: query.minutes, spread: bool(query.spread) })],
+  ['POST', '/api/tasks/:id/sessions', (db, { params, body }) => planning.bookSessions(db, params.id, body.sessions)],
 
   ['GET', '/api/recurring', (db) => recurring.listRecurring(db)],
   ['POST', '/api/recurring', (db, { body }) => recurring.createRecurring(db, body)],
@@ -63,7 +80,23 @@ export const routes = [
   ['GET', '/api/sessions/unconfirmed', (db) => schedule.unconfirmedSessions(db, { openTasksOnly: true })],
   ['POST', '/api/blocks/clear', (db, { body }) =>
     schedule.removeBlocks(db, { from: body.start_date, to: body.end_date, onlyClaude: body.only_claude !== false })],
+  ['POST', '/api/blocks/:id/finish', (db, { params }) => planning.finishNow(db, params.id)],
+  ['GET', '/api/blocks/:id/next-slot', (db, { params }) => planning.nextSlotFor(db, params.id)],
+  ['POST', '/api/blocks/:id/again', (db, { params, body }) => planning.bookAgain(db, params.id, body)],
+  // Running late: what the rest of today would look like, and moving it that way.
+  ['GET', '/api/late', (db, { query }) => planning.lateProposal(db, { minutes: query.minutes ?? 30 })],
+  ['POST', '/api/late', (db, { body }) => planning.applyMoves(db, body.moves)],
   ['GET', '/api/free-slots', (db, { query }) => schedule.findFreeSlots(db, query.start, query.end)],
+
+  ['GET', '/api/breaks', (db) => breaks.listBreaks(db)],
+  ['POST', '/api/breaks', (db, { body }) => breaks.createBreak(db, body)],
+  ['PATCH', '/api/breaks/:id', (db, { params, body }) => breaks.updateBreak(db, params.id, body)],
+  ['DELETE', '/api/breaks/:id', (db, { params }) => breaks.deleteBreak(db, params.id)],
+  ['GET', '/api/semesters', (db) => semesters.listSemesters(db)],
+  ['POST', '/api/semesters', (db, { body }) => semesters.saveSemester(db, null, body)],
+  ['GET', '/api/semesters/:id', (db, { params }) => semesters.getSemester(db, params.id)],
+  ['PATCH', '/api/semesters/:id', (db, { params, body }) => semesters.saveSemester(db, params.id, body)],
+  ['DELETE', '/api/semesters/:id', (db, { params }) => semesters.deleteSemester(db, params.id)],
 
   ['GET', '/api/projects', (db, { query }) => projects.listProjects(db, { status: query.status || 'all' })],
   ['POST', '/api/projects', (db, { body }) => projects.createProject(db, body)],
@@ -94,6 +127,23 @@ export const routes = [
   ['GET', '/api/settings', (db) => getSettings(db)],
   ['PATCH', '/api/settings', (db, { body }) => updateSettings(db, body)],
 
+  ['GET', '/api/backups', (db) => backupsNow(db)],
+  ['POST', '/api/backups', async (db, { chores }) => {
+    const { missed, second } = await chores.backup({ now: true });
+    return { ...(await backupsNow(db)), missed: [...new Set([...(missed ?? []), ...(second?.missed ?? [])])] };
+  }, { free: true }],
+  ['POST', '/api/backups/restore', (db, { body, assistant }) => {
+    if (assistant?.active) throw new UserError('Claude is still working on a reply. Wait for it or press Stop, then restore.');
+    return restoreBackup(db, body);
+  }, { free: true }],
+
+  // The desktop app: what it can do here, and asking it to.
+  ['GET', '/api/desktop', (db, { desktop }) => desktop?.status() ?? { desktop: false }],
+  ['POST', '/api/desktop/reminder', needsDesktop((desktop) => desktop.showExample()), { free: true }],
+  ['POST', '/api/desktop/folder', needsDesktop((desktop, body) => desktop.pickFolder(body)), { free: true }],
+  ['POST', '/api/desktop/login', needsDesktop((desktop, body) => desktop.openAtLogin(!!body.on)), { free: true }],
+  ['POST', '/api/desktop/quit', needsDesktop((desktop) => desktop.quitFromTray()), { free: true }],
+
   // The map of you: Claude's notes about you, and its changes to them.
   ['GET', '/api/map', (db) => map.mapStatus(db)],
   ['GET', '/api/map/changes/:id', (db, { params }) => map.getChange(db, params.id)],
@@ -109,14 +159,14 @@ export const routes = [
 ].map(([method, pattern, handler, opts = {}]) => {
   const keys = [];
   const re = new RegExp(`^${pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)'))}$`);
-  return { method, re, keys, handler, raw: !!opts.raw };
+  return { method, re, keys, handler, raw: !!opts.raw, free: !!opts.free };
 });
 
 export function matchRoute(method, pathname) {
   for (const r of routes) {
     if (r.method !== method) continue;
     const m = r.re.exec(pathname);
-    if (m) return { handler: r.handler, raw: r.raw, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeParam(m[i + 1])])) };
+    if (m) return { handler: r.handler, raw: r.raw, free: r.free, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeParam(m[i + 1])])) };
   }
   return null;
 }

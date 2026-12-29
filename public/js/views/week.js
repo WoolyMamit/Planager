@@ -3,11 +3,13 @@
 // resized from their bottom edge, in 15 minute steps. A session you move is
 // pinned, so Claude leaves it where you put it.
 // Routine: your usual week. Repeating events (the fixed schedule) and the task
-// hours Claude may book sessions in. Click a day to change its task hours.
+// hours sessions may go in. Click a day to change its task hours. Below it,
+// the semester and its breaks.
 
 import { api } from '../api.js';
 import { openBlockDialog, openHoursDialog, openOccurrenceDialog, openRecurringDialog } from '../dialogs.js';
-import { addDays, duration, fmtDate, fmtTime, html, parseISODate, raw, ruleText, toast, toastError, todayISO } from '../ui.js';
+import { dateSpan, openBreakDialog, openSemesterDialog } from '../semester.js';
+import { addDays, duration, fmtDate, fmtTime, html, parseISODate, plural, raw, ruleText, toast, toastError, todayISO } from '../ui.js';
 import { modeSwitch } from './calendar.js';
 
 const HOUR_PX = 48;
@@ -163,6 +165,7 @@ export async function render(root, ctx) {
     }));
     const booked = items.filter((i) => i.kind === 'task' && i.status !== 'skipped').reduce((s, i) => s + (i.to - i.from), 0);
     const flags = [
+      ...cal.breaks.filter((b) => b.start_date <= day && day <= b.end_date).map((b) => html`<span class="wk-flag flag-break" title="Classes stop during breaks">${b.title}</span>`),
       ...cal.tasks_due.filter((t) => t.due_date === day).map((t) => html`<a class="wk-flag flag-due ${t.status === 'done' ? 'is-done' : ''}" href="#/tasks/${t.id}" title="Task due">Due: ${t.title}</a>`),
       ...cal.bills.filter((b) => b.due_date === day).map((b) => html`<span class="wk-flag flag-bill ${b.paid ? 'is-done' : ''}" title="Bill due">Bill: ${b.name}</span>`),
       ...cal.projects.filter((g) => g.target_date === day).map((g) => html`<a class="wk-flag flag-project" href="#/projects/${g.id}" title="Project deadline">Deadline: ${g.title}</a>`),
@@ -257,7 +260,11 @@ function onWeekday(rule, key) {
 
 async function renderRoutine(root, { settings, rerender, reloadSettings }) {
   const today = todayISO();
-  const rules = (await api.get('/api/recurring')).filter((r) => !r.end_date || r.end_date >= today);
+  const [allRules, semesters, allBreaks] = await Promise.all([api.get('/api/recurring'), api.get('/api/semesters'), api.get('/api/breaks')]);
+  const rules = allRules.filter((r) => !r.end_date || r.end_date >= today);
+  // A semester stays in reach until its last final exam is over.
+  const running = semesters.filter((s) => (s.last_exam ?? s.end_date) >= today || s.end_date >= today).reverse();
+  const breaks = allBreaks.filter((b) => b.end_date >= today);
   const availability = settings.availability ?? {};
   const order = settings.week_start === 'mon' ? [...WEEKDAY_KEYS.slice(1), 'sun'] : WEEKDAY_KEYS;
   const byKey = new Map();
@@ -298,6 +305,7 @@ async function renderRoutine(root, { settings, rerender, reloadSettings }) {
       <h1>Routine</h1>
       <div class="row gap-s wrap">
         ${modeSwitch('routine', today)}
+        ${running.length ? '' : html`<button class="btn" data-new-semester>+ Semester</button>`}
         <button class="btn btn-primary" data-add>+ Repeating event</button>
       </div>
     </header>
@@ -310,6 +318,7 @@ async function renderRoutine(root, { settings, rerender, reloadSettings }) {
       <span class="muted small">${duration(weekly) || '0h'} of task hours a week. Click a day to change its hours.</span>
     </div>
 
+    <div class="routine-cards">
     <section class="card">
       <header class="card-head"><h2>Fixed schedule</h2></header>
       ${rules.length
@@ -319,11 +328,41 @@ async function renderRoutine(root, { settings, rerender, reloadSettings }) {
               <span class="muted small">${ruleText(r.summary)}${r.end_date ? `, until ${fmtDate(r.end_date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}</span>
             </button></li>`)}</ul>`
         : html`<p class="empty">Nothing repeats yet. Add work, classes or anything else that happens every week.</p>`}
-    </section>`);
+    </section>
+    <div>
+      <section class="card">
+        <header class="card-head"><h2>Semester</h2>
+          <button class="btn btn-small" data-new-semester>+ Semester</button></header>
+        ${running.length
+          ? html`<ul class="repeat-list">${running.map((s) => html`
+              <li><button class="repeat-main" data-semester="${s.id}">
+                <span class="repeat-title">${s.title}</span>
+                <span class="muted small">${dateSpan(s.start_date, s.end_date)}, ${plural(s.course_count, 'course')}</span>
+              </button></li>`)}</ul>`
+          : html`<p class="empty">Your classes, breaks and final exams, all in one form.</p>`}
+      </section>
+      <section class="card">
+        <header class="card-head"><h2>Breaks</h2>
+          <button class="btn btn-small" data-new-break>+ Break</button></header>
+        ${breaks.length
+          ? html`<ul class="repeat-list">${breaks.map((b) => html`
+              <li><button class="repeat-main" data-break="${b.id}">
+                <span class="repeat-title">${b.title}</span>
+                <span class="muted small">${dateSpan(b.start_date, b.end_date)}</span>
+              </button></li>`)}</ul>`
+          : html`<p class="empty">Days when classes stop, like spring break or a holiday.</p>`}
+      </section>
+    </div>
+    </div>`);
 
   const editRule = (rule) => openRecurringDialog({ rule, onSaved: rerender });
   root.querySelector('[data-add]').addEventListener('click', () => openRecurringDialog({ date: today, onSaved: rerender }));
   root.querySelectorAll('[data-rule]').forEach((el) => el.addEventListener('click', () => editRule(rules.find((r) => String(r.id) === el.dataset.rule))));
+  const semester = (id) => openSemesterDialog({ id, weekStart: settings.week_start, onSaved: rerender }).catch(toastError);
+  root.querySelectorAll('[data-new-semester]').forEach((el) => el.addEventListener('click', () => semester(null)));
+  root.querySelectorAll('[data-semester]').forEach((el) => el.addEventListener('click', () => semester(el.dataset.semester)));
+  root.querySelector('[data-new-break]').addEventListener('click', () => openBreakDialog({ onSaved: rerender }).catch(toastError));
+  root.querySelectorAll('[data-break]').forEach((el) => el.addEventListener('click', () => openBreakDialog({ brk: breaks.find((b) => String(b.id) === el.dataset.break), onSaved: rerender }).catch(toastError)));
   root.querySelector('.wk-cols').addEventListener('click', (e) => {
     const block = e.target.closest('.wk-block');
     if (block) return editRule(byKey.get(block.dataset.key).rule);

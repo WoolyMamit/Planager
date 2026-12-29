@@ -1,11 +1,12 @@
 import { transaction } from '../db.js';
 import { NotFoundError, UserError } from './errors.js';
 import { listTaskFiles, removeTaskFolder } from './files.js';
-import { nowLocal, parseDate } from './time.js';
+import { addDays, addMonths, nowLocal, parseDate } from './time.js';
 import { has, int, oneOf, str } from './validate.js';
 
 export const PRIORITY_LABELS = { 1: 'high', 2: 'medium', 3: 'low', 4: 'someday' };
 const STATUSES = ['open', 'done', 'dropped'];
+const REPEAT_UNITS = ['day', 'week', 'month'];
 
 const MINUTES = (cond) =>
   `COALESCE(SUM(CASE WHEN ${cond} THEN CAST(ROUND((julianday(b.end_at) - julianday(b.start_at)) * 1440) AS INTEGER) END), 0)`;
@@ -24,6 +25,106 @@ const TASK_SELECT = `
   LEFT JOIN blocks b ON b.task_id = t.id AND b.kind = 'task'
 `;
 
+// ---------- tasks that repeat ----------
+// Only one copy is ever open. Finishing or dropping it starts the next one, so
+// missed ones never pile up.
+
+const NO_REPEAT = { repeat_every: null, repeat_unit: null, repeat_from: null, repeat_next: null, repeat_day: null };
+const REPEAT_FIELDS = ['repeat_every', 'repeat_unit', 'repeat_from', 'repeat_next'];
+const dayOf = (date) => Number(date.slice(8));
+
+/** One turn of a rule after `date`. `day` is the day of the month a monthly one is meant to fall on. */
+function step(date, { repeat_every: n, repeat_unit: unit }, day) {
+  return unit === 'month' ? addMonths(date, n, day ?? undefined) : addDays(date, unit === 'week' ? n * 7 : n);
+}
+
+/** "Every week", "Every 3 days", "2 weeks after you finish it". Empty when the task does not repeat. */
+export function repeatText(t) {
+  if (t.repeat_every == null) return '';
+  const n = t.repeat_every;
+  if (t.repeat_from === 'done') return `${n} ${t.repeat_unit}${n === 1 ? '' : 's'} after you finish it`;
+  return n === 1 ? `Every ${t.repeat_unit}` : `Every ${n} ${t.repeat_unit}s`;
+}
+
+/**
+ * The repeat columns after a change. `due` is the due date the task ends up
+ * with. Moving one copy's due date (an extension, say) leaves the schedule of
+ * the later ones alone.
+ */
+function repeatChange(input, existing, due) {
+  const asked = REPEAT_FIELDS.some((k) => has(input, k));
+  const was = existing?.repeat_every != null ? existing : null;
+  if (!asked && !was) return {};
+  const every = has(input, 'repeat_every') ? int(input.repeat_every, 'repeat_every', { min: 1, max: 365, nullable: true }) : was?.repeat_every ?? null;
+  if (every == null) return was ? { ...NO_REPEAT } : {};
+  const rule = {
+    repeat_every: every,
+    repeat_unit: oneOf(input.repeat_unit ?? was?.repeat_unit ?? 'week', 'repeat_unit', REPEAT_UNITS),
+    repeat_from: oneOf(input.repeat_from ?? was?.repeat_from ?? 'due', 'repeat_from', ['due', 'done']),
+  };
+  if (rule.repeat_from === 'done') return { ...rule, repeat_next: null, repeat_day: null };
+  if (!due) throw new UserError('A task that repeats on a schedule needs a due date to count from.');
+  const same = was && ['repeat_every', 'repeat_unit', 'repeat_from'].every((k) => was[k] === rule[k]);
+  const usual = step(due, rule, dayOf(due));
+  let next = usual;
+  let day = dayOf(due);
+  if (has(input, 'repeat_next') && input.repeat_next) {
+    next = parseDate(input.repeat_next, 'repeat_next');
+    if (next <= due) throw new UserError('The next one has to be due after this one.');
+    if (same && next === was.repeat_next) day = was.repeat_day;
+    else if (next !== usual) day = dayOf(next);
+  } else if (same && was.repeat_next) {
+    next = was.repeat_next;
+    day = was.repeat_day;
+    while (next <= due) next = step(next, rule, day);
+  }
+  return { ...rule, repeat_next: next, repeat_day: rule.repeat_unit === 'month' ? day : null };
+}
+
+/** Starts the next copy of a repeating task that was just finished or dropped. */
+function startNext(db, done, { now, keepPlan }) {
+  if (done.repeat_every == null) return null;
+  const today = now.slice(0, 10);
+  let due;
+  if (done.repeat_from === 'done') due = step(today, done, dayOf(today));
+  else {
+    // The first date of the schedule that has not gone by. The ones missed in between are skipped.
+    due = done.repeat_next;
+    while (due < today) due = step(due, done, done.repeat_day);
+  }
+  const next = done.repeat_from === 'done' ? null : step(due, done, done.repeat_day);
+  const { lastInsertRowid } = db
+    .prepare(
+      `INSERT INTO tasks (title, description, due_date, estimate_minutes, claude_estimate_minutes, estimate_note, priority, project_id, plan,
+         repeat_every, repeat_unit, repeat_from, repeat_next, repeat_day, repeat_of, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      done.title, done.description, due, done.estimate_minutes, done.claude_estimate_minutes, done.estimate_note, done.priority, done.project_id,
+      keepPlan ? done.plan : '', done.repeat_every, done.repeat_unit, done.repeat_from, next, done.repeat_day, done.id, now,
+    );
+  return { id: Number(lastInsertRowid), title: done.title, due_date: due };
+}
+
+/**
+ * A finished repeating task is open again. The copy that finishing it started
+ * goes, so there are never two. If you already did something with that copy, it
+ * stays and carries the repeating on, and the reopened task is a plain one: then
+ * this returns true.
+ */
+function repeatsElsewhere(db, task) {
+  const copy = db.prepare('SELECT * FROM tasks WHERE repeat_of = ? ORDER BY id DESC LIMIT 1').get(task.id);
+  if (!copy) return false;
+  const same = ['title', 'description', 'estimate_minutes', 'claude_estimate_minutes', 'priority', 'project_id'].every((k) => copy[k] === task[k]);
+  const used = copy.status !== 'open' || !same || (copy.plan && copy.plan !== task.plan)
+    || db.prepare('SELECT 1 FROM blocks WHERE task_id = ? UNION SELECT 1 FROM task_files WHERE task_id = ? LIMIT 1').get(copy.id, copy.id);
+  if (used) return true;
+  db.prepare('DELETE FROM tasks WHERE id = ?').run(copy.id);
+  return false;
+}
+
+// ---------- reading ----------
+
 /** Claude's estimate wins when it has one: it is made with your track record in mind. */
 export const effectiveEstimate = (t) => t.claude_estimate_minutes ?? t.estimate_minutes ?? null;
 
@@ -38,6 +139,7 @@ function enrich(row) {
     effective_estimate_minutes: estimate,
     remaining_minutes: remaining,
     needs_scheduling: needsScheduling,
+    repeat_text: repeatText(row),
   };
 }
 
@@ -129,33 +231,44 @@ function normalize(db, input, partial) {
 
 export function createTask(db, input, { clock } = {}) {
   const t = normalize(db, input, false);
+  const r = { ...NO_REPEAT, ...repeatChange(input, null, t.due_date ?? null) };
   const now = nowLocal(clock);
   const status = t.status ?? 'open';
   const { lastInsertRowid } = db
     .prepare(
-      `INSERT INTO tasks (title, description, due_date, estimate_minutes, priority, status, project_id, plan, created_at, completed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (title, description, due_date, estimate_minutes, priority, status, project_id, plan, created_at, completed_at,
+         repeat_every, repeat_unit, repeat_from, repeat_next, repeat_day)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       t.title, t.description ?? '', t.due_date ?? null, t.estimate_minutes ?? null, t.priority ?? 2,
       status, t.project_id ?? null, t.plan ?? '', now, status === 'done' ? now : null,
+      r.repeat_every, r.repeat_unit, r.repeat_from, r.repeat_next, r.repeat_day,
     );
   return getTask(db, Number(lastInsertRowid), { clock });
 }
 
+/** Changes a task. When that starts the next copy of a repeating one, the answer names it in `next_task`. */
 export function updateTask(db, id, patch, { clock } = {}) {
+  const input = patch ?? {};
   const existing = getTask(db, id, { clock, withSessions: false });
-  const t = normalize(db, patch ?? {}, true);
-  const keys = Object.keys(t);
-  if (!keys.length) throw new UserError('nothing to update');
+  const t = normalize(db, input, true);
+  if (!Object.keys(t).length && !REPEAT_FIELDS.some((k) => has(input, k))) throw new UserError('nothing to update');
   const now = nowLocal(clock);
+  let next = null;
   transaction(db, () => {
-    const sets = keys.map((k) => `${k} = :${k}`);
+    const closing = existing.status === 'open' && t.status && t.status !== 'open';
+    const reopening = existing.status !== 'open' && t.status === 'open';
+    if (reopening && repeatsElsewhere(db, existing)) Object.assign(t, NO_REPEAT);
+    else Object.assign(t, repeatChange(input, existing, has(t, 'due_date') ? t.due_date : existing.due_date));
+    const sets = Object.keys(t).map((k) => `${k} = :${k}`);
     const params = { ...t, id: existing.id };
     if (has(t, 'plan')) {
       sets.push('planned_at = :planned_at');
       params.planned_at = t.plan ? now : null;
     }
+    // Claude's plan names the sessions it booked, so it only fits this copy.
+    const keepPlan = closing && !db.prepare(`SELECT 1 FROM blocks WHERE task_id = ? AND source = 'claude' LIMIT 1`).get(existing.id);
     if (t.status && t.status !== existing.status) {
       sets.push('completed_at = :completed_at');
       params.completed_at = t.status === 'open' ? null : now;
@@ -165,8 +278,10 @@ export function updateTask(db, id, patch, { clock } = {}) {
       }
     }
     db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = :id`).run(params);
+    if (closing) next = startNext(db, db.prepare('SELECT * FROM tasks WHERE id = ?').get(existing.id), { now, keepPlan });
   });
-  return getTask(db, existing.id, { clock });
+  const saved = getTask(db, existing.id, { clock });
+  return next ? { ...saved, next_task: next } : saved;
 }
 
 export function deleteTask(db, id) {

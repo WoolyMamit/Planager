@@ -1,7 +1,8 @@
 // Compass as a desktop app. One window, no browser. The app's server runs
 // inside this process on 127.0.0.1, the window shows it, and nothing else on
 // the page changes. Your data stays where it always was (~/.compass, or
-// ~/.planager from before the rename).
+// ~/.planager from before the rename). The tray icon and the reminders are in
+// desktop.js.
 //
 // The window is locked down: no Node in the page, a sandboxed renderer, no
 // new windows, and no navigating away. Links to anything else go to the
@@ -12,11 +13,13 @@ import { app, BrowserWindow, dialog, Menu, screen, session, shell } from 'electr
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import util from 'node:util';
 import { getTaskFile } from '../src/core/files.js';
 import { openDb } from '../src/db.js';
 import { createServer } from '../src/server.js';
+import { createDesktop } from './desktop.js';
 
-const ICON = fileURLToPath(new URL('./icon.png', import.meta.url));
+const ICON = fileURLToPath(new URL(process.platform === 'win32' ? './icon.ico' : './icon.png', import.meta.url));
 const PORT = Number(process.env.COMPASS_PORT || process.env.PLANAGER_PORT) || 4747;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 // The test planner (npm run test-app) runs as a second, separate app.
@@ -33,20 +36,67 @@ const EXTERNAL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:', 'obsidian:']);
 app.setName(PROFILE ? 'Compass (test planner)' : 'Compass');
 // Window size and the app's own cache. Your planner is not kept here.
 app.setPath('userData', path.join(app.getPath('appData'), PROFILE ? 'Compass Test' : 'Compass'));
-if (process.platform === 'win32') app.setAppUserModelId(PROFILE ? 'compass.planner.test' : 'compass.planner');
+const APP_ID = PROFILE ? 'compass.planner.test' : 'compass.planner';
+if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
+// Started with the computer: wait in the tray, without a window.
+const quietly = (argv) => argv.includes('--tray');
 
 let db = null;
 let server = null;
+let desktop = null;
 let win = null;
+let ready = false; // the server answers, so a window has something to show
+let asked = false; // opened a second time before that
 let confirmedQuit = false;
 
-// ---------- window size and place, kept between runs ----------
+// ---------- errors ----------
+
+// Compass usually runs without a terminal, so what goes wrong is also written
+// to a file. It starts over once it reaches a megabyte.
+const LOG = path.join(app.getPath('userData'), 'compass.log');
+
+function keepLog() {
+  try {
+    fs.mkdirSync(path.dirname(LOG), { recursive: true });
+    if (fs.statSync(LOG, { throwIfNoEntry: false })?.size > 1e6) fs.rmSync(LOG);
+  } catch {
+    /* no log then */
+  }
+  const print = console.error;
+  console.error = (...args) => {
+    print(...args);
+    try {
+      fs.appendFileSync(LOG, `${new Date().toLocaleString('sv')} ${util.format(...args)}\n`);
+    } catch {
+      /* a full disk must not stop the app */
+    }
+  };
+}
+
+// ---------- small facts kept between runs: the window's size and place ----------
 
 const stateFile = () => path.join(app.getPath('userData'), 'window.json');
 
+function readState() {
+  try {
+    return JSON.parse(fs.readFileSync(stateFile(), 'utf8')) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function writeState(change) {
+  try {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    fs.writeFileSync(stateFile(), JSON.stringify({ ...readState(), ...change }));
+  } catch {
+    /* only a convenience */
+  }
+}
+
 function savedBounds() {
   try {
-    const s = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+    const s = readState();
     const visible = screen.getAllDisplays().some(({ workArea: a }) => s.x < a.x + a.width - 80 && s.x + s.width > a.x + 80 && s.y >= a.y - 10 && s.y < a.y + a.height - 80);
     return visible ? s : { width: s.width, height: s.height, maximized: s.maximized };
   } catch {
@@ -55,13 +105,7 @@ function savedBounds() {
 }
 
 function saveBounds() {
-  if (!win || win.isDestroyed()) return;
-  try {
-    fs.mkdirSync(app.getPath('userData'), { recursive: true });
-    fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() }));
-  } catch {
-    /* only a convenience */
-  }
+  if (win && !win.isDestroyed()) writeState({ ...win.getNormalBounds(), maximized: win.isMaximized() });
 }
 
 // ---------- links, attachments ----------
@@ -134,15 +178,16 @@ function buildMenu() {
 
 /** Quitting mid-reply stops Claude, so ask first. Asks once per quit. */
 function mayQuit() {
-  if (confirmedQuit || !server?.assistant?.active || !win) return true;
-  const choice = dialog.showMessageBoxSync(win, {
+  if (confirmedQuit || !server?.assistant?.active) return true;
+  const question = {
     type: 'question',
     buttons: ['Keep working', 'Quit anyway'],
     defaultId: 0,
     cancelId: 0,
     message: 'Claude is still working on a reply.',
     detail: 'Quitting stops it. What it already changed is kept.',
-  });
+  };
+  const choice = win ? dialog.showMessageBoxSync(win, question) : dialog.showMessageBoxSync(question);
   confirmedQuit = choice === 1;
   return confirmedQuit;
 }
@@ -183,7 +228,16 @@ function contextMenu(_event, p) {
   if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
 }
 
-function createWindow() {
+/** Shows the window, opening it if it was closed. `hash` is the page to show. */
+function openWindow(hash) {
+  if (!win) return createWindow(hash);
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  if (hash) win.webContents.executeJavaScript(`location.hash = ${JSON.stringify(hash)}`).catch(() => {});
+}
+
+function createWindow(hash = '') {
   const s = savedBounds();
   win = new BrowserWindow({
     width: s.width ?? 1366,
@@ -215,13 +269,14 @@ function createWindow() {
 
   win.on('close', (event) => {
     saveBounds();
-    if (!mayQuit()) event.preventDefault();
+    // Compass goes on in the tray, and so does Claude. Without a tray this quits.
+    if (!desktop.wouldStay() && !mayQuit()) event.preventDefault();
   });
   win.on('closed', () => {
     win = null;
   });
 
-  win.loadURL(`${ORIGIN}/`);
+  win.loadURL(`${ORIGIN}/${hash}`);
 }
 
 // ---------- start and stop ----------
@@ -246,6 +301,7 @@ async function anotherCompassOn(port) {
 }
 
 async function start() {
+  keepLog();
   if (process.platform === 'darwin' && app.dock) app.dock.setIcon(ICON);
   holdSpelling();
   // Pages may not ask for the camera, notifications or anything else.
@@ -258,7 +314,16 @@ async function start() {
     app.exit(1);
     return;
   }
-  server = createServer(db, PORT);
+  desktop = createDesktop({
+    db,
+    appId: APP_ID,
+    test: !!PROFILE,
+    window: () => win,
+    openWindow,
+    busy: () => !!server?.assistant?.active,
+    state: { read: readState, write: writeState },
+  });
+  server = createServer(db, PORT, { desktop, logged: LOG });
   try {
     await listen();
   } catch (err) {
@@ -273,20 +338,27 @@ async function start() {
   }
   startSpelling();
   console.log(`Compass is open. Data file: ${db.file}`);
-  createWindow();
+  desktop.start();
+  server.chores.start();
+  ready = true;
+  if (asked || !(quietly(process.argv) && desktop.inTray())) createWindow();
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!win) return createWindow();
-    if (win.isMinimized()) win.restore();
-    win.focus();
+  // Opened again while it runs: show the window. Not when it was the computer starting up.
+  app.on('second-instance', (_event, argv) => {
+    if (quietly(argv)) return;
+    if (ready) openWindow();
+    else asked = true;
   });
+  app.on('activate', () => ready && openWindow());
   app.whenReady().then(start);
-  // One window is the whole app: closing it quits, on every system.
-  app.on('window-all-closed', () => app.quit());
+  // Closing the window leaves Compass in the tray while a reminder is switched on, and quits it otherwise.
+  app.on('window-all-closed', () => {
+    if (!desktop?.staysOpen()) app.quit();
+  });
   app.on('before-quit', (event) => {
     saveBounds();
     if (!mayQuit()) event.preventDefault();
@@ -296,6 +368,7 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault();
     const s = server;
     server = null;
+    desktop.stop();
     s.assistant.shutdown();
     // Open polling connections can hold close() up, so do not wait long.
     let finished = false;

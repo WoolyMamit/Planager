@@ -22,13 +22,16 @@ describe('test data', () => {
     assert.ok(fs.existsSync(path.join(out.root, MARKER)));
     const db = openDb(out.db);
     try {
-      assert.equal(count(db, "SELECT COUNT(*) AS n FROM tasks WHERE status = 'open'"), 12);
+      assert.equal(count(db, "SELECT COUNT(*) AS n FROM tasks WHERE status = 'open'"), 13);
       assert.equal(count(db, "SELECT COUNT(*) AS n FROM tasks WHERE status = 'done' AND actual_minutes > 0"), 4);
       assert.equal(count(db, 'SELECT COUNT(*) AS n FROM task_files'), sampleCount);
       for (const f of db.prepare('SELECT task_id, stored_name FROM task_files').all()) {
         assert.ok(fs.existsSync(path.join(out.root, 'files', String(f.task_id), f.stored_name)));
       }
       assert.equal(count(db, 'SELECT COUNT(*) AS n FROM recurring_events'), 7);
+      assert.equal(count(db, 'SELECT COUNT(*) AS n FROM recurring_events WHERE pauses'), 5);
+      assert.equal(count(db, 'SELECT COUNT(*) AS n FROM breaks'), 1);
+      assert.equal(count(db, 'SELECT COUNT(*) AS n FROM tasks WHERE repeat_every = 1'), 1);
       assert.equal(count(db, 'SELECT COUNT(*) AS n FROM projects'), 10);
       assert.equal(count(db, "SELECT COUNT(*) AS n FROM tasks WHERE status = 'open' AND project_id IS NULL"), 3);
       assert.equal(unconfirmedSessions(db).length, 1);
@@ -50,7 +53,7 @@ describe('test data', () => {
     const out = seed({ env, argv: ['--fresh'] });
     const db = openDb(out.db);
     try {
-      assert.equal(count(db, 'SELECT COUNT(*) AS n FROM tasks'), 16);
+      assert.equal(count(db, 'SELECT COUNT(*) AS n FROM tasks'), 17);
       assert.equal(count(db, 'SELECT COUNT(*) AS n FROM map_changes'), 1);
     } finally {
       db.close();

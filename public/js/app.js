@@ -179,7 +179,7 @@ function bindShell() {
       day = todayISO();
       hour = h;
       render();
-    }
+    } else if (!busy()) VIEWS[currentView]?.tick?.(render);
   }, 60_000);
 }
 

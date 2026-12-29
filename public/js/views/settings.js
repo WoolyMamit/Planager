@@ -1,4 +1,5 @@
-// Settings: how Compass looks, your name and a few general options first.
+// Settings: how Compass looks and sounds, reminders, your name, a few general
+// options and backups first.
 // Then, under Claude (optional): the Ask Claude connection, how Claude plans
 // and the map of you (Claude's notes about you). Your fixed schedule and task
 // hours live in Calendar, Routine.
@@ -9,7 +10,7 @@ import { openBannerPicker } from '../pictures.js';
 import { ERAS, seaCard, SKIES } from '../sea.js';
 import { cue, tryTime, tryVolume } from '../sound.js';
 import {
-  applyAppearance, fmtDate, fmtTime, html, onActions, openDialog, option, plural, raw, toast, toastError,
+  applyAppearance, confirmDialog, fmtDate, fmtTime, html, onActions, openDialog, option, plural, raw, toast, toastError, todayISO,
 } from '../ui.js';
 
 const MODELS = [['', 'Claude Code default'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku (fastest, lightest on limits)']];
@@ -117,6 +118,62 @@ function showChange(c) {
   });
 }
 
+// ---------- reminders and backups ----------
+
+function remindersCard(r, desk) {
+  return html`
+    <section class="card" data-section="reminders">
+      <header class="card-head"><h2>Reminders</h2>
+        ${desk.reminders ? html`<button class="btn btn-small" type="button" data-action="example">Show me one</button>` : ''}</header>
+      <fieldset class="plain-set" ${desk.reminders ? '' : raw('disabled')}>
+        <label class="check"><input type="checkbox" name="start" ${r.start ? raw('checked') : ''} /> 10 minutes before a class, an event or a work session</label>
+        <label class="check"><input type="checkbox" name="due" ${r.due ? raw('checked') : ''} /> The evening before something is due</label>
+        <label class="check"><input type="checkbox" name="bills" ${r.bills ? raw('checked') : ''} /> The day a bill is due</label>
+      </fieldset>
+      ${desk.reminders
+        ? html`<p class="muted small">Compass stays by the clock when you close its window, so it can remind you. Right-click its icon there to quit.</p>`
+        : html`<p class="muted small">${desk.test ? 'The test planner gives no reminders.' : desk.desktop ? 'This computer has nothing that shows notifications.' : 'Reminders come from the desktop app (npm start).'}</p>`}
+      ${desk.can_open_at_login ? html`<label class="check"><input type="checkbox" name="login" ${desk.opens_at_login ? raw('checked') : ''} /> Start with this computer, as an icon by the clock</label>` : ''}
+    </section>`;
+}
+
+const REASONS = { daily: 'Daily', manual: 'You made this one', 'before-update': 'Before an update', 'before-restore': 'Before a restore' };
+const SHOWN = 5;
+let allBackups = false;
+
+function backupDay(at) {
+  const day = at.slice(0, 10);
+  const word = day === todayISO() ? 'Today' : fmtDate(day, { weekday: 'short', month: 'short', day: 'numeric', year: day.slice(0, 4) === todayISO().slice(0, 4) ? undefined : 'numeric' });
+  return `${word}, ${fmtTime(at)}`;
+}
+
+/** "today at 9:12 AM", "on Mon, Dec 28 at 9:14 PM" */
+const backupWhen = (at) => (at.slice(0, 10) === todayISO() ? `today at ${fmtTime(at)}` : `on ${backupDay(at).replace(/, ([^,]*)$/, ' at $1')}`);
+
+function backupsCard(b, desk) {
+  const list = allBackups ? b.backups : b.backups.slice(0, SHOWN);
+  const two = b.second;
+  return html`
+    <section class="card" data-section="backups">
+      <header class="card-head"><h2>Backups</h2>
+        <button class="btn btn-small" type="button" data-action="backup-now">Back up now</button></header>
+      <form class="map-folder" data-form="backup">
+        <label><span>Second copy in <small>(optional: a USB stick or a cloud folder)</small></span>
+          <input name="folder" value="${two?.folder ?? ''}" placeholder="E:\\ or ~/OneDrive" spellcheck="false" /></label>
+        ${desk.desktop ? html`<button class="btn" type="button" data-action="pick-folder">Choose folder</button>` : ''}
+        <button class="btn btn-primary" type="submit">Save</button>
+      </form>
+      ${two ? html`<p class="small ${two.there ? 'muted' : 'text-warn'}">${two.there ? '' : 'That folder is not there right now. '}${two.copied_at ? `The last copy went there ${backupWhen(two.copied_at)}.` : 'No copy there yet.'}</p>` : ''}
+      ${b.backups.length
+        ? html`<ul class="backup-list">${list.map((x) => html`
+            <li><span>${backupDay(x.at)}</span>
+              <span class="muted small">${REASONS[x.reason] ?? (x.reason.startsWith('before-v') ? 'Before an update' : x.reason)}${x.place === 'here' ? '' : x.other_computer ? `, from ${x.place}` : ', in the second folder'}</span>
+              <button class="btn btn-small" type="button" data-action="restore" data-name="${x.name}" data-place="${x.place}">Restore</button></li>`)}</ul>
+          ${b.backups.length > SHOWN ? html`<button class="link small" type="button" data-action="all-backups">${allBackups ? 'Show fewer' : `Show all ${b.backups.length}`}</button>` : ''}`
+        : html`<p class="empty">The first daily backup is made a few seconds after Compass opens.</p>`}
+    </section>`;
+}
+
 function mapCard(m) {
   const set = !!m.folder;
   const ready = set && !m.error;
@@ -160,7 +217,7 @@ function mapCard(m) {
 }
 
 export async function render(root, { rerender, reloadSettings }) {
-  const [settings, mapInfo] = await Promise.all([api.get('/api/settings'), api.get('/api/map')]);
+  const [settings, mapInfo, desk, backups] = await Promise.all([api.get('/api/settings'), api.get('/api/map'), api.get('/api/desktop'), api.get('/api/backups')]);
   const look = settings.appearance;
   const heard = settings.sound;
   const p = settings.planning;
@@ -205,6 +262,8 @@ export async function render(root, { rerender, reloadSettings }) {
       </fieldset>
     </section>
 
+    ${remindersCard(settings.reminders, desk)}
+
     <form class="card" data-form="profile">
       <header class="card-head"><h2>You</h2></header>
       <label class="field-narrow"><span>Your name <small>(for the greeting on Overview)</small></span>
@@ -220,6 +279,8 @@ export async function render(root, { rerender, reloadSettings }) {
       </div>
       <div class="row gap-s end"><button class="btn btn-primary" type="submit">Save</button></div>
     </form>
+
+    ${backupsCard(backups, desk)}
 
     <header class="settings-group" id="claude-settings">
       <h2><span class="legend-mark"></span>Claude <small class="muted">(optional, Compass works without it)</small></h2>
@@ -311,6 +372,19 @@ export async function render(root, { rerender, reloadSettings }) {
     }
   });
 
+  const reminders = root.querySelector('[data-section=reminders]');
+  reminders.addEventListener('change', async (e) => {
+    const { name, checked } = e.target;
+    try {
+      if (name === 'login') await api.post('/api/desktop/login', { on: checked });
+      else await api.patch('/api/settings', { reminders: { [name]: checked } });
+      await reloadSettings();
+    } catch (err) {
+      e.target.checked = !checked;
+      toastError(err);
+    }
+  });
+
   const saveForm = (name, toPatch, message = 'Saved') =>
     root.querySelector(`[data-form=${name}]`).addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -329,6 +403,29 @@ export async function render(root, { rerender, reloadSettings }) {
   saveForm('general', (f) => ({ week_start: f.get('week_start'), currency: String(f.get('currency')).toUpperCase() }));
   saveForm('map', (f) => ({ map: { folder: String(f.get('folder')).trim() } }), 'Map folder saved');
 
+  /** Runs one backup and says what became of the second copy. */
+  const backUp = async () => {
+    const r = await api.post('/api/backups');
+    if (r.missed.length) toast(`Backed up, but not these files, probably open in another program: ${r.missed.join(', ')}`, { tone: 'danger' });
+    else toast(r.second ? (r.second.there ? 'Backed up here and in the second folder.' : 'Backed up here. The second folder is not there right now.') : 'Backed up.');
+    rerender();
+  };
+  root.querySelector('[data-form=backup]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const folder = String(new FormData(e.target).get('folder')).trim();
+    try {
+      await api.patch('/api/settings', { backup: { folder } });
+      await reloadSettings();
+      if (folder) await backUp();
+      else {
+        toast('No second copy any more. The copies already there stay.');
+        rerender();
+      }
+    } catch (err) {
+      toastError(err);
+    }
+  });
+
   onActions(root, {
     'cc-recheck': () => showStatus(true),
     'cc-open': () => openAssistant(),
@@ -336,6 +433,32 @@ export async function render(root, { rerender, reloadSettings }) {
       await reloadSettings();
       rerender();
     }),
+    example: async () => {
+      await api.post('/api/desktop/reminder');
+      toast('Sent. If nothing shows up, notifications are off or on Do Not Disturb in your computer settings.');
+    },
+    'backup-now': backUp,
+    'pick-folder': async () => {
+      const field = root.querySelector('[data-form=backup] [name=folder]');
+      const { folder } = await api.post('/api/desktop/folder', { from: field.value.trim() });
+      if (!folder) return;
+      field.value = folder;
+      field.form.requestSubmit(); // choosing it is the decision
+    },
+    'all-backups': () => {
+      allBackups = !allBackups;
+      rerender();
+    },
+    restore: async (el) => {
+      const b = backups.backups.find((x) => x.name === el.dataset.name && x.place === el.dataset.place);
+      const sure = await confirmDialog(`Put everything back to how it was ${backupWhen(b.at)}? What you changed since then goes. Compass keeps a copy of how it is now, so you can come back.`, { confirmLabel: 'Restore', tone: '' });
+      if (!sure) return;
+      const r = await api.post('/api/backups/restore', { name: b.name, place: b.place });
+      await reloadSettings();
+      location.hash = '#/overview';
+      if (r.missing.length) toast(`Restored, but these files are gone: ${r.missing.join(', ')}`, { tone: 'danger' });
+      else toast(`Restored. Everything is as it was ${backupWhen(b.at)}.`);
+    },
     'map-interview': () => openAssistant({ action: 'map_interview' }),
     'map-tidy': () => openAssistant({ action: 'map_tidy' }),
     'map-see': async (el) => {

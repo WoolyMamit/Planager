@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { BACKUP_HOME } from '../backup.js';
 import { UserError } from './errors.js';
 import { checkImageRef, pruneImages } from './images.js';
 import { centsOrZero, has } from './validate.js';
@@ -59,6 +60,20 @@ export const DEFAULT_SETTINGS = {
     ambience: 60,
     effects: 60,
     away: false,
+  },
+  // Desktop notifications: ten minutes before a class, an event or a session,
+  // the evening before something is due, and the day a bill is due. While any
+  // of them is on, closing the window leaves Compass in the system tray.
+  reminders: {
+    start: true,
+    due: true,
+    bills: true,
+  },
+  // A second place for the daily backup, such as a USB stick or a cloud drive
+  // folder. copied_at is when the last copy went there. Only Compass sets it.
+  backup: {
+    folder: '',
+    copied_at: '',
   },
   // How the Overview greets you. Empty: no name.
   profile: {
@@ -214,6 +229,38 @@ export function checkMapFolder(raw) {
   return folder;
 }
 
+/**
+ * The second backup folder: a full path to a folder that exists and can be
+ * written to, away from the planner itself. Copies go into a "Compass backups"
+ * folder inside it, so the top of a USB stick is fine.
+ */
+export function checkBackupFolder(raw, dbFile) {
+  // Windows puts quotes around a path it copies.
+  let s = String(raw ?? '').trim().replace(/^"(.*)"$/, '$1').trim();
+  if (!s) return '';
+  if (s.length > 1000) throw new UserError('The backup folder path is too long');
+  if (s === '~' || s.startsWith('~/') || s.startsWith('~\\')) s = path.join(os.homedir(), s.slice(1));
+  if (!path.isAbsolute(s)) throw new UserError('The backup folder must be a full path, like E:\\ or ~/OneDrive');
+  const folder = path.resolve(s);
+  if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new UserError(`${folder} is not there. Plug the drive in, or pick a folder that exists.`);
+  }
+  if (dbFile && dbFile !== ':memory:') {
+    const home = path.dirname(path.resolve(dbFile));
+    const same = (p) => (process.platform === 'linux' ? p : p.toLowerCase());
+    if (same(folder) === same(home) || same(folder).startsWith(same(home) + path.sep)) {
+      throw new UserError('Your planner is already in that folder. Pick one on another drive or in a cloud folder, so one accident cannot take both.');
+    }
+  }
+  try {
+    fs.mkdirSync(path.join(folder, BACKUP_HOME), { recursive: true });
+    fs.accessSync(path.join(folder, BACKUP_HOME), fs.constants.W_OK);
+  } catch (err) {
+    throw new UserError(`Compass cannot write to ${folder}: ${err.message}`);
+  }
+  return folder;
+}
+
 /** Partially updates settings. Unknown keys are rejected. */
 export function updateSettings(db, patch) {
   if (!patch || typeof patch !== 'object') throw new UserError('settings update must be an object');
@@ -259,6 +306,18 @@ export function updateSettings(db, patch) {
           if (!Number.isInteger(s[k]) || s[k] < 0 || s[k] > 100) throw new UserError(`sound.${k} must be a whole number from 0 to 100`);
         }
         next.sound = { on: !!s.on, ambience: s.ambience, effects: s.effects, away: !!s.away };
+        break;
+      }
+      case 'reminders': {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new UserError('reminders must be an object');
+        const r = { ...current.reminders, ...value };
+        next.reminders = { start: !!r.start, due: !!r.due, bills: !!r.bills };
+        break;
+      }
+      case 'backup': {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new UserError('backup must be an object');
+        const folder = checkBackupFolder(value.folder, db.file);
+        next.backup = { folder, copied_at: folder === current.backup.folder ? current.backup.copied_at : '' };
         break;
       }
       case 'profile': {

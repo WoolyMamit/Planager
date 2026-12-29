@@ -21,6 +21,7 @@ function gridRange(month, weekStart) {
 
 function flagsOn(date) {
   return {
+    breaks: cal.breaks.filter((b) => b.start_date <= date && date <= b.end_date),
     due: cal.tasks_due.filter((t) => t.due_date === date),
     bills: cal.bills.filter((b) => b.due_date === date),
     projects: cal.projects.filter((g) => g.target_date === date),
@@ -32,6 +33,7 @@ function cellItems(date) {
   // Repeating events are left out of the grid: they would fill every cell. The day panel and week view show them.
   const blocks = itemsOn(cal, date).filter((b) => b.kind !== 'recurring');
   return [
+    ...f.breaks.map((b) => html`<li class="item item-break" title="Classes stop during breaks">${b.title}</li>`),
     ...f.due.map((t) => html`<li class="item item-due ${t.status === 'done' ? 'is-done' : ''}" title="Task due">Due: ${t.title}</li>`),
     ...f.bills.map((b) => html`<li class="item item-bill ${b.paid ? 'is-done' : ''}" title="Bill due">Bill: ${b.name}</li>`),
     ...f.projects.map((g) => html`<li class="item item-project" title="Project deadline">Deadline: ${g.title}</li>`),
@@ -49,6 +51,7 @@ function dayPanel(date, showSpending) {
       <header class="day-panel-head">
         <h2>${fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
       </header>
+      ${f.breaks.map((b) => html`<p class="day-off"><span class="chip chip-break">${b.title}</span></p>`)}
 
       ${items.length ? html`<ul class="agenda">${items.map(agendaItem)}</ul>` : html`<p class="empty">Nothing booked.</p>`}
 

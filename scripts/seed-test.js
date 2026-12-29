@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dataHome, defaultDbPath, legacyDbPath, openDb, transaction } from '../src/db.js';
+import * as breaks from '../src/core/breaks.js';
 import * as budget from '../src/core/budget.js';
 import * as files from '../src/core/files.js';
 import * as projects from '../src/core/projects.js';
@@ -28,7 +29,7 @@ import * as settings from '../src/core/settings.js';
 import * as tasks from '../src/core/tasks.js';
 import * as time from '../src/core/time.js';
 
-const c = { ...budget, ...files, ...projects, ...recurring, ...schedule, ...settings, ...tasks, ...time };
+const c = { ...breaks, ...budget, ...files, ...projects, ...recurring, ...schedule, ...settings, ...tasks, ...time };
 export const MARKER = '.compass-test';
 // Test folders made before the rename carry this one.
 const OLD_MARKER = '.planager-test';
@@ -166,7 +167,7 @@ function fill(db, { mapFolder, emptyMap }) {
 
   // ---------- fixed schedule ----------
   const since = d(-70);
-  for (const [title, weekdays, start_time, end_time] of [
+  for (const [title, weekdays, start_time, end_time] of [ // classes stop during breaks, the job does not
     ['HIST 210 lecture', ['mon', 'wed'], '10:00', '11:15'],
     ['MATH 221 lecture', ['mon', 'wed', 'fri'], '13:00', '13:50'],
     ['CHEM 101 lecture', ['tue', 'thu'], '09:30', '10:45'],
@@ -175,8 +176,9 @@ function fill(db, { mapFolder, emptyMap }) {
     ['Library shift', ['fri'], '16:00', '21:00'],
     ['Library shift', ['sat'], '10:00', '14:00'],
   ]) {
-    c.createRecurring(db, { title, freq: 'weekly', weekdays, start_time, end_time, start_date: since });
+    c.createRecurring(db, { title, freq: 'weekly', weekdays, start_time, end_time, start_date: since, pauses: !title.includes('shift') });
   }
+  c.createBreak(db, { title: 'Long weekend', start_date: d(15), end_date: d(18) });
 
   // ---------- projects ----------
   // One per course, plus the efforts outside class. A task belongs to at most one.
@@ -266,6 +268,11 @@ function fill(db, { mapFolder, emptyMap }) {
     title: 'Register for spring classes',
     description: 'Registration opens at 7:00. Backup list: SPAN 201, CHEM 102, one gen ed.',
     estimate_minutes: 30, due_date: d(2), priority: 1,
+  });
+  c.createTask(db, {
+    title: 'HIST 210 response paper',
+    description: 'One page on the week\'s reading. A new one is due every week.',
+    estimate_minutes: 90, due_date: d(4), priority: 2, project_id: course['HIST 210'].id, repeat_every: 1, repeat_unit: 'week',
   });
   c.createTask(db, { title: 'Email landlord about the radiator', estimate_minutes: 15, priority: 2 });
   c.createTask(db, { title: "Sell last semester's textbooks", priority: 4 });

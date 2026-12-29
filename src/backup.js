@@ -1,11 +1,19 @@
-// Copies of the database, made before an update or a database upgrade, so a
-// bad update never costs you data. They live in a "backups" folder next to the
-// database, with one copy of every attachment and picture they need.
+// Copies of the database: one a day, and one before every update, database
+// upgrade and restore. They live in a "backups" folder next to the database,
+// with one copy of every attachment and picture they need. If you name a second
+// place (a USB stick, a cloud folder), the newest copy goes there too. Putting
+// a backup back is in restore.js.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const KEEP_BACKUPS = 10;
+/** Daily copies are counted on their own, so they never push out the one from before an update. */
+export const KEEP_DAILY = 14;
+/** The folder Compass makes inside the second place. */
+export const BACKUP_HOME = 'Compass backups';
+const NAME = /^(.+)-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})\d{2}(?:-\d{3})?-([\w-]+)\.db$/;
 
 export function backupsDir(dbFile) {
   return path.join(path.dirname(path.resolve(dbFile)), 'backups');
@@ -18,38 +26,50 @@ function stamp(d = new Date()) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}`;
 }
 
+const baseOf = (dbFile) => path.basename(dbFile).replace(/\.db$/i, '');
+
 /**
  * Writes a copy of the open database and returns its path. VACUUM INTO reads
- * one consistent snapshot, so the copy is sound even while the app or Claude
- * Desktop has the database open. Keeps the newest KEEP_BACKUPS copies.
+ * one consistent snapshot, so the copy is sound even while Claude is writing to
+ * the database. Removes the oldest copies past the limits above.
  */
-export function backupDatabase(db, { reason = 'manual', dir, keep = KEEP_BACKUPS } = {}) {
+export function backupDatabase(db, { reason = 'manual', dir, keep = KEEP_BACKUPS, clock } = {}) {
   if (!db.file || db.file === ':memory:') return null;
   const folder = dir ?? backupsDir(db.file);
   fs.mkdirSync(folder, { recursive: true });
-  const base = path.basename(db.file).replace(/\.db$/i, '');
-  const name = `${base}-${stamp()}-${reason.replace(/[^\w-]/g, '-')}`;
-  let target = path.join(folder, `${name}.db`);
+  const base = baseOf(db.file);
+  const named = (at) => path.join(folder, `${base}-${stamp(at)}-${reason.replace(/[^\w-]/g, '-')}.db`);
+  let target = named(clock);
   // Same millisecond: wait for the next one rather than add a suffix that would sort wrong.
-  while (fs.existsSync(target)) target = path.join(folder, `${base}-${stamp()}-${reason.replace(/[^\w-]/g, '-')}.db`);
+  for (let ms = 1; fs.existsSync(target); ms++) target = named(clock ? new Date(clock.getTime() + ms) : undefined);
   db.exec(`VACUUM INTO '${target.replaceAll("'", "''")}'`);
   pruneBackups(folder, base, keep);
   return target;
 }
 
-/** Removes all but the newest `keep` backups of one database. Names sort by time. */
-export function pruneBackups(folder, base, keep = KEEP_BACKUPS) {
-  const mine = fs
+/** The backups in a folder, newest first. `base` keeps to one database's. */
+export function readBackups(folder, base) {
+  if (!fs.existsSync(folder)) return [];
+  return fs
     .readdirSync(folder)
-    .filter((f) => f.startsWith(`${base}-`) && /^\d{8}-\d{6}-/.test(f.slice(base.length + 1)) && f.endsWith('.db'))
-    .sort();
-  for (const f of mine.slice(0, Math.max(0, mine.length - keep))) fs.rmSync(path.join(folder, f), { force: true });
+    .map((name) => {
+      const m = NAME.exec(name);
+      return m && (!base || m[1] === base) ? { name, base: m[1], at: `${m[2]}-${m[3]}-${m[4]}T${m[5]}:${m[6]}`, reason: m[7] } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.name.slice(b.base.length).localeCompare(a.name.slice(a.base.length)));
+}
+
+/** Removes all but the newest `keep` backups of one database, and all but the newest daily ones. */
+export function pruneBackups(folder, base, keep = KEEP_BACKUPS, keepDaily = KEEP_DAILY) {
+  const mine = readBackups(folder, base);
+  const daily = mine.filter((b) => b.reason === 'daily');
+  const others = mine.filter((b) => b.reason !== 'daily');
+  for (const b of [...daily.slice(keepDaily), ...others.slice(keep)]) fs.rmSync(path.join(folder, b.name), { force: true });
 }
 
 /** The two folders of files next to a database, by the names they have there. */
-function fileFolders(dbFile) {
-  const file = path.resolve(dbFile);
-  const base = path.basename(file).replace(/\.db$/i, '');
+export function fileFolders(base) {
   const plain = base === 'compass' || base === 'planager';
   return { files: plain ? 'files' : `${base}-files`, images: plain ? 'images' : `${base}-images` };
 }
@@ -63,8 +83,8 @@ function walk(dir, under = '') {
   });
 }
 
-/** Every attachment and picture a backup refers to. Throws if the backup cannot be read. */
-function needs(Database, dbFile) {
+/** Every attachment and picture a database file refers to. Throws if it cannot be read. */
+export function filesNeededBy(Database, dbFile) {
   const db = new Database(dbFile, { readOnly: true });
   try {
     // Older layouts lack some of these tables.
@@ -98,7 +118,7 @@ export function backupFiles(db, { dir } = {}) {
   if (!db.file || db.file === ':memory:') return [];
   const folder = dir ?? backupsDir(db.file);
   const from = path.dirname(path.resolve(db.file));
-  const names = fileFolders(db.file);
+  const names = fileFolders(baseOf(db.file));
   const failed = [];
   for (const name of Object.values(names)) {
     for (const rel of walk(path.join(from, name))) {
@@ -115,7 +135,7 @@ export function backupFiles(db, { dir } = {}) {
       }
     }
   }
-  pruneFiles(db.constructor, folder, path.basename(db.file).replace(/\.db$/i, ''), names);
+  pruneFiles(db.constructor, folder, baseOf(db.file), names);
   return failed;
 }
 
@@ -125,7 +145,7 @@ function pruneFiles(Database, folder, base, names) {
   try {
     for (const f of fs.readdirSync(folder)) {
       if (!f.startsWith(`${base}-`) || !f.endsWith('.db')) continue;
-      const n = needs(Database, path.join(folder, f));
+      const n = filesNeededBy(Database, path.join(folder, f));
       for (const k of ['files', 'images']) for (const x of n[k]) used[k].add(x);
     }
   } catch {
@@ -139,4 +159,35 @@ function pruneFiles(Database, folder, base, names) {
       if (k === 'files' && !fs.readdirSync(parent).length) fs.rmdirSync(parent);
     }
   }
+}
+
+// ---------- the second place ----------
+
+/** This computer's folder in the second place. Two computers can share one place without mixing their copies. */
+export const secondDir = (place, computer = os.hostname()) => path.join(place, BACKUP_HOME, computer.replace(/[^\w.-]+/g, '-') || 'computer');
+
+/**
+ * Copies the newest backup and the files it needs to the second place. Returns
+ * null when the place is not there (an unplugged stick), else whether anything
+ * new was copied. The name appears only once the copy is whole, so a cloud
+ * drive never uploads half of one.
+ */
+export function copyToSecond(db, place, { computer } = {}) {
+  if (!db.file || db.file === ':memory:' || !fs.statSync(place, { throwIfNoEntry: false })?.isDirectory()) return null;
+  const base = baseOf(db.file);
+  const [newest] = readBackups(backupsDir(db.file), base);
+  if (!newest) return { copied: false };
+  const folder = secondDir(place, computer);
+  const target = path.join(folder, newest.name);
+  if (fs.existsSync(target)) return { copied: false };
+  fs.mkdirSync(folder, { recursive: true });
+  const part = `${target}.tmp`;
+  try {
+    fs.copyFileSync(path.join(backupsDir(db.file), newest.name), part);
+    fs.renameSync(part, target);
+  } finally {
+    fs.rmSync(part, { force: true });
+  }
+  pruneBackups(folder, base);
+  return { copied: true, missed: backupFiles(db, { dir: folder }) };
 }

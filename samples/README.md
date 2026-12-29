@@ -21,7 +21,7 @@ Before you start:
 
 ## The student
 
-Seven courses and a library job. The fixed schedule holds four lecture series, a chemistry lab and the library shifts. Ten projects: the seven courses (each with its final as the deadline), the robotics club, a half marathon (12 of 21.1 km) and study abroad savings ($900 of $2,500). Course tasks belong to their course, so the Overview tiles show real progress. Four finished tasks took about 1.4 times their estimates, so Claude has a track record to adjust from. Last night's MATH session was planned by Claude and nobody has said whether it happened.
+Seven courses and a library job. The fixed schedule holds four lecture series, a chemistry lab and the library shifts. Ten projects: the seven courses (each with its final as the deadline), the robotics club, a half marathon (12 of 21.1 km) and study abroad savings ($900 of $2,500). Course tasks belong to their course, so the Overview tiles show real progress. Four finished tasks took about 1.4 times their estimates, so Claude has a track record to adjust from. Last night's MATH session was planned by Claude and nobody has said whether it happened. The HIST 210 response paper repeats every week, and a long weekend in two weeks stops the classes but not the library job.
 
 The **map of you** has five notes. Some facts are only there, on purpose:
 

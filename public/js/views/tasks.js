@@ -6,7 +6,7 @@ import { api } from '../api.js';
 import { busyTaskIds, openAssistant, planTask } from '../assistant.js';
 import { openBlockDialog, openDoneDialog, openTaskDialog } from '../dialogs.js';
 import { renderMarkdown } from '../markdown.js';
-import { cue } from '../sound.js';
+import { finishSession, isRunning, markSession, openFindTime } from '../reschedule.js';
 import {
   addDays, bindDropZone, confirmDialog, dueChip, duration, fileSize, fmtDate, fmtRange, html, nowISO, onActions,
   plural, PRIORITY, raw, toast, toastError, todayISO,
@@ -19,6 +19,9 @@ let editingPlan = false;
 
 /** Scheduled means time is booked for it, or it needs none. A scheduled task can still be short of time. */
 export const isScheduled = (t) => t.scheduled_minutes > 0 || !t.needs_scheduling;
+
+/** "Repeats every 2 weeks" */
+const repeats = (t) => `Repeats ${t.repeat_text[0].toLowerCase()}${t.repeat_text.slice(1)}`;
 
 function groupsOf(list) {
   const today = todayISO();
@@ -57,6 +60,7 @@ function taskRow(t, selectedId, busy) {
           ${t.priority === 1 && t.status === 'open' ? html`<span class="chip prio-chip-1">High priority</span>` : ''}
           ${stateChip(t, busy)}
           ${t.file_count ? html`<span class="chip" title="Attached files">${plural(t.file_count, 'file')}</span>` : ''}
+          ${t.repeat_text && t.status === 'open' ? html`<span class="chip" title="${repeats(t)}">Repeats</span>` : ''}
         </span>
       </a>
     </li>`;
@@ -81,7 +85,9 @@ function sessionItem(s) {
       </span>
       <span class="session-actions">
         ${s.status === 'planned'
-          ? html`<button class="btn btn-small" data-action="session-status" data-status="done" data-id="${s.id}">Done</button>
+          ? html`${isRunning(s)
+              ? html`<button class="btn btn-small" data-action="finish-now" data-id="${s.id}" title="Ends it now and frees the rest of its time">Finish now</button>`
+              : html`<button class="btn btn-small" data-action="session-status" data-status="done" data-id="${s.id}">Done</button>`}
                  <button class="btn btn-small btn-ghost" data-action="session-status" data-status="skipped" data-id="${s.id}" title="Frees the time so it can be planned again">Skipped</button>`
           : html`<span class="tag ${s.status === 'done' ? 'tag-ok' : ''}">${s.status}</span>
                  <button class="btn btn-small btn-ghost" data-action="session-status" data-status="planned" data-id="${s.id}">Undo</button>`}
@@ -114,6 +120,7 @@ function detail(t, busy) {
             ${t.status !== 'open' ? html`<span class="chip">${t.status}</span>` : ''}
             ${t.priority !== 2 ? html`<span class="chip prio-chip-${t.priority}">${PRIORITY[t.priority]}${t.priority === 4 ? '' : ' priority'}</span>` : ''}
             ${t.project_title ? html`<a class="chip chip-project" href="#/projects/${t.project_id}" title="Project">${t.project_title}</a>` : ''}
+            ${t.repeat_text && t.status === 'open' ? html`<span class="chip">${repeats(t)}</span>` : ''}
           </div>
         </div>
         <div class="row gap-s wrap">
@@ -163,7 +170,9 @@ function detail(t, busy) {
           : html`<p class="empty">No plan yet.</p>${t.status === 'open' ? html`<button class="btn btn-small" data-action="edit-plan">Write one yourself</button>` : ''}`}
 
       <h3 class="row between">Sessions ${upcoming.length ? html`<span class="count">${upcoming.length}</span>` : ''}
-        ${t.status === 'open' ? html`<button class="btn btn-small" data-action="add-session" data-id="${t.id}">+ Add a session</button>` : ''}</h3>
+        ${t.status === 'open' ? html`<span class="row gap-s">
+          <button class="btn btn-small" data-action="find-time" data-id="${t.id}" title="Proposes sessions in your free hours">Find time</button>
+          <button class="btn btn-small" data-action="add-session" data-id="${t.id}">+ Add a session</button></span>` : ''}</h3>
       ${upcoming.length ? html`<ul class="session-list">${upcoming.map(sessionItem)}</ul>` : html`<p class="empty">Nothing on the calendar for this task.</p>`}
       ${skipped.length ? html`<details><summary>${plural(skipped.length, 'skipped session')}</summary><ul class="session-list">${skipped.map(sessionItem)}</ul></details>` : ''}
     </aside>`;
@@ -304,11 +313,9 @@ export async function render(root, { params, rerender }) {
       await api.del(`/api/files/${el.dataset.id}`);
       rerender();
     },
-    'session-status': async (el) => {
-      await api.patch(`/api/blocks/${el.dataset.id}`, { status: el.dataset.status });
-      if (el.dataset.status === 'done') cue('done');
-      rerender();
-    },
+    'session-status': (el) => markSession({ id: el.dataset.id, status: el.dataset.status, title: selected.title }, rerender),
+    'finish-now': (el) => finishSession(el.dataset.id, rerender),
+    'find-time': (el) => openFindTime(el.dataset.id, { onSaved: rerender }),
     'edit-session': async (el) => {
       const s = selected.sessions.find((x) => String(x.id) === el.dataset.id);
       const day = s.start.slice(0, 10);

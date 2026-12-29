@@ -3,6 +3,7 @@
 // moves every future occurrence at once.
 
 import { transaction } from '../db.js';
+import { breaksBetween, inBreak } from './breaks.js';
 import { NotFoundError, UserError } from './errors.js';
 import { WEEKDAYS, addDays, daysBetween, daysInMonth, eachDay, nowLocal, parseClock, parseDate, weekdayKey } from './time.js';
 import { int, oneOf, str } from './validate.js';
@@ -51,6 +52,8 @@ function normalize(input, existing) {
   out.end_date = merged.end_date ? parseDate(merged.end_date, 'end_date') : null;
   if (out.end_date && out.end_date < out.start_date) throw new UserError('end_date must be on or after start_date');
   out.notes = str(merged.notes, 'notes', { max: 2000 });
+  // Stops during breaks, like a class. A job goes on.
+  out.pauses = merged.pauses ? 1 : 0;
   out.weekdays = '';
   out.month_day = null;
   out.month_week = null;
@@ -84,8 +87,9 @@ export function getRecurring(db, id) {
   return row(r);
 }
 
-export function createRecurring(db, input, { clock } = {}) {
-  const r = normalize({ start_date: nowLocal(clock).slice(0, 10), ...input });
+/** `projectId` is the course a class belongs to (see semesters.js). */
+export function createRecurring(db, input, { clock, projectId = null } = {}) {
+  const r = { ...normalize({ start_date: nowLocal(clock).slice(0, 10), ...input }), project_id: projectId };
   const cols = Object.keys(r);
   const { lastInsertRowid } = db
     .prepare(`INSERT INTO recurring_events (${cols.join(', ')}, created_at) VALUES (${cols.map((c) => `:${c}`).join(', ')}, :created_at)`)
@@ -158,11 +162,14 @@ export function occursOn(r, day) {
 export function occurrences(db, from, to, { rules } = {}) {
   const list = rules ?? listRecurring(db);
   if (!list.length) return [];
+  const breaks = list.some((r) => r.pauses) ? breaksBetween(db, addDays(from, -1), to) : [];
   const out = [];
   for (const day of eachDay(addDays(from, -1), to)) {
+    const off = inBreak(breaks, day);
     for (const r of list) {
       const overnight = r.end_time < r.start_time;
       if (day < from && !(overnight && r.end_time > '00:00')) continue;
+      if (off && r.pauses) continue;
       if (!occursOn(r, day)) continue;
       out.push({
         id: `r${r.id}-${day}`,

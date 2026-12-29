@@ -7,10 +7,10 @@ import { agendaHandlers, agendaItem, itemsOn } from '../agenda.js';
 import { api } from '../api.js';
 import { ownPicture, picture } from '../art.js';
 import { busyTaskIds } from '../assistant.js';
-import { openBlockDialog, openDoneDialog, openTaskDialog } from '../dialogs.js';
+import { openDoneDialog, openTaskDialog } from '../dialogs.js';
 import { openBannerPicker } from '../pictures.js';
+import { markSession, openFindTime, openRunningLate } from '../reschedule.js';
 import { seaScene, SKIES, skyFor, tendSea } from '../sea.js';
-import { cue } from '../sound.js';
 import {
   addDays, dueChip, fmtDate, fmtRange, fmtTime, html, money, monthLabel, nowISO, onActions, parseISODate, plural, progressBar, raw,
   relativeDay, relativeDistance, shiftMonth, toast, todayISO,
@@ -27,6 +27,7 @@ const PROJECT_TILES = 6;
 const LATE_BILL_DAYS = 10;
 
 let cal = null;
+let drawn = null; // the Today card on screen: its items, its HTML and when it was made
 let miniMonth = null;
 let miniTicket = 0;
 
@@ -61,8 +62,8 @@ function claudeState(t, busy) {
   return state ? html`<span class="chip chip-claude blink">${state === 'running' ? 'Claude is planning' : 'Waiting for Claude'}</span>` : '';
 }
 
-function sessionButton(t) {
-  return html`<button class="btn btn-small" data-action="add-session" data-id="${t.id}" title="Book time for this task">+ Session</button>`;
+function timeButton(t) {
+  return html`<button class="btn btn-small" data-action="find-time" data-id="${t.id}" title="Proposes sessions for this task in your free hours">Find time</button>`;
 }
 
 function projectChip(t) {
@@ -71,7 +72,7 @@ function projectChip(t) {
 
 // ---------- banner ----------
 
-function hero({ settings, today, sessions, events, dueToday, overdue, billsSoon, billsLate }) {
+function hero({ settings, today, sessions, events, off, dueToday, overdue, billsSoon, billsLate }) {
   const now = new Date();
   const banner = settings.appearance?.banner ?? '';
   const era = settings.appearance?.theme;
@@ -82,6 +83,7 @@ function hero({ settings, today, sessions, events, dueToday, overdue, billsSoon,
   const name = settings.profile?.name;
   const done = sessions.filter((b) => b.status === 'done').length;
   const facts = [
+    off,
     sessions.length && (done ? `${done} of ${plural(sessions.length, 'work session')} done` : `${plural(sessions.length, 'work session')} today`),
     events && plural(events, 'event'),
     dueToday && `${plural(dueToday, 'task')} due today`,
@@ -136,12 +138,14 @@ function pastSessions(list, today) {
 function schedule(items, today) {
   const sessions = items.filter((b) => b.kind === 'task');
   const done = sessions.filter((b) => b.status === 'done').length;
-  const head = cardHead('today', html`Today${sessions.length ? html` <span class="count">${done} of ${sessions.length} done</span>` : ''}`,
-    html`<a class="card-link" href="#/calendar/week/${today}">Open the week ›</a>`);
-  if (!items.length) {
-    return html`<section class="card">${head}<p class="empty">Nothing on the calendar today.</p></section>`;
-  }
   const now = nowISO();
+  const left = sessions.some((b) => b.status === 'planned' && b.end > now);
+  const head = cardHead('today', html`Today${sessions.length ? html` <span class="count">${done} of ${sessions.length} done</span>` : ''}`,
+    html`<span class="row gap-s">${left ? html`<button class="btn btn-small" data-action="late" title="Moves the rest of today">Running late</button>` : ''}
+      <a class="card-link" href="#/calendar/week/${today}">Open the week ›</a></span>`);
+  if (!items.length) {
+    return html`<section class="card" data-today>${head}<p class="empty">Nothing on the calendar today.</p></section>`;
+  }
   const rows = [];
   let marked = false;
   for (const b of items) {
@@ -152,7 +156,7 @@ function schedule(items, today) {
     rows.push(agendaItem(b));
   }
   if (!marked) rows.push(html`<li class="now-mark"><span>Now ${fmtTime(now)}</span></li>`);
-  return html`<section class="card">${head}<ul class="agenda">${rows}</ul></section>`;
+  return html`<section class="card" data-today>${head}<ul class="agenda">${rows}</ul></section>`;
 }
 
 function dueSoon(rows, total, doneCount, busy, hasOpen) {
@@ -176,7 +180,7 @@ function dueSoon(rows, total, doneCount, busy, hasOpen) {
             <span class="task-meta">${projectChip(t)}${done ? html`<span class="chip">Done</span>` : dueChip(t.due_date)}${t.priority === 1 && !done ? html`<span class="chip prio-chip-1">High</span>` : ''}${
               !done && !isScheduled(t) && !busy.get(t.id) ? html`<span class="chip chip-muted">Not scheduled</span>` : ''}${claudeState(t, busy)}</span>
           </span>
-          ${done || isScheduled(t) ? '' : sessionButton(t)}
+          ${done || isScheduled(t) ? '' : timeButton(t)}
         </li>`;
     })}</ul>
     ${rows.length > shown.length ? html`<a class="card-more" href="#/tasks">${rows.length - shown.length} more on the Tasks page ›</a>` : ''}
@@ -195,7 +199,9 @@ function projectTile(p) {
         ${raw(picture(p.image, p.id, 'ptile-art'))}
         <span class="ptile-body">
           <span class="ptile-title">${p.title}</span>
-          ${p.target_date ? html`<span class="ptile-when ${p.target_date < todayISO() ? 'text-danger' : ''}">Deadline ${relativeDistance(p.target_date)}</span>` : ''}
+          ${p.target_date
+            ? html`<span class="ptile-when ${p.target_date < todayISO() ? 'text-danger' : ''}">Deadline ${relativeDistance(p.target_date)}</span>`
+            : p.final_exam && p.final_exam.end >= nowISO() ? html`<span class="ptile-when">Final exam ${relativeDistance(p.final_exam.start.slice(0, 10))}</span>` : ''}
           ${p.progress != null ? progressBar(p.progress, { tone: 'project' }) : ''}
           <span class="ptile-meta">${measure}${p.progress != null ? html`<span>${Math.round(p.progress * 100)}%</span>` : ''}</span>
         </span>
@@ -287,8 +293,8 @@ function dateTile(date) {
   return html`<span class="date-tile" aria-hidden="true"><span>${d.toLocaleDateString(undefined, { month: 'short' })}</span><strong>${d.getDate()}</strong></span>`;
 }
 
-// One-off events after today and project deadlines from today on. Repeating
-// events are left out: they would fill the list. The Today card has today's.
+// One-off events after today, project deadlines and breaks from today on.
+// Repeating events are left out: they would fill the list. The Today card has today's.
 function upcomingCard(items) {
   return html`<section class="card">
     ${cardHead('upcoming', 'Coming up', html`<a class="card-link" href="#/calendar/month">Calendar ›</a>`)}
@@ -313,7 +319,7 @@ function unplannedCard(list, busy) {
     <ul class="check-list">${shown.map((t) => html`
       <li>
         <a href="#/tasks/${t.id}">${t.title}</a>
-        <span class="row gap-s">${t.due_date ? dueChip(t.due_date) : ''}${claudeState(t, busy) || sessionButton(t)}</span>
+        <span class="row gap-s">${t.due_date ? dueChip(t.due_date) : ''}${claudeState(t, busy) || timeButton(t)}</span>
       </li>`)}</ul>
     ${list.length > shown.length ? html`<a class="card-more" href="#/tasks">${list.length - shown.length} more on the Tasks page ›</a>` : ''}
   </section>`;
@@ -386,7 +392,12 @@ export async function render(root, { settings, rerender, reloadSettings }) {
     ...cal.projects
       .filter((p) => p.target_date >= today && p.status === 'active')
       .map((p) => ({ date: p.target_date, sort: `${p.target_date}T99`, title: p.title, kind: 'deadline', label: 'Deadline', when: relativeDistance(p.target_date), href: `#/projects/${p.id}` })),
+    ...cal.breaks
+      .filter((b) => b.start_date > today)
+      .map((b) => ({ date: b.start_date, sort: `${b.start_date}T00`, title: b.title, kind: 'break', label: b.end_date > b.start_date ? `Until ${fmtDate(b.end_date, { month: 'short', day: 'numeric' })}` : 'Break', when: relativeDistance(b.start_date), href: `#/calendar/week/${b.start_date}` })),
   ].sort((a, b) => a.sort.localeCompare(b.sort));
+
+  drawn = { at: nowISO(), today, items: todayItems, card: String(schedule(todayItems, today)) };
 
   root.innerHTML = String(html`
     ${hero({
@@ -394,6 +405,7 @@ export async function render(root, { settings, rerender, reloadSettings }) {
       today,
       sessions: todayItems.filter((b) => b.kind === 'task'),
       events: todayItems.filter((b) => b.kind !== 'task').length,
+      off: cal.breaks.find((b) => b.start_date <= today && today <= b.end_date)?.title,
       dueToday: openDue.filter((t) => t.due_date === today).length,
       overdue: openDue.filter((t) => t.due_date < today).length,
       billsSoon: billList.filter((b) => b.due_date >= today).length,
@@ -402,7 +414,7 @@ export async function render(root, { settings, rerender, reloadSettings }) {
     <div class="ov-grid">
       <div class="ov-col">
         ${pastSessions(unconfirmed, today)}
-        ${schedule(todayItems, today)}
+        ${raw(drawn.card)}
         ${dueSoon(dueRows, dueRows.length, doneDue.length, busy, open.length > 0)}
         ${projectsCard(active)}
       </div>
@@ -435,13 +447,12 @@ export async function render(root, { settings, rerender, reloadSettings }) {
       root.querySelector('[data-mini]').outerHTML = String(monthCard(wanted, data, settings.week_start, todayISO()));
       if (label) root.querySelector(`[data-mini] [aria-label="${label}"]`)?.focus();
     },
-    'session-status': async (el) => {
-      await api.patch(`/api/blocks/${el.dataset.id}`, { status: el.dataset.status });
-      if (el.dataset.status === 'done') cue('done');
-      toast(el.dataset.status === 'done' ? 'Marked done' : 'Marked skipped');
-      rerender();
+    'session-status': (el) => {
+      const s = unconfirmed.find((x) => String(x.id) === el.dataset.id);
+      return markSession({ id: s.id, status: el.dataset.status, title: s.task_title }, rerender);
     },
-    'add-session': (el) => openBlockDialog({ kind: 'task', taskId: Number(el.dataset.id), date: todayISO(), onSaved: rerender }),
+    'find-time': (el) => openFindTime(el.dataset.id, { onSaved: rerender }),
+    late: () => openRunningLate({ onSaved: rerender }),
     'toggle-task': async (el) => {
       if (el.checked) {
         const t = openById.get(Number(el.dataset.id)) ?? (await api.get(`/api/tasks/${el.dataset.id}`));
@@ -460,7 +471,25 @@ export async function render(root, { settings, rerender, reloadSettings }) {
   });
 }
 
+/**
+ * Once a minute: moves the "Now" line and gives a session that has begun its
+ * Finish now button. One that has just ended belongs under "Did this happen?",
+ * so then the whole page is drawn again.
+ */
+export function tick(rerender) {
+  if (!drawn || drawn.today !== todayISO()) return;
+  const now = nowISO();
+  if (drawn.items.some((b) => b.kind === 'task' && b.status === 'planned' && b.end > drawn.at && b.end <= now)) return rerender();
+  const card = String(schedule(drawn.items, drawn.today));
+  if (card === drawn.card) return;
+  const old = document.querySelector('[data-today]');
+  if (!old || old.contains(document.activeElement)) return;
+  Object.assign(drawn, { at: now, card });
+  old.outerHTML = card;
+}
+
 /** Back to the current month next time Overview opens. */
 export function leave() {
   miniMonth = null;
+  drawn = null;
 }
