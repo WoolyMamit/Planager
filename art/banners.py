@@ -434,7 +434,11 @@ SHIP_BOX = {'caravel': (330, 246, 150, 222), 'tallship': (420, 236, 200, 214), '
 # Smoke, the same numbers as in public/js/sea.js: funnel tops from the ship's middle,
 # how many puffs from each, how far they go, and their size.
 PUFFS = {'steamship': story_puff, 'radar': poster_puff}
-SMOKE = {'steamship': ([(-58, -90), (-23, -90), (12, -90), (47, -90)], 5, (-165, -46), 38), 'radar': ([(-47, -147)], 9, (-200, -44), 54)}
+SMOKE = {'steamship': ([(-58.5, -95), (-23.3, -95), (11.9, -95), (47.1, -95)], 8, (-165, -42), 38), 'radar': ([(-47, -149)], 11, (-200, -44), 54)}
+PUFF_PATH = {  # when, how far astern, how far up, how big
+    'steamship': [(0, 0, -0.12, 0.33), (0.14, 0.004, 0.07, 0.38), (0.28, 0.03, 0.27, 0.48), (0.42, 0.12, 0.47, 0.62), (0.58, 0.32, 0.67, 0.8), (0.78, 0.65, 0.85, 1), (1, 1, 1, 1.2)],
+    'radar': [(0, 0, -0.3, 0.46), (0.1, 0.005, 0.08, 0.52), (0.2, 0.04, 0.3, 0.62), (0.34, 0.15, 0.5, 0.8), (0.52, 0.36, 0.69, 1), (0.74, 0.66, 0.86, 0.7), (1, 1, 1, 0)],
+}
 LAYOUT = {'steamship': (STORY_WAVES, STORY_LOW)}
 
 
@@ -455,12 +459,12 @@ def preview(era, sky):
                 for j, (fx, fy) in enumerate(funnels):
                     for q in range(n):
                         f = ((q + 0.5) / n + j * 0.37) % 1
-                        g = (0.42 + 0.80 * f) if era != 'radar' else (0.30 + 1.6 * f if f < 0.45 else 1.02 * (1 - f) / 0.55)
+                        gx, gy, g = (float(np.interp(f, *zip(*[(p[0], p[c]) for p in PUFF_PATH[era]]))) for c in (1, 2, 3))
                         d = max(2, round(size * g * k))
                         p = puff.resize((d, d), Image.LANCZOS)
                         if era != 'radar':
-                            p.putalpha(p.getchannel('A').point(lambda v: round(v * min(1, 8 * f, 2.4 * (1 - f)))))
-                        out.alpha_composite(p, (round((W * 0.70 + fx + dx * f ** 1.15) * k - d / 2), round((H - waves[2][2] + 2 + fy + dy * f ** 0.7) * k - d / 2)))
+                            p.putalpha(p.getchannel('A').point(lambda v: round(v * min(1, 2.4 * (1 - f)))))
+                        out.alpha_composite(p, (round((W * 0.70 + fx + dx * gx) * k - d / 2), round((H - waves[2][2] + 2 + fy + dy * gy) * k - d / 2)))
             s = img(ship(sky)).resize((round(bw * k), round(bh * k)), Image.LANCZOS)
             out.alpha_composite(s, (round((W * 0.70 - bx) * k), round((H - waves[2][2] + 2 - by) * k)))
         t = img(wave(i, sky))
