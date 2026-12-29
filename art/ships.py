@@ -303,9 +303,9 @@ def steam(sh, x, y, color='#cfc6b6', shade='#8b8984', seed=1, reach=150, rise=26
         sh.ink(mid[6:70] + normals(mid)[6:70] * (half[6:70] * o)[:, None], 0.5, alpha=0.5)
 
 
-def liner(sh):
+def liner(sh, smoke=True):
     """An ocean liner of the 1900s, four funnels raked back."""
-    for i, x in enumerate((-70, -26, 18, 62)):
+    for i, x in enumerate((-70, -26, 18, 62) if smoke else ()):
         steam(sh, x - 9, -118, seed=i + 2, reach=130 + i * 26, rise=22 + i * 5)
     for x, y in ((-128, -148), (122, -156)):
         mast(sh, x, -40, x - 6, y, 3.6)
