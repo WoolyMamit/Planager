@@ -7,7 +7,7 @@ import { applyMoves, bookAgain, bookSessions, finishNow, lateProposal, nextSlotF
 import { createRecurring } from '../src/core/recurring.js';
 import { createBlock, getBlock, listBlocks, updateBlock } from '../src/core/schedule.js';
 import { updateSettings } from '../src/core/settings.js';
-import { createTask, updateTask } from '../src/core/tasks.js';
+import { createTask, getTask, updateTask } from '../src/core/tasks.js';
 import { minutesBetween } from '../src/core/time.js';
 import { openDb } from '../src/db.js';
 
@@ -97,6 +97,29 @@ describe('find time', () => {
         }
       }
     }
+  });
+
+  it('replaces sessions that come too late once the due date has moved', () => {
+    const t = task({ due_date: '2027-01-22', estimate_minutes: 120 });
+    const [a, b] = ['20', '21'].map((d) => session(t.id, d, '18:00', '19:00'));
+    const late = (id = t.id) => proposeSessions(db, id, { clock: noon }).late.map((s) => s.id);
+    assert.deepEqual(late(), []);
+    updateTask(db, t.id, { due_date: '2027-01-20' });
+    const p = proposeSessions(db, t.id, { clock: noon });
+    assert.deepEqual([late(), p.minutes], [[b.id], 60], 'booked in full, but an hour of it is worth nothing');
+    const [fresh] = bookSessions(db, t.id, p.sessions, { instead: late(), clock: noon });
+    assert.deepEqual([short(fresh), getTask(db, t.id).sessions.map((s) => s.id).sort()], ['18 18:00-19:00', [a.id, fresh.id]]);
+    // To the hour, when it has one.
+    updateTask(db, t.id, { due_time: '18:30' });
+    assert.deepEqual(late(), [a.id]);
+    // Only its own sessions can go.
+    const other = task({ title: 'Other' });
+    const theirs = session(other.id, '26', '18:00', '19:00');
+    bookSessions(db, t.id, [{ start: '2027-01-25T18:00', end: '2027-01-25T19:00' }], { instead: [theirs.id], clock: noon });
+    assert.equal(getTask(db, other.id).sessions.length, 1);
+    // Overdue already: every session is after the date, and that is the point of it.
+    updateTask(db, t.id, { due_date: '2027-01-04', due_time: null });
+    assert.deepEqual(late(), []);
   });
 
   it('books what you accept, or nothing', () => {

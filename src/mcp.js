@@ -55,27 +55,34 @@ const date = (what) => z.string().describe(`${what} (YYYY-MM-DD)`);
 const dateTime = (what) => z.string().describe(`${what}, local time as YYYY-MM-DDTHH:MM`);
 const money = z.union([z.number(), z.string()]).describe('Amount in the user\'s currency, e.g. 42.50');
 
+// A semester of Canvas is a hundred tasks, and reading them comes out of the
+// user's plan limits. So what is empty is left out, and tasks from Canvas that
+// are due weeks from now come without their text.
+const farOff = (t) => t.canvas && t.due_date > addDays(todayLocal(), 21);
+
 const compactTask = (t) => ({
   id: t.id,
   title: t.title,
-  description: t.description ? (t.description.length > 400 ? `${t.description.slice(0, 400)}… (get_task for all of it)` : t.description) : undefined,
-  due_date: t.due_date,
+  description: t.description && !farOff(t) ? (t.description.length > 400 ? `${t.description.slice(0, 400)}… (cut off, get_task has all of it)` : t.description) : undefined,
+  due_date: t.due_date ?? undefined,
+  due_time: t.due_time ?? undefined,
+  from_canvas: t.canvas ? true : undefined,
   priority: t.priority,
   priority_label: t.priority_label,
   status: t.status,
-  your_estimate_minutes: t.estimate_minutes,
+  your_estimate_minutes: t.estimate_minutes ?? undefined,
   claude_estimate_minutes: t.claude_estimate_minutes ?? undefined,
-  effective_estimate_minutes: t.effective_estimate_minutes,
+  effective_estimate_minutes: t.effective_estimate_minutes ?? undefined,
   actual_minutes: t.actual_minutes ?? undefined,
-  scheduled_minutes: t.scheduled_minutes,
-  done_minutes: t.done_minutes,
-  remaining_minutes: t.remaining_minutes,
+  scheduled_minutes: t.scheduled_minutes || undefined,
+  done_minutes: t.done_minutes || undefined,
+  remaining_minutes: t.remaining_minutes ?? undefined,
   needs_scheduling: t.needs_scheduling,
-  next_session: t.next_session,
+  next_session: t.next_session ?? undefined,
   unconfirmed_sessions: t.unconfirmed_sessions || undefined,
   files: t.file_count || undefined,
   project: t.project_id ? { id: t.project_id, title: t.project_title } : undefined,
-  has_plan: !!t.plan,
+  has_plan: t.plan ? true : undefined,
   repeats: t.repeat_text || undefined,
   next_task: t.next_task,
 });
@@ -163,11 +170,12 @@ tool(
   {
     title: 'List tasks',
     description:
-      'Lists tasks with scheduling info. effective_estimate_minutes is claude_estimate_minutes if set, else your_estimate_minutes. ' +
-      'remaining_minutes is the effective estimate minus time already scheduled. Use get_task for the full description, files and sessions.',
+      'Lists tasks with scheduling info. Anything a task does not have (an estimate, a session, a plan) is left out. effective_estimate_minutes is ' +
+      'claude_estimate_minutes if set, else your_estimate_minutes. remaining_minutes is the effective estimate minus time already scheduled. ' +
+      'Use get_task for the full description, files and sessions. A semester from the school can be long: pass due_before when you need only the next weeks.',
     inputSchema: {
       status: z.enum(['open', 'done', 'dropped', 'all']).optional().describe('Default "open"'),
-      unscheduled_only: z.boolean().optional().describe('Only open tasks that still need time on the calendar'),
+      unscheduled_only: z.boolean().optional().describe('Only open tasks that still need time on the calendar. Tasks from_canvas due more than four weeks from now do not count yet'),
       due_before: date('Only tasks due on or before this date').optional(),
       project_id: z.number().int().optional(),
       limit: z.number().int().min(1).max(500).optional().describe('Most tasks to return: open ones first, soonest due, then the latest finished. Default 500 for open tasks, 100 otherwise'),

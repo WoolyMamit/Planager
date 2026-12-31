@@ -16,6 +16,7 @@ export const EVENING = '18:00'; // for what is due tomorrow
 const MORNING = '09:00'; // for a bill due today
 const NIGHT = '21:00';
 const KEEP_DAYS = 60;
+const CANVAS_FRESH = 180; // minutes after Compass saw a change in Canvas
 
 const MAX_TITLE = 63; // what a Windows tray notification holds
 const MAX_BODY = 250;
@@ -47,25 +48,28 @@ function starting(db, now, time) {
   });
 }
 
+const canvasKey = (t) => `canvas:${t.id}:${t.due_date}T${t.due_time ?? ''}`;
+
 /** What is due on a day: tasks, project deadlines and final exams. */
 function dueOn(db, day, time) {
-  const tasks = db.prepare(`SELECT id, title FROM tasks WHERE status = 'open' AND due_date = ? ORDER BY priority, id`).all(day);
+  const tasks = db.prepare(`SELECT id, title, due_time FROM tasks WHERE status = 'open' AND due_date = ? ORDER BY due_time IS NULL, due_time, priority, id`).all(day);
   const projects = db.prepare(`SELECT id, title FROM projects WHERE status = 'active' AND target_date = ? ORDER BY id`).all(day);
   const exams = db
     .prepare(`SELECT b.title, b.start_at FROM projects p JOIN blocks b ON b.id = p.exam_id WHERE p.status = 'active' AND b.status = 'planned' AND substr(b.start_at, 1, 10) = ? ORDER BY b.start_at`)
     .all(day);
   return [
     ...exams.map((e) => ({ name: `${e.title}, ${time(e.start_at)}`, open: `#/calendar/week/${day}`, exam: true })),
-    ...tasks.map((t) => ({ name: t.title, open: `#/tasks/${t.id}` })),
+    ...tasks.map((t) => ({ name: t.due_time ? `${t.title}, ${time(`${day}T${t.due_time}`)}` : t.title, open: `#/tasks/${t.id}`, key: canvasKey({ ...t, due_date: day }) })),
     ...projects.map((p) => ({ name: p.title, open: `#/projects/${p.id}` })),
   ];
 }
 
+/** The day the due reminder is about: tomorrow from the evening on. Before that today, which helps if Compass was not running the evening before. */
+const dueDay = (now) => (now.slice(11) >= EVENING ? addDays(dateOf(now), 1) : dateOf(now));
+
 function due(db, now, time) {
-  const today = dateOf(now);
-  // The evening before. If Compass was not running then, the day itself still helps.
-  const tomorrow = now.slice(11) >= EVENING;
-  const day = tomorrow ? addDays(today, 1) : today;
+  const day = dueDay(now);
+  const tomorrow = day > dateOf(now);
   const list = dueOn(db, day, time);
   if (!list.length) return [];
   const word = tomorrow ? 'tomorrow' : 'today';
@@ -73,11 +77,52 @@ function due(db, now, time) {
   const one = list.length === 1 ? list[0] : null;
   return [{
     key: `due:${day}`,
+    covers: [`due:${day}`, ...list.flatMap((x) => x.key ?? [])], // no second one from fromCanvas()
     title: one ? cut(one.exam ? `${Word}: ${one.name}` : `Due ${word}: ${one.name}`, MAX_TITLE) : list.some((x) => x.exam) ? `${Word}: ${list.length} things` : `${list.length} things due ${word}`,
     body: cut(names(list.map((x) => x.name)), MAX_BODY),
     open: one ? one.open : '#/overview',
     until: `${addDays(day, 1)}T00:00`,
   }];
+}
+
+/**
+ * Something Canvas brought or moved in the last hours that is due by tomorrow.
+ * The evening reminder would come too late for it, or was given already.
+ */
+function fromCanvas(db, now, time) {
+  const today = dateOf(now);
+  const given = db.prepare('SELECT 1 FROM reminders_sent WHERE key = ?');
+  const list = db
+    .prepare(
+      `SELECT t.id, t.title, t.due_date, t.due_time, n.kind FROM canvas_news n JOIN tasks t ON t.id = n.task_id
+       WHERE t.status = 'open' AND n.kind IN ('new', 'moved') AND t.due_date BETWEEN ? AND ? AND n.at >= ?
+         AND n.at > COALESCE((SELECT json_extract(value, '$.connected_at') FROM settings WHERE key = 'canvas'), '')
+       ORDER BY t.due_date, t.due_time IS NULL, t.due_time, t.id`,
+    )
+    .all(today, addDays(today, 1), addMinutes(now, -CANVAS_FRESH))
+    .filter((t) => `${t.due_date}T${t.due_time ?? '24:00'}` > now)
+    .map((t) => ({ ...t, key: canvasKey(t) }))
+    .filter((t) => !given.get(t.key))
+    // In the reminder of what is due that day, which is about to be given.
+    .filter((t) => t.due_date !== dueDay(now) || given.get(`due:${t.due_date}`));
+  // The first morning of a semester can bring a dozen. That is one thing to say, not twelve.
+  if (list.length > 2) {
+    return [{
+      key: list[0].key,
+      covers: list.map((t) => t.key),
+      title: `${list.length} due dates from Canvas, by tomorrow`,
+      body: cut(names(list.map((t) => t.title)), MAX_BODY),
+      open: '#/overview',
+      until: `${addDays(today, 2)}T00:00`,
+    }];
+  }
+  return list.map((t) => ({
+    key: t.key,
+    title: cut(`${t.kind === 'moved' ? 'Now due' : 'New, due'} ${t.due_date === today ? 'today' : 'tomorrow'}: ${t.title}`, MAX_TITLE),
+    body: `From Canvas${t.due_time ? `\nBy ${time(`${t.due_date}T${t.due_time}`)}` : ''}`,
+    open: `#/tasks/${t.id}`,
+    until: `${addDays(t.due_date, 1)}T00:00`,
+  }));
 }
 
 function bills(db, now) {
@@ -105,14 +150,14 @@ export const remindersOn = (settings) => Object.values(settings.reminders).some(
 export function takeReminders(db, { clock, time = (at) => at.slice(11) } = {}) {
   const on = getSettings(db).reminders;
   const now = nowLocal(clock);
-  const all = [...(on.start ? starting(db, now, time) : []), ...(on.due ? due(db, now, time) : []), ...(on.bills ? bills(db, now) : [])];
+  const all = [...(on.start ? starting(db, now, time) : []), ...(on.due ? [...due(db, now, time), ...fromCanvas(db, now, time)] : []), ...(on.bills ? bills(db, now) : [])];
   const given = db.prepare('SELECT 1 FROM reminders_sent WHERE key = ?');
   // Most calls find nothing to say. Those only read.
   if (!all.some((r) => !given.get(r.key))) return [];
   return transaction(db, () => {
     const fresh = all.filter((r) => !given.get(r.key));
     const write = db.prepare('INSERT OR IGNORE INTO reminders_sent (key, at) VALUES (?, ?)');
-    for (const r of fresh) write.run(r.key, now);
+    for (const r of fresh) for (const key of r.covers ?? [r.key]) write.run(key, now);
     db.prepare('DELETE FROM reminders_sent WHERE at < ?').run(`${addDays(dateOf(now), -KEEP_DAYS)}T00:00`);
     return fresh;
   });

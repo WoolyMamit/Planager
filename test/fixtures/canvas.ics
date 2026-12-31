@@ -1,0 +1,160 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:icalendar-ruby
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Sam Example Calendar (Canvas)
+X-WR-CALDESC:Calendar events for the user\, Sam Example
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-assignment-5001
+DTSTART;VALUE=DATE;VALUE=DATE:20270109
+CLASS:PUBLIC
+DESCRIPTION:Section 1.1\, odd ones.
+SEQUENCE:0
+SUMMARY:Problem Set 1 [MATH-221-001]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_101&month=01&year=2027#assignment_5001
+X-ALT-DESC;FMTTYPE=text/html:<p>Section 1.1\, odd ones.</p>
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-assignment-5002
+DTSTART;VALUE=DATE;VALUE=DATE:20270122
+CLASS:PUBLIC
+DESCRIPTION:Section 1.2\, exercises 3\, 7 and 11\; show your work.\nHand in
+  one PDF.\nLate work loses 10% a day.
+SEQUENCE:0
+SUMMARY:Problem Set 2 [MATH-221-001]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_101&month=01&year=2027#assignment_5002
+X-ALT-DESC;FMTTYPE=text/html:<p>Section 1.2\, exercises 3\, 7 and 11\; show
+  your work.</p><p>Hand in one PDF.<br>Late work loses 10% a day.</p>
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-assignment-5003
+DTSTART:20270125T150000Z
+DTEND:20270125T150000Z
+CLASS:PUBLIC
+SEQUENCE:0
+SUMMARY:Read [Chapter 3] before class [MATH-221-001]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_101&month=01&year=2027#assignment_5003
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-assignment-6001
+DTSTART:20270128T193000Z
+DTEND:20270128T193000Z
+CLASS:PUBLIC
+DESCRIPTION:Measure the density of the unknown metal and estimate the error
+  of every reading you take. Measure the density of the unknown metal and e
+ stimate the error of every reading you take. Measure the density of the un
+ known metal and estimate the error of every reading you take. Measure the 
+ density of the unknown metal and estimate the error of every reading you t
+ ake. Measure the density of the unknown metal and estimate the error of ev
+ ery reading you take. Measure the density of the unknown metal and estimat
+ e the error of every reading you take.
+SEQUENCE:0
+SUMMARY:Lab 1: Density\, "significant" figures & error — é [CHEM 101 LAB
+  003]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_102&month=01&year=2027#assignment_6001
+X-ALT-DESC;FMTTYPE=text/html:<p>Measure the density of the unknown metal an
+ d estimate the error of every reading you take. Measure the density of the
+  unknown metal and estimate the error of every reading you take. Measure t
+ he density of the unknown metal and estimate the error of every reading yo
+ u take. Measure the density of the unknown metal and estimate the error of
+  every reading you take. Measure the density of the unknown metal and esti
+ mate the error of every reading you take. Measure the density of the unkno
+ wn metal and estimate the error of every reading you take. </p>
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-assignment-6002
+DTSTART:20270202T050000Z
+DTEND:20270202T050000Z
+CLASS:PUBLIC
+SEQUENCE:0
+SUMMARY:Midnight quiz [CHEM 101 LAB 003]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_102&month=02&year=2027#assignment_6002
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-assignment-override-88
+DTSTART;VALUE=DATE;VALUE=DATE:20270205
+CLASS:PUBLIC
+DESCRIPTION:Two pages.
+SEQUENCE:0
+SUMMARY:Essay 1 (1 student) [2027SP HIST210-02]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_103&month=02&year=2027#assignment_7001
+X-ALT-DESC;FMTTYPE=text/html:<p>Two pages.</p>
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-assignment-7002
+DTSTART:20270209T180000Z
+DTEND:20270209T180000Z
+CLASS:PUBLIC
+SEQUENCE:0
+SUMMARY:Map quiz (makeup) [2027SP HIST210-02]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_103&month=02&year=2027#assignment_7002
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-sub-assignment-9101
+DTSTART;VALUE=DATE;VALUE=DATE:20270129
+CLASS:PUBLIC
+SEQUENCE:0
+SUMMARY:Week 3 discussion Reply to Topic [2027SP HIST210-02]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_103&month=01&year=2027#assignment_7003
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-sub-assignment-9102
+DTSTART;VALUE=DATE;VALUE=DATE:20270131
+CLASS:PUBLIC
+SEQUENCE:0
+SUMMARY:Week 3 discussion Required Replies (2) [2027SP HIST210-02]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_103&month=02&year=2027#assignment_7003
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-calendar-event-301
+DTSTART:20270120T160000Z
+DTEND:20270120T165000Z
+CLASS:PUBLIC
+LOCATION:Science Hall\, Room 204
+SEQUENCE:0
+SUMMARY:MATH 221 lecture [MATH-221-001]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_101&month=01&year=2027#calendar_event_301
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-calendar-event-302
+DTSTART;VALUE=DATE;VALUE=DATE:20270315
+CLASS:PUBLIC
+SEQUENCE:0
+SUMMARY:No class [2027SP HIST210-02]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_103&month=03&year=2027#calendar_event_302
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20270112T150405Z
+UID:event-calendar-event-303
+DTSTART:20270121T160000Z
+DTEND:20270121T160000Z
+CLASS:PUBLIC
+SEQUENCE:0
+SUMMARY:My own reminder
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=cour
+ se_1&month=01&year=2027#calendar_event_303
+END:VEVENT
+END:VCALENDAR

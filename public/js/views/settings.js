@@ -1,11 +1,12 @@
-// Settings: how Compass looks and sounds, reminders, your name, a few general
-// options and backups first.
+// Settings: how Compass looks and sounds, reminders, Canvas, your name, a few
+// general options and backups first.
 // Then, under Claude (optional): the Ask Claude connection, how Claude plans
 // and the map of you (Claude's notes about you). Your fixed schedule and task
 // hours live in Calendar, Routine.
 
 import { api } from '../api.js';
 import { openAssistant } from '../assistant.js';
+import { leaveOutCourse } from '../canvas.js';
 import { openBannerPicker } from '../pictures.js';
 import { ERAS, seaCard, SKIES } from '../sea.js';
 import { cue, tryTime, tryVolume } from '../sound.js';
@@ -137,6 +138,55 @@ function remindersCard(r, desk) {
     </section>`;
 }
 
+// ---------- Canvas ----------
+
+function courseRow(c, projects) {
+  const places = projects.some((p) => p.id === c.project_id) || !c.project_id ? projects : [...projects, { id: c.project_id, title: c.project_title }];
+  return html`
+    <li>
+      <span><strong>${c.code}</strong> <span class="muted small">${c.use ? plural(c.open_tasks, 'open due date') : 'Left out'}</span></span>
+      <select data-course="${c.id}" aria-label="Project for ${c.code}">
+        ${option('', 'No project', c.use ? c.project_id : 'out')}
+        ${places.map((p) => option(p.id, p.title, c.use ? c.project_id : 'out'))}
+        ${option('new', `New project: ${c.code}`, '-')}
+        ${option('out', 'Leave out', c.use ? '-' : 'out')}
+      </select>
+    </li>`;
+}
+
+function canvasCard(c, projects) {
+  if (!c.connected) {
+    return html`
+      <section class="card" data-section="canvas">
+        <header class="card-head"><h2>Canvas</h2></header>
+        <p>Puts the due dates your teachers post into Tasks, and keeps them up to date.</p>
+        <ol class="steps">
+          <li>In Canvas, open <strong>Calendar</strong>.</li>
+          <li>Press <strong>Calendar Feed</strong>, in the column on the right.</li>
+          <li>Copy the address it shows and paste it here.</li>
+        </ol>
+        <form class="map-folder" data-form="canvas">
+          <label><span>Calendar Feed address <small>(private, like a password)</small></span>
+            <input name="address" placeholder="https://yourschool.instructure.com/feeds/calendars/user_....ics" autocomplete="off" spellcheck="false" /></label>
+          <button class="btn btn-primary" type="submit">Connect</button>
+        </form>
+      </section>`;
+  }
+  return html`
+    <section class="card" data-section="canvas">
+      <header class="card-head"><h2>Canvas</h2>
+        <button class="btn btn-small" type="button" data-action="canvas-check">Check now</button></header>
+      <p><span class="badge ${c.error ? 'badge-warn' : 'badge-ok'}">${c.error ? 'Not answering' : 'Connected'}</span>
+        <span class="muted small">${c.host}${c.checked_at ? `, last read ${backupWhen(c.checked_at)}` : ''}</span></p>
+      ${c.error ? html`<p class="text-danger small">${c.error}</p>` : ''}
+      ${c.courses.length
+        ? html`<ul class="canvas-courses">${c.courses.map((x) => courseRow(x, projects))}</ul>`
+        : html`<p class="empty">Nothing in Canvas is still due. A course shows up here once it has started and something is posted. Compass looks every two hours.</p>`}
+      <p class="muted small">Canvas does not say what you handed in, so tick tasks off here. Things a teacher only puts on the calendar, without a due date, do not come in.</p>
+      <div class="row gap-s end"><button class="btn btn-small btn-ghost-danger" type="button" data-action="canvas-off">Disconnect</button></div>
+    </section>`;
+}
+
 const REASONS = { daily: 'Daily', manual: 'You made this one', 'before-update': 'Before an update', 'before-restore': 'Before a restore' };
 const SHOWN = 5;
 let allBackups = false;
@@ -216,8 +266,12 @@ function mapCard(m) {
     </section>`;
 }
 
-export async function render(root, { rerender, reloadSettings }) {
-  const [settings, mapInfo, desk, backups] = await Promise.all([api.get('/api/settings'), api.get('/api/map'), api.get('/api/desktop'), api.get('/api/backups')]);
+let shownPart = null; // the part of the page last jumped to, so a redraw does not jump again
+
+export async function render(root, { params, rerender, reloadSettings }) {
+  const [settings, mapInfo, desk, backups, canvas, projects] = await Promise.all([
+    api.get('/api/settings'), api.get('/api/map'), api.get('/api/desktop'), api.get('/api/backups'), api.get('/api/canvas'), api.get('/api/projects', { status: 'active' }),
+  ]);
   const look = settings.appearance;
   const heard = settings.sound;
   const p = settings.planning;
@@ -263,6 +317,8 @@ export async function render(root, { rerender, reloadSettings }) {
     </section>
 
     ${remindersCard(settings.reminders, desk)}
+
+    ${canvasCard(canvas, projects)}
 
     <form class="card" data-form="profile">
       <header class="card-head"><h2>You</h2></header>
@@ -372,6 +428,62 @@ export async function render(root, { rerender, reloadSettings }) {
     }
   });
 
+  // #/settings/canvas opens the page at that card.
+  if (params[0] && params[0] !== shownPart) {
+    requestAnimationFrame(() => {
+      const card = root.querySelector(`[data-section="${CSS.escape(params[0])}"]`);
+      const top = document.querySelector('.topbar').getBoundingClientRect().bottom;
+      if (card) document.getElementById('main').scrollTop += card.getBoundingClientRect().top - top - 16;
+    });
+  }
+  shownPart = params[0] ?? null;
+
+  /** After anything you did with Canvas yourself. */
+  const canvasDone = (found) => {
+    window.dispatchEvent(new Event('compass:canvas'));
+    if (found) {
+      const parts = [found.added && plural(found.added, 'new due date'), found.changed && `${found.changed} changed`, found.gone && `${found.gone} gone`].filter(Boolean);
+      toast(parts.length ? `From Canvas: ${parts.join(', ')}.` : 'Nothing new in Canvas.');
+    }
+    rerender();
+  };
+  root.querySelector('[data-form=canvas]')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const button = e.target.querySelector('button');
+    button.disabled = true;
+    button.textContent = 'Asking Canvas...';
+    try {
+      const { found } = await api.post('/api/canvas/connect', { address: new FormData(e.target).get('address') });
+      e.target.reset();
+      const past = found.past ? ` ${found.past === 1 ? '1 was' : `${found.past} were`} due before today and left out.` : '';
+      toast(`Connected. ${found.added ? `${plural(found.added, 'due date')} came in.` : 'Nothing in Canvas is still due. Compass keeps looking.'}${past}`);
+      canvasDone();
+    } catch (err) {
+      toastError(err);
+      button.disabled = false;
+      button.textContent = 'Connect';
+    }
+  });
+  root.querySelector('.canvas-courses')?.addEventListener('change', async (e) => {
+    const { course: id } = e.target.dataset;
+    const c = canvas.courses.find((x) => x.id === id);
+    const to = e.target.value;
+    try {
+      if (to === 'out') {
+        await leaveOutCourse({ id, name: c.code, count: c.open_tasks });
+        return canvasDone();
+      }
+      const r = await api.patch(`/api/canvas/courses/${id}`, { project_id: to || null });
+      // Taken back in: fetch what was left out.
+      if (r.back) return canvasDone((await api.post('/api/canvas/check')).found);
+      toast('Saved');
+      canvasDone();
+    } catch (err) {
+      toastError(err);
+      rerender();
+    }
+  });
+
   const reminders = root.querySelector('[data-section=reminders]');
   reminders.addEventListener('change', async (e) => {
     const { name, checked } = e.target;
@@ -436,6 +548,21 @@ export async function render(root, { rerender, reloadSettings }) {
     example: async () => {
       await api.post('/api/desktop/reminder');
       toast('Sent. If nothing shows up, notifications are off or on Do Not Disturb in your computer settings.');
+    },
+    'canvas-check': async (el) => {
+      el.disabled = true;
+      try {
+        canvasDone((await api.post('/api/canvas/check')).found);
+      } catch (err) {
+        toastError(err);
+        rerender();
+      }
+    },
+    'canvas-off': async () => {
+      if (!(await confirmDialog('Disconnect Canvas? Compass forgets the address. The tasks stay, and no longer follow what teachers change.', { confirmLabel: 'Disconnect' }))) return;
+      await api.del('/api/canvas');
+      toast('Canvas is disconnected.');
+      canvasDone();
     },
     'backup-now': backUp,
     'pick-folder': async () => {

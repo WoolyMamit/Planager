@@ -6,6 +6,7 @@ A monthly planner that runs as a desktop app on your own computer: tasks, projec
 
 - **Tasks.** Each has a description, attached files, a due date and your time estimate, and can repeat. **Find time** proposes work sessions in your free hours. Drag them to move or resize, and mark them done or skipped.
 - **Fixed schedule.** Repeating blocks (daily, weekly or monthly at set times) such as classes and shifts. One form sets up a whole semester: classes, breaks and final exams.
+- **Due dates from Canvas**, if your school uses it. What your teachers post becomes tasks by itself and follows their changes.
 - **Reminders** before a class or session, the evening before something is due, and the day a bill is due.
 - **Projects.** What your tasks belong to: a course, a club, an application, a habit. Each has an optional deadline and picture, and shows its progress from its tasks. You log check-ins as you go.
 - **Money.** Built around one month: income, fixed bills, what you expect to spend per category, and a ledger of what you actually spend.
@@ -137,13 +138,13 @@ Troubleshooting:
 
 Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to **6** switch between them, **N** adds a task, **C** opens Claude, **M** turns sound off and on, and **/** or **Ctrl+K** (Cmd+K on a Mac) jumps to Search.
 
-- **Overview** (the home page): a banner with the date, a greeting and what today holds, with **+ New task**, where a ship rides the waves. Below it, on the left: past sessions you have not marked done or skipped (**Did this happen?**), today's schedule, tasks due in the next two weeks (finished ones stay, crossed out, so progress shows) and picture tiles for your active projects. On the right: the month at a glance (dots for planned work, events, due tasks, deadlines and bills, and a day opens the week), what is coming up in the next 30 days, tasks with no time booked yet (each with **Find time**) and bills due.
+- **Overview** (the home page): a banner with the date, a greeting and what today holds, with **+ New task**, where a ship rides the waves. Below it, on the left: past sessions you have not marked done or skipped (**Did this happen?**), what is **New from Canvas** if you connected it, today's schedule, tasks due in the next two weeks (finished ones stay, crossed out, so progress shows) and picture tiles for your active projects. On the right: the month at a glance (dots for planned work, events, due tasks, deadlines and bills, and a day opens the week), what is coming up in the next 30 days, tasks with no time booked yet (each with **Find time**) and bills due.
 - **Calendar**: **Month**, **Week** and **Routine** views. Routine is your usual week: the fixed schedule and your task hours, the time set aside for tasks. The semester and its breaks are under it.
 - **Tasks**: grouped as Overdue, This week, Later, No date and Someday. Filters for Open, Not scheduled and Finished.
 - **Projects**: one picture card per project with its deadline, progress, last check-in and a **Check in** button.
 - **Money**: **This month** (what is left, what you spent, the ledger and bills), **Plan** (an estimate per category) and **Setup** (income, situation, fixed bills).
 - **Search** (the box at the top): type two letters or more and the best matches show under it, grouped as Tasks, Projects, Calendar, Money and Map of you. Arrow keys and Enter open one. Enter with none picked, or **Show all**, opens every result on its own page. It looks through task titles, descriptions, plans, file names and projects, project descriptions and check-ins, one-off events, repeating events, work session notes, bills, and the ledger (description, amount and category). Map notes are searched too once the map is set up, and open in Obsidian. Case and accents do not matter, and every word you type has to appear. A ledger entry opens its month with the ledger filtered to it.
-- **Settings**: appearance and the Overview picture, sound, reminders, your name, week start and currency, and backups. Then, under **Claude (optional)**: the Claude connection, how Claude plans and the map of you.
+- **Settings**: appearance and the Overview picture, sound, reminders, Canvas, your name, week start and currency, and backups. Then, under **Claude (optional)**: the Claude connection, how Claude plans and the map of you.
 
 **Set up once**, in Calendar, **Routine**:
 
@@ -151,13 +152,14 @@ Five pages in the bar along the top, plus Settings and **Search**. Keys **1** to
 2. **Semester.** **+ Semester** opens one form: the first and last day of classes, breaks and holidays, then each course with its days, times, room and final exam, plus a lab or discussion if it has one. Saving it makes a project, the repeating class and the exam for every course. Click the semester under **Semester** to add or drop a course later. Dropping one takes its class times and exam off the calendar and archives its project, or deletes the project if nothing is in it.
 3. **Fixed schedule.** **+ Repeating event** for work, the gym, a standing call. Repeats daily, every N days, on chosen weekdays every N weeks, or monthly (on day 15, or on the last Friday). Sessions are planned around these. To skip one day, click that occurrence in the Week view.
 4. **Breaks.** **+ Break** for a week or a day off. Events marked **Stops during breaks** disappear on those days and come back by themselves. Classes from the semester form are always marked. Mark others in the break dialog, and leave a job unmarked.
-5. In **Settings**, add your name for the greeting and pick a look. Each is an era of maritime technology with its own ship, lettering, colors and chart (see [Eras](#eras)). If you use Claude, add planning preferences in plain English there too ("deep work on weekend mornings only"). **Moving sea** can be turned off. Animations stop if your system asks for reduced motion, and the chart behind the page hides if it asks for more contrast.
+5. **Canvas**, if your school uses it. See [Due dates from Canvas](#due-dates-from-canvas).
+6. In **Settings**, add your name for the greeting and pick a look. Each is an era of maritime technology with its own ship, lettering, colors and chart (see [Eras](#eras)). If you use Claude, add planning preferences in plain English there too ("deep work on weekend mornings only"). **Moving sea** can be turned off. Animations stop if your system asks for reduced motion, and the chart behind the page hides if it asks for more contrast.
 
 **Tasks:**
 
 1. **Add the task.** Press **+ New task** on Overview, type a title in **Add a task** on Tasks, or press **N**. Describe what done looks like, drop in files (text, Markdown, CSV, code, images or PDFs, up to 25 MB each), and add a due date and your estimate if you have them ("3h", "90", "1h 30m").
    If it comes back, set **Repeats**: on a schedule (every so many days, weeks or months) or a set time after you finish it. Only one copy is open at a time. Finishing or dropping it starts the next, and dates you missed are skipped. **Next one due** shows when that is. Moving one copy's due date, for an extension say, leaves the later ones where they were.
-2. **Book time.** Press **Find time** on the task or on Overview. It proposes sessions in your free task hours, as soon as possible or spread out until the due date. Change or remove any of them, then book. Or press **+ Add a session**, or click empty time in the Week view. Tasks without time booked show **Not scheduled**.
+2. **Book time.** Press **Find time** on the task or on Overview. It proposes sessions in your free task hours, as soon as possible or spread out until the due date. Change or remove any of them, then book. Or press **+ Add a session**, or click empty time in the Week view. Tasks without time booked show **Not scheduled**. If a due date moves to before a session you had booked, **Find time** offers to replace that session.
 3. **Adjust it.** In the Week view, drag a session to move it, drag its bottom edge to resize it, or click it to edit. **Running late**, on Overview, shows the rest of today 15, 30 or 60 minutes later, around your classes and events, and moves it when you agree. What no longer fits goes to the next free time on another day. **Finish now** ends the session you are in and frees the rest of it. Write the steps under **Work plan** on the task if you like.
 4. **Or let Claude plan it.** **Save and plan with Claude** in the task dialog, or **Plan with Claude** on the task: Claude reads the description and files, looks at your other tasks and the calendar, and writes a work plan. If your estimate looks low or high for what the files show, or compared with how long similar tasks really took you, it records its own estimate with a one-line reason, next to yours. Then it books sessions before the due date. Its sessions carry a small ✦. A session you change by hand is **pinned**, and Claude will not move or remove it when it replans.
 5. **Close the loop.** Mark each session **Done** or **Skipped**, from Overview, the task, the Week view or the Month day panel. Sessions that ended without an answer wait on Overview under **Did this happen?** until you answer. Skipping frees the time and offers the next free slot for that session. When you mark the task done, enter how long it really took. After about three finished tasks with both an estimate and a real time, Claude starts correcting for how your estimates run.
@@ -233,11 +235,27 @@ The calendar hides daily spending unless you tick **Show spending** under the mo
 | `list_map_notes`, `read_map_notes`, `search_map` | Read the map of you |
 | `create_map_note`, `append_to_map_note`, `replace_in_map_note`, `rewrite_map_note`, `delete_map_note` | Change the map. Each change needs a reason and is recorded for undo. A rewrite fails if you edited the note since Claude read it |
 
+## Due dates from Canvas
+
+Canvas gives every student a private calendar address. In Canvas, open **Calendar** and press **Calendar Feed**, in the column on the right. Copy the address it shows and paste it into the **Canvas** card in Compass's Settings. It works like a password for reading your Canvas calendar, so do not send it to anyone.
+
+- **What comes in:** everything with a due date in your courses, such as assignments, quizzes and graded discussions, with its description and a link to its page (**Open in Canvas**). The course goes in front of the title, because every course has a Quiz 1. What was due before the day you connect is left out.
+- **When:** when Compass opens, then every two hours while it runs, and when you press **Check now**. A course shows up once it has started and is published, so before the semester there may be nothing yet. Compass keeps looking.
+- **Which project:** a course goes under the project whose title has the same subject and number, so MATH-221-001 finds "MATH 221 Calculus". If none or several fit, Overview says so. Pick one per course in Settings, or **Leave out** a course you do not want here.
+- **When a teacher changes something**, the task changes too, and Overview shows the old and the new date until you press **Got it**. If something new or moved is due by tomorrow, you get a notification.
+- **What you change stays yours.** Your title, notes, estimate, project and sessions are kept. So is an earlier due date you set for yourself, unless the teacher's becomes earlier still. A task you delete does not come back.
+- **What you had typed in already** is not added twice if the title matches, with or without the course in front.
+- **When something leaves Canvas**, its task stays and says so. When you drop a class, Overview offers to remove its tasks. Any that hold something of yours stay.
+- **Disconnect** forgets the address and keeps the tasks.
+
+Canvas does not say what you handed in, so tick tasks off in Compass.
+
 ## Your data
 
 - Everything lives in `~/.compass/` (on Windows, `C:\Users\<you>\.compass\`): the database `compass.db`, task attachments in `files/` and your pictures in `images/`. If you used Planager, your data stays in `~/.planager/planager.db` and Compass keeps using it there (see below).
 - **Backups.** Once a day, a few seconds after it opens, Compass copies the planner into `backups/` in that folder and keeps the last 14. It makes another copy before every `npm run update`, before upgrading the database layout and before a restore, and **Back up now** in Settings makes one when you want it. The newest 10 of those are kept too. Attachments and pictures are copied once each and stay as long as a kept backup needs them.
 - **A second copy** protects you if the disk dies. In Settings, pick a USB stick or a folder that your cloud drive syncs. The newest backup goes there every day, into `Compass backups/<this computer's name>/`. If the stick is not plugged in, the copy waits until it is. This is a backup, not a way to use one planner on two computers.
+- **Canvas.** Compass itself asks the internet for one thing: your calendar, straight from your school's Canvas, if you connected it. The address is kept in the database, so it is in the backups too, also in the second copy. Compass never shows it again, does not log it, and Claude's tools do not contain it.
 - **Restore** in Settings puts everything back to how it was at that backup, after keeping a copy of how it is now. On a new computer, install Compass, choose the second folder in Settings, and its backups appear in the list.
 - The app's server listens on 127.0.0.1 only. It rejects requests addressed to other host names and cross-site writes, so web pages you visit cannot read or change your planner.
 - The window cannot leave the app. Links to web pages open in your browser, links to map notes open in Obsidian, and an attachment opens in the app for its type (PDFs, images, text and office documents). Any other attachment, a script or a program for example, is shown in its folder instead of being run.
@@ -299,14 +317,15 @@ COMPASS_DB=./demo.db npm start
 npm test
 ```
 
-The tests cover the scheduling rules, recurring events, semesters and breaks, repeating tasks, reminders, backups and restoring, estimates and budget math, the HTTP server's request checks and file uploads, start the real tool server over stdio the way Claude Code does, and drive the in-app assistant against a fake `claude` command (`test/fixtures/fake-claude.mjs`), so they need no sign-in and use none of your limits.
+The tests cover the scheduling rules, recurring events, semesters and breaks, repeating tasks, reminders, reading and following a Canvas calendar, backups and restoring, estimates and budget math, the HTTP server's request checks and file uploads, start the real tool server over stdio the way Claude Code does, and drive the in-app assistant against a fake `claude` command (`test/fixtures/fake-claude.mjs`), so they need no sign-in and use none of your limits. The Canvas calendar they read is made up, and was written by the same library Canvas uses (`test/fixtures/make-canvas.rb`).
 
 ```
 src/core/       domain logic shared by both servers (tasks, files, schedule, recurring, projects, images, budget, search, settings)
+src/core/canvas.js  due dates from Canvas: the rules, the connection and the news. ical.js reads the calendar format
 src/db.js       SQLite schema and migrations
 src/server.js   web server and JSON API (src/api.js)
 src/mcp.js      tool server (MCP) that Claude Code uses in the Ask Claude panel
-src/backup.js   daily and other backups. src/restore.js puts one back, src/chores.js runs the daily one on its own thread
+src/backup.js   daily and other backups. src/restore.js puts one back, src/chores.js runs the daily one on its own thread and looks at Canvas
 electron/      the desktop app: window, links, attachments, start and quit (main.js), the tray, reminders and folder picker (desktop.js)
 src/assistant.js  runs Claude Code headless for the Ask Claude panel
 src/prompts.js  planning prompts shared by both routes
@@ -327,6 +346,7 @@ samples/       assignment files and map notes for the test planner
 - A task belongs to one project at most. Work that serves two aims counts toward one of them.
 - No bank import. Transactions are entered by hand or through Claude. A CSV import is the obvious next step.
 - No sync with Google or Outlook calendars. Add outside commitments as events.
+- Canvas sends due dates only one way, and only what its calendar feed holds: up to a year ahead, from courses that have started. Something a teacher puts on the Canvas calendar without a due date, a midterm for example, does not come in, and neither do dates that are only in the syllabus. Your own notes in Canvas's To Do list are not in the feed. Compass follows one Canvas account at a time.
 - Spelling is checked in US English only (macOS uses its own languages). The dictionary comes with Compass, so checking it contacts nothing. Right-click an underlined word for suggestions.
 - Times are local wall-clock times on one machine. There is no multi-device sync. The second backup folder does not sync either.
 - No installer. Compass runs from its folder, so keep the folder where it is. If you move it, run `npm start` there once, which corrects the Start menu entry.

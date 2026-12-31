@@ -1,5 +1,6 @@
 // Overview: the home page. A banner with the date and a greeting, then two
-// columns. Left: work sessions that need an answer, today's schedule, what is
+// columns. Left: work sessions that need an answer, what is new from Canvas
+// when it is connected, today's schedule, what is
 // due in the next two weeks and your active projects. Right: the month at a
 // glance, what is coming up, tasks with no time booked yet, and bills.
 
@@ -7,6 +8,7 @@ import { agendaHandlers, agendaItem, itemsOn } from '../agenda.js';
 import { api } from '../api.js';
 import { ownPicture, picture } from '../art.js';
 import { busyTaskIds } from '../assistant.js';
+import { leaveOutCourse } from '../canvas.js';
 import { openDoneDialog, openTaskDialog } from '../dialogs.js';
 import { openBannerPicker } from '../pictures.js';
 import { markSession, openFindTime, openRunningLate } from '../reschedule.js';
@@ -40,6 +42,7 @@ const ICONS = {
   upcoming: '<path d="M12 3c.6 4.8 4.2 8.4 9 9-4.8.6-8.4 4.2-9 9-.6-4.8-4.2-8.4-9-9 4.8-.6 8.4-4.2 9-9z"/>',
   unplanned: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   bills: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  canvas: '<path d="M2.5 9.5 12 5l9.5 4.5L12 14z"/><path d="M6.5 11.5v4.2c1.5 1.3 3.3 2 5.5 2s4-.7 5.5-2v-4.2"/><path d="M21.5 9.5V15"/>',
   question: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.6v.4"/><path d="M12 17h.01"/>',
   picture: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3-2.5L20 17"/>',
 };
@@ -159,17 +162,59 @@ function schedule(items, today) {
   return html`<section class="card" data-today>${head}<ul class="agenda">${rows}</ul></section>`;
 }
 
-function dueSoon(rows, total, doneCount, busy, hasOpen) {
+/** "Wed, Jan 20, 10:00 AM" */
+const dueWords = (date, time) => `${fmtDate(date)}${time ? `, ${fmtTime(`${date}T${time}`)}` : ''}`;
+
+// Due dates that Canvas brought or changed since you last pressed Got it. A
+// date that moved comes first: that one can cost you.
+const MOVED_ROWS = 5; // a teacher can move a whole semester by a week
+function canvasNews(c) {
+  const { new: fresh, moved, gone } = c.news;
+  if (!fresh.length && !moved.length && !gone.length) return '';
+  const noProject = c.courses.filter((x) => x.use && !x.project_id && !x.chosen && x.open_tasks);
+  const line = (main, small, button = '') => html`<li><span class="news-line">${main} <span class="small muted">${small}</span></span>${button}</li>`;
+  const task = (n) => html`<a href="#/tasks/${n.id}">${n.title}</a>`;
+  return html`<section class="card canvas-news">
+    ${cardHead('canvas', 'New from Canvas', html`<button class="btn btn-small" data-action="canvas-seen">Got it</button>`)}
+    <ul class="check-list">
+      ${moved.slice(0, MOVED_ROWS).map((n) => html`
+        <li><span class="news-line">${task(n)}
+          <span class="small">Now due <strong>${dueWords(n.due_date, n.due_time)}</strong>${n.was_date ? html` <s class="muted">${dueWords(n.was_date, n.was_time)}</s>` : ''}${
+            n.late_sessions ? html` <span class="chip chip-warn">${n.late_sessions === 1 ? '1 session is' : `${n.late_sessions} sessions are`} too late</span>` : ''}</span></span>
+          ${n.late_sessions ? html`<button class="btn btn-small" data-action="find-time" data-id="${n.id}">Find time</button>` : ''}</li>`)}
+      ${moved.length > MOVED_ROWS ? line(html`<a href="#/tasks">${plural(moved.length - MOVED_ROWS, 'more date')} moved</a>`, '') : ''}
+      ${gone.map((n) => (!n.listed
+        // A class you dropped, or one the teacher took down for now.
+        ? line(html`<span>${n.course}</span>`, `Not in Canvas any more. ${n.count === 1 ? 'Its open task is' : `Its ${n.count} open tasks are`} still here.`,
+          html`<button class="btn btn-small" data-action="canvas-remove" data-id="${n.course_id}" data-name="${n.course}" data-count="${n.count}">Remove ${n.count === 1 ? 'it' : 'them'}</button>`)
+        : n.count === 1
+          ? line(task(n), `Not in Canvas any more. It was due ${dueWords(n.due_date, n.due_time)}.`)
+          : line(html`<a href="#/tasks">${n.count} due dates</a>`, `in ${n.course} are not in Canvas any more`)))}
+      ${fresh.map((n) => (n.count === 1
+        ? line(task(n), `New, due ${dueWords(n.due_date, n.due_time)}`)
+        : line(html`<a href="#/tasks">${n.count} new due dates</a>`, `in ${n.course}`)))}
+    </ul>
+    ${noProject.length ? html`<p class="small canvas-unplaced">${noProject.map((x) => x.code).join(', ')} ${noProject.length === 1 ? 'has' : 'have'} no project yet. <a href="#/settings/canvas">Choose one</a></p>` : ''}
+  </section>`;
+}
+
+/** Canvas not answering for days means due dates may be missing, which is worth a line where you look for them. */
+function canvasSilent(c) {
+  if (!c.stale) return '';
+  return html`<p class="small text-warn">Canvas has not answered${c.checked_at ? ` since ${fmtDate(c.checked_at.slice(0, 10))}` : ''}, so new due dates may be missing. <a href="#/settings/canvas">See why</a></p>`;
+}
+
+function dueSoon(rows, total, doneCount, busy, hasOpen, silent) {
   const head = cardHead('due', html`Due in the next 2 weeks${doneCount ? html` <span class="count">${doneCount} of ${total} done</span>` : ''}`,
     html`<a class="card-link" href="#/tasks">All tasks ›</a>`);
   if (!rows.length) {
-    return html`<section class="card">${head}
+    return html`<section class="card">${head}${silent}
       <p class="empty">${hasOpen ? 'Nothing due in the next two weeks.' : 'No open tasks yet.'}</p>
       ${hasOpen ? '' : html`<button class="btn btn-small" data-action="new-task">+ New task</button>`}
     </section>`;
   }
   const shown = rows.slice(0, DUE_ROWS);
-  return html`<section class="card">${head}
+  return html`<section class="card">${head}${silent}
     <ul class="task-lines">${shown.map((t) => {
       const done = t.status === 'done';
       return html`
@@ -177,7 +222,7 @@ function dueSoon(rows, total, doneCount, busy, hasOpen) {
           <input type="checkbox" data-action="toggle-task" data-id="${t.id}" ${done ? raw('checked') : ''} aria-label="${done ? 'Reopen' : 'Mark'} ${t.title}${done ? '' : ' done'}" />
           <span class="task-line">
             <a class="task-line-title" href="#/tasks/${t.id}">${t.title}</a>
-            <span class="task-meta">${projectChip(t)}${done ? html`<span class="chip">Done</span>` : dueChip(t.due_date)}${t.priority === 1 && !done ? html`<span class="chip prio-chip-1">High</span>` : ''}${
+            <span class="task-meta">${projectChip(t)}${done ? html`<span class="chip">Done</span>` : dueChip(t.due_date, 'open', t.due_time)}${t.priority === 1 && !done ? html`<span class="chip prio-chip-1">High</span>` : ''}${
               !done && !isScheduled(t) && !busy.get(t.id) ? html`<span class="chip chip-muted">Not scheduled</span>` : ''}${claudeState(t, busy)}</span>
           </span>
           ${done || isScheduled(t) ? '' : timeButton(t)}
@@ -319,7 +364,7 @@ function unplannedCard(list, busy) {
     <ul class="check-list">${shown.map((t) => html`
       <li>
         <a href="#/tasks/${t.id}">${t.title}</a>
-        <span class="row gap-s">${t.due_date ? dueChip(t.due_date) : ''}${claudeState(t, busy) || timeButton(t)}</span>
+        <span class="row gap-s">${t.due_date ? dueChip(t.due_date, 'open', t.due_time) : ''}${claudeState(t, busy) || timeButton(t)}</span>
       </li>`)}</ul>
     ${list.length > shown.length ? html`<a class="card-more" href="#/tasks">${list.length - shown.length} more on the Tasks page ›</a>` : ''}
   </section>`;
@@ -351,7 +396,7 @@ export async function render(root, { settings, rerender, reloadSettings }) {
   const grid = gridRange(shownMonth, settings.week_start);
   // Early in a month, a bill missed at the end of the last one still counts.
   const earlyDays = Number(today.slice(8)) <= LATE_BILL_DAYS;
-  const [calendar, open, active, monthBills, unconfirmed, mini, lastBills] = await Promise.all([
+  const [calendar, open, active, monthBills, unconfirmed, mini, lastBills, canvas] = await Promise.all([
     api.get('/api/calendar', { start: today, end: addDays(today, AHEAD_DAYS) }),
     api.get('/api/tasks', { status: 'open' }),
     api.get('/api/projects', { status: 'active' }),
@@ -359,6 +404,7 @@ export async function render(root, { settings, rerender, reloadSettings }) {
     api.get('/api/sessions/unconfirmed'),
     api.get('/api/calendar', grid),
     earlyDays ? api.get('/api/bills', { month: shiftMonth(month, -1) }) : [],
+    api.get('/api/canvas'),
   ]);
   cal = calendar;
   const busy = busyTaskIds();
@@ -414,8 +460,9 @@ export async function render(root, { settings, rerender, reloadSettings }) {
     <div class="ov-grid">
       <div class="ov-col">
         ${pastSessions(unconfirmed, today)}
+        ${canvasNews(canvas)}
         ${raw(drawn.card)}
-        ${dueSoon(dueRows, dueRows.length, doneDue.length, busy, open.length > 0)}
+        ${dueSoon(dueRows, dueRows.length, doneDue.length, busy, open.length > 0, canvasSilent(canvas))}
         ${projectsCard(active)}
       </div>
       <div class="ov-col">
@@ -453,6 +500,13 @@ export async function render(root, { settings, rerender, reloadSettings }) {
     },
     'find-time': (el) => openFindTime(el.dataset.id, { onSaved: rerender }),
     late: () => openRunningLate({ onSaved: rerender }),
+    'canvas-seen': async () => {
+      await api.post('/api/canvas/seen');
+      rerender();
+    },
+    'canvas-remove': async (el) => {
+      if (await leaveOutCourse({ id: el.dataset.id, name: el.dataset.name, count: Number(el.dataset.count) })) rerender();
+    },
     'toggle-task': async (el) => {
       if (el.checked) {
         const t = openById.get(Number(el.dataset.id)) ?? (await api.get(`/api/tasks/${el.dataset.id}`));

@@ -148,11 +148,14 @@ export function relativeDistance(date) {
   return diff > 0 ? `in ${n}` : `${n} ago`;
 }
 
-export function dueChip(due, status = 'open') {
+/** `time` is the hour it is due, when it has one. */
+export function dueChip(due, status = 'open', time = null) {
   if (!due) return '';
   const diff = Math.round((parseISODate(due) - parseISODate(todayISO())) / 86400000);
-  const cls = status !== 'open' ? '' : diff < 0 ? 'chip-danger' : diff <= 2 ? 'chip-warn' : '';
-  return html`<span class="chip ${cls}" title="Due ${fmtDate(due)}">Due ${relativeDay(due)}</span>`;
+  const over = diff < 0 || (time && `${due}T${time}` < nowISO());
+  const cls = status !== 'open' ? '' : over ? 'chip-danger' : diff <= 2 ? 'chip-warn' : '';
+  const hour = time ? `, ${fmtTime(`${due}T${time}`)}` : '';
+  return html`<span class="chip ${cls}" title="Due ${fmtDate(due)}${hour}">Due ${relativeDay(due)}${hour}</span>`;
 }
 
 export const PRIORITY = { 1: 'High', 2: 'Medium', 3: 'Low', 4: 'Someday' };

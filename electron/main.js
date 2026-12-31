@@ -9,7 +9,7 @@
 // operating system: web pages to your browser, Obsidian notes to Obsidian,
 // attachments to the app that opens that kind of file.
 
-import { app, BrowserWindow, dialog, Menu, screen, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, net, screen, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -323,7 +323,8 @@ async function start() {
     busy: () => !!server?.assistant?.active,
     state: { read: readState, write: writeState },
   });
-  server = createServer(db, PORT, { desktop, logged: LOG });
+  // The system's own network: its proxy, and the certificates a virus scanner may have added.
+  server = createServer(db, PORT, { desktop, logged: LOG, fetch: (url, options) => net.fetch(url, options) });
   try {
     await listen();
   } catch (err) {

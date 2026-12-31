@@ -22,6 +22,7 @@ let settings = null;
 let currentView = null;
 let rendering = null;
 let lastVersion = null;
+let lastCanvas = null; // looks at Canvas that brought something new
 let pendingUpdate = false;
 let shownHash = null;
 let searchBox = null;
@@ -113,17 +114,22 @@ function focusedControl() {
 // counter and refresh when it changes.
 async function poll() {
   try {
-    const { version } = await api.get('/api/version');
-    if (lastVersion !== null && version !== lastVersion) {
+    const { version, canvas } = await api.get('/api/version');
+    const fromCanvas = lastCanvas !== null && canvas !== lastCanvas;
+    if ((lastVersion !== null && version !== lastVersion) || fromCanvas) {
       if (busy()) {
+        const pill = document.getElementById('update-pill');
         pendingUpdate = true;
-        document.getElementById('update-pill').hidden = false;
+        pill.textContent = `${fromCanvas ? 'New from Canvas' : 'New changes from Claude'} · Refresh`;
+        pill.hidden = false;
       } else {
         await render();
-        if (!assistantOpen()) toast('Updated by Claude'); // the open panel already shows what changed
+        if (fromCanvas) toast('New from Canvas');
+        else if (!assistantOpen()) toast('Updated by Claude'); // the open panel already shows what changed
       }
     }
     lastVersion = version;
+    lastCanvas = canvas;
     if (pendingUpdate && !busy()) await render();
     document.body.classList.remove('offline');
   } catch {
@@ -168,6 +174,8 @@ function bindShell() {
   window.addEventListener('compass:assistant', () => {
     if (['overview', 'tasks', 'calendar', 'projects'].includes(currentView) && !busy()) render();
   });
+  // You looked at Canvas yourself, so what it brought is no news to the page.
+  window.addEventListener('compass:canvas', () => (lastCanvas = null));
   // Refresh "today" markers past midnight, and the Overview's greeting and
   // sky when the hour changes.
   let day = todayISO();
@@ -189,7 +197,7 @@ async function start() {
   searchBox = initSearch();
   initAssistant();
   await render();
-  lastVersion = (await api.get('/api/version')).version;
+  ({ version: lastVersion, canvas: lastCanvas } = await api.get('/api/version'));
   setInterval(poll, 3000);
 }
 

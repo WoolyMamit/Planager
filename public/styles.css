@@ -1071,6 +1071,16 @@ dialog footer .order-last { order: 9; }
 .late-to { font-weight: 600; color: var(--fg-strong); }
 .late-rows .muted > * { font-weight: 400; color: inherit; }
 
+/* ---------- Canvas ---------- */
+
+.due-field { display: flex; flex-wrap: wrap; gap: 6px; }
+.due-field input { flex: 1 1 112px; }
+.canvas-news { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.news-line { display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+.canvas-unplaced { margin: 10px 0 0; }
+.canvas-courses { list-style: none; margin: 4px 0 12px; padding: 0; border-top: 1px solid var(--hair); }
+.canvas-courses li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 300px); align-items: center; gap: 6px 14px; padding: 7px 2px; border-bottom: 1px solid var(--hair); }
+
 /* ---------- semester and breaks ---------- */
 
 .routine-cards { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 16px; align-items: start; margin-top: 16px; }

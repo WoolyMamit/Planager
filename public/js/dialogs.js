@@ -107,6 +107,8 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
   const pending = [];
   let seq = 0;
   const open = !id || task.status === 'open';
+  // Canvas says the hour something is due. Your own tasks are due by the end of the day.
+  const hour = !!(task.due_time || task.canvas);
 
   const body = html`
     <label>Title<input name="title" required maxlength="200" value="${task.title ?? ''}" autofocus /></label>
@@ -118,7 +120,8 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
     </div>
     <ul class="file-list"></ul>
     <div class="grid-3">
-      <label><span>Due date <small>(optional)</small></span><input type="date" name="due_date" value="${task.due_date ?? ''}" /></label>
+      <label><span>Due date <small>(optional)</small></span><span class="due-field"><input type="date" name="due_date" value="${task.due_date ?? ''}" />
+        ${hour ? html`<input type="time" name="due_time" value="${task.due_time ?? ''}" aria-label="Due time" />` : ''}</span></label>
       <label><span>Your estimate <small>(optional)</small></span>
         <input name="estimate" value="${task.estimate_minutes ? duration(task.estimate_minutes) : ''}" placeholder="e.g. 3h or 90" inputmode="text" /></label>
       <label>Priority<select name="priority">${[1, 2, 3, 4].map((p) => option(p, PRIORITY[p], task.priority))}</select></label>
@@ -158,6 +161,7 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
         title: v.title,
         description: v.description,
         due_date: blankToNull(v.due_date),
+        ...(hour ? { due_time: blankToNull(v.due_time) } : {}),
         estimate_minutes: parseDuration(v.estimate),
         priority: Number(v.priority),
         project_id: blankToNull(v.project_id) && Number(v.project_id),
@@ -191,7 +195,7 @@ export async function openTaskDialog({ id = null, defaults = {}, onSaved } = {})
     },
     onOpen: (d, close) => {
       d.querySelector('[data-delete]')?.addEventListener('click', async () => {
-        if (!(await confirmDialog(`Delete "${task.title}", its sessions and its files?${task.repeat_every && open ? ' It will not come back.' : ''}`))) return;
+        if (!(await confirmDialog(`Delete "${task.title}", its sessions and its files?${task.canvas || (task.repeat_every && open) ? ' It will not come back.' : ''}`))) return;
         await api.del(`/api/tasks/${id}`);
         close();
         toast('Task deleted');

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { matchRoute } from './api.js';
 import { Assistant } from './assistant.js';
 import { createChores } from './chores.js';
+import { createCanvas } from './core/canvas.js';
 import { UserError } from './core/errors.js';
 import { MAX_FILE_BYTES, getTaskFile } from './core/files.js';
 import { imageFile } from './core/images.js';
@@ -200,9 +201,12 @@ function serveStatic(req, res, pathname, db) {
 
 /**
  * `desktop` is the desktop app's side of things (electron/desktop.js), absent in
- * a browser. `logged` tells where an error's details went.
+ * a browser. `logged` tells where an error's details went. `fetch` is how to
+ * reach Canvas, the only thing Compass itself asks the internet for.
  */
-export function createServer(db, port, { assistant = new Assistant(db), chores = createChores(db), desktop = null, logged = 'the terminal running Compass' } = {}) {
+export function createServer(db, port, {
+  assistant = new Assistant(db), fetch, canvas = createCanvas(db, { fetch }), chores = createChores(db, { canvas }), desktop = null, logged = 'the terminal running Compass',
+} = {}) {
   const server = http.createServer(async (req, res) => {
     // Everything runs inside the try: an exception that escaped this async handler
     // would be an unhandled rejection, which ends the whole process.
@@ -224,7 +228,7 @@ export function createServer(db, port, { assistant = new Assistant(db), chores =
       const raw = writes && route.raw ? await readBody(req, MAX_FILE_BYTES + 1) : null;
       const body = writes && !route.raw ? await readJson(req) : {};
       const query = Object.fromEntries(url.searchParams);
-      const run = () => route.handler(db, { params: route.params, query, body, raw, headers: req.headers, assistant, chores, desktop });
+      const run = () => route.handler(db, { params: route.params, query, body, raw, headers: req.headers, assistant, chores, canvas, desktop });
       // A change runs whole or not at all, and under the write lock, so Claude
       // writing from another process cannot slip in between its read and write.
       const result = await (req.method === 'GET' || route.free ? run() : transaction(db, run));

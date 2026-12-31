@@ -54,15 +54,18 @@ export async function openFindTime(taskId, { onSaved } = {}) {
           <label><input type="radio" name="when" value="soon" ${spreadOut ? '' : raw('checked')} />As soon as possible</label>
           <label><input type="radio" name="when" value="spread" ${spreadOut ? raw('checked') : ''} />Spread out</label>
         </div>
-        ${dueChip(found.due_date)}
+        ${dueChip(found.due_date, 'open', found.due_time)}
       </div>
       <ul class="slot-rows"></ul>
       <p class="find-short text-warn" hidden></p>
-      <div><button type="button" class="btn btn-small" data-add>+ Add a time</button></div>`,
+      <div><button type="button" class="btn btn-small" data-add>+ Add a time</button></div>
+      ${found.late.length ? html`<label class="check"><input type="checkbox" name="instead" checked />
+        <span>Take out ${found.late.length === 1 ? 'the session that is' : `the ${found.late.length} sessions that are`} too late: ${found.late.map((s) => `${fmtDate(s.start.slice(0, 10))}, ${fmtRange(s)}`).join(' and ')}</span></label>` : ''}`,
     submitLabel: 'Book it',
     onSubmit: async () => {
-      const booked = await api.post(`/api/tasks/${taskId}/sessions`, { sessions: [...rows.children].map(readRow) });
-      toast(`Booked ${plural(booked.length, 'session')}.`);
+      const instead = dlg.querySelector('[name=instead]')?.checked ? found.late.map((s) => s.id) : [];
+      const booked = await api.post(`/api/tasks/${taskId}/sessions`, { sessions: [...rows.children].map(readRow), instead });
+      toast(`Booked ${plural(booked.length, 'session')}.${instead.length ? ` ${instead.length === 1 ? 'The late one is' : 'The late ones are'} gone.` : ''}`);
       await onSaved?.();
     },
   });

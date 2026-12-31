@@ -1,9 +1,10 @@
-// REST routes for the web UI. Each handler receives (db, { params, query, body, assistant, chores, desktop })
+// REST routes for the web UI. Each handler receives (db, { params, query, body, assistant, chores, canvas, desktop })
 // and returns JSON-serializable data. One that changes the planner runs inside a
 // transaction. A route marked `free` does not, and may return a promise.
 
 import * as breaks from './core/breaks.js';
 import * as budget from './core/budget.js';
+import { newsSeen, setCourse } from './core/canvas.js';
 import { UserError } from './core/errors.js';
 import * as files from './core/files.js';
 import * as images from './core/images.js';
@@ -42,7 +43,8 @@ function decodeParam(part) {
 export const routes = [
   // `tray` is true when the window is closed and nothing is going on, so an update may close the app (src/update.js).
   ['GET', '/api/health', (db, { desktop, assistant }) => ({ ok: true, app: 'compass', ...(desktop?.inTray() && !assistant?.active ? { tray: true } : {}) })],
-  ['GET', '/api/version', (db) => ({ version: dataVersion(db) })],
+  // `canvas` counts looks at Canvas that changed something. The version only sees changes from other programs.
+  ['GET', '/api/version', (db, { canvas }) => ({ version: dataVersion(db), canvas: canvas?.changes ?? 0 })],
 
   ['GET', '/api/calendar', (db, { query }) => getCalendar(db, query.start, query.end)],
   ['GET', '/api/search', (db, { query }) => search(db, query.q, { limit: query.limit === undefined ? 5 : Number(query.limit) })],
@@ -64,7 +66,7 @@ export const routes = [
   ['GET', '/api/estimation-history', (db) => tasks.estimationHistory(db)],
   // Find time: a proposal, and booking what was accepted of it.
   ['GET', '/api/tasks/:id/find-time', (db, { params, query }) => planning.proposeSessions(db, params.id, { minutes: query.minutes, spread: bool(query.spread) })],
-  ['POST', '/api/tasks/:id/sessions', (db, { params, body }) => planning.bookSessions(db, params.id, body.sessions)],
+  ['POST', '/api/tasks/:id/sessions', (db, { params, body }) => planning.bookSessions(db, params.id, body.sessions, { instead: body.instead })],
 
   ['GET', '/api/recurring', (db) => recurring.listRecurring(db)],
   ['POST', '/api/recurring', (db, { body }) => recurring.createRecurring(db, body)],
@@ -127,6 +129,20 @@ export const routes = [
   ['GET', '/api/settings', (db) => getSettings(db)],
   ['PATCH', '/api/settings', (db, { body }) => updateSettings(db, body)],
 
+  // Canvas: the connection, looking now, which course goes where, and what is new. No answer holds the address.
+  ['GET', '/api/canvas', (db, { canvas }) => canvas.status()],
+  ['POST', '/api/canvas/connect', async (db, { canvas, body }) => {
+    const found = await canvas.connect(body.address);
+    return { ...canvas.status(), found };
+  }, { free: true }],
+  ['POST', '/api/canvas/check', async (db, { canvas }) => {
+    const found = await canvas.check();
+    return { ...canvas.status(), found };
+  }, { free: true }],
+  ['DELETE', '/api/canvas', (db, { canvas }) => canvas.disconnect()],
+  ['PATCH', '/api/canvas/courses/:id', (db, { canvas, params, body }) => ({ ...setCourse(db, params.id, body), ...canvas.status() })],
+  ['POST', '/api/canvas/seen', (db) => newsSeen(db)],
+
   ['GET', '/api/backups', (db) => backupsNow(db)],
   ['POST', '/api/backups', async (db, { chores }) => {
     const { missed, second } = await chores.backup({ now: true });
@@ -159,7 +175,7 @@ export const routes = [
 ].map(([method, pattern, handler, opts = {}]) => {
   const keys = [];
   const re = new RegExp(`^${pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)'))}$`);
-  return { method, re, keys, handler, raw: !!opts.raw, free: !!opts.free };
+  return { method, pattern, re, keys, handler, raw: !!opts.raw, free: !!opts.free };
 });
 
 export function matchRoute(method, pathname) {

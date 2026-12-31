@@ -306,6 +306,54 @@ export const MIGRATIONS = [
     at  TEXT NOT NULL
   );
   `,
+
+  // v7: due dates from Canvas, and the time of day something is due.
+  `
+  -- HH:MM. Null means by the end of the day.
+  ALTER TABLE tasks ADD COLUMN due_time TEXT;
+
+  -- One row per course in the feed. use 0: you left it out. chosen 1: you
+  -- picked its project yourself, so Compass does not guess any more. listed 0:
+  -- it has left the feed, as when you drop a class.
+  CREATE TABLE canvas_courses (
+    id         TEXT PRIMARY KEY,
+    code       TEXT NOT NULL,
+    project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+    use        INTEGER NOT NULL DEFAULT 1,
+    chosen     INTEGER NOT NULL DEFAULT 0,
+    listed     INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
+
+  -- One row per due date in the feed, with the values last seen there, so a
+  -- change by the teacher can be told from one of yours. A row without a task
+  -- is one you deleted, or, with skipped 1, one that never became a task. own 1:
+  -- the task is one you had typed in yourself.
+  CREATE TABLE canvas_items (
+    key       TEXT PRIMARY KEY,
+    course_id TEXT REFERENCES canvas_courses(id) ON DELETE CASCADE,
+    task_id   INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    title     TEXT NOT NULL,
+    due_date  TEXT NOT NULL,
+    due_time  TEXT,
+    url       TEXT NOT NULL DEFAULT '',
+    details   TEXT NOT NULL DEFAULT '',
+    skipped   INTEGER NOT NULL DEFAULT 0,
+    gone      INTEGER NOT NULL DEFAULT 0,
+    own       INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE UNIQUE INDEX canvas_items_task ON canvas_items(task_id);
+
+  -- What Overview tells you about since you last pressed Got it.
+  CREATE TABLE canvas_news (
+    task_id  INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    kind     TEXT NOT NULL CHECK (kind IN ('new', 'moved', 'gone')),
+    was_date TEXT,
+    was_time TEXT,
+    at       TEXT NOT NULL,
+    PRIMARY KEY (task_id, kind)
+  );
+  `,
 ];
 
 const DEFAULT_CATEGORIES = [

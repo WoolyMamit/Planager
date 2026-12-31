@@ -20,7 +20,7 @@ export function getCalendar(db, from, to, { clock } = {}) {
   const blocks = listBlocks(db, f, t);
   const tasksDue = db
     .prepare(
-      `SELECT t.id, t.title, t.due_date, t.status, t.priority, t.project_id, p.title AS project_title
+      `SELECT t.id, t.title, t.due_date, t.due_time, t.status, t.priority, t.project_id, p.title AS project_title
        FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
        WHERE t.due_date BETWEEN ? AND ? AND t.status != 'dropped' ORDER BY t.due_date, t.priority`,
     )
@@ -129,6 +129,7 @@ export function plannerContext(db, { clock } = {}) {
       'Unconfirmed past sessions were planned but never marked done or skipped. Ask the user about them before replanning those tasks.',
       'Recurring events already block their time: find_free_slots and schedule_sessions account for them. Those with stops_during_breaks do not happen during `breaks`.',
       'Pinned sessions were placed by the user. Do not move or remove them without asking.',
+      "due_time is the hour something is due on its due_date. Without one it is due by the end of that day. Tasks with from_canvas come from the user's school: the date is the teacher's, so do not change it.",
       "A task's effective estimate is Claude's estimate if set, else the user's. Never overwrite the user's estimate_minutes: set claude_estimate_minutes and estimate_note instead.",
       'map_of_user lists the notes Claude keeps about the user (the map). Read the ones that bear on the request with read_map_notes before planning. The server instructions say how to keep it.',
     ],

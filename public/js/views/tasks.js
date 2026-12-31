@@ -14,10 +14,12 @@ import {
 
 const FILTERS = [['open', 'Open'], ['unplanned', 'Not scheduled'], ['done', 'Finished']];
 const DONE_SHOWN = 100;
+const LATER_SHOWN = 15;
 let filter = 'open';
+let allLater = false;
 let editingPlan = false;
 
-/** Scheduled means time is booked for it, or it needs none. A scheduled task can still be short of time. */
+/** Scheduled means time is booked for it, or it needs none so far. A scheduled task can still be short of time. */
 export const isScheduled = (t) => t.scheduled_minutes > 0 || !t.needs_scheduling;
 
 /** "Repeats every 2 weeks" */
@@ -56,11 +58,12 @@ function taskRow(t, selectedId, busy) {
       <a class="task-main" href="#/tasks/${t.id}">
         <span class="task-title">${t.title}</span>
         <span class="task-meta">
-          ${t.status === 'open' ? dueChip(t.due_date, t.status) : t.completed_at ? html`<span class="chip">Finished ${fmtDate(t.completed_at.slice(0, 10))}</span>` : html`<span class="chip">${t.status}</span>`}
+          ${t.status === 'open' ? dueChip(t.due_date, t.status, t.due_time) : t.completed_at ? html`<span class="chip">Finished ${fmtDate(t.completed_at.slice(0, 10))}</span>` : html`<span class="chip">${t.status}</span>`}
           ${t.priority === 1 && t.status === 'open' ? html`<span class="chip prio-chip-1">High priority</span>` : ''}
           ${stateChip(t, busy)}
           ${t.file_count ? html`<span class="chip" title="Attached files">${plural(t.file_count, 'file')}</span>` : ''}
           ${t.repeat_text && t.status === 'open' ? html`<span class="chip" title="${repeats(t)}">Repeats</span>` : ''}
+          ${t.canvas?.gone && t.status === 'open' ? html`<span class="chip chip-warn">Not in Canvas any more</span>` : ''}
         </span>
       </a>
     </li>`;
@@ -70,8 +73,10 @@ function readout(label, value, foot = '', tone = '') {
   return html`<div class="readout ${tone}"><div class="readout-label">${label}</div><div class="readout-value">${value}</div>${foot ? html`<div class="readout-foot">${foot}</div>` : ''}</div>`;
 }
 
-function sessionItem(s) {
+function sessionItem(s, t) {
   const past = s.end <= nowISO();
+  // The due date can move to before a session, above all one that Canvas sets.
+  const tooLate = s.status === 'planned' && !past && t.due_date >= todayISO() && (t.due_time ? s.end > `${t.due_date}T${t.due_time}` : s.start.slice(0, 10) > t.due_date);
   return html`
     <li class="session status-${s.status} ${s.source === 'claude' ? 'by-claude' : ''}">
       <a class="session-when" href="#/calendar/week/${s.start.slice(0, 10)}" title="Open the week">
@@ -94,6 +99,7 @@ function sessionItem(s) {
         <button class="btn btn-small btn-ghost" data-action="edit-session" data-id="${s.id}">Edit</button>
       </span>
       ${past && s.status === 'planned' ? html`<span class="session-warn">Did this happen? Mark it done or skipped.</span>` : ''}
+      ${tooLate ? html`<span class="session-warn">This is after the task is due.</span>` : ''}
     </li>`;
 }
 
@@ -116,11 +122,12 @@ function detail(t, busy) {
         <div>
           <h2>${t.title}</h2>
           <div class="task-meta">
-            ${dueChip(t.due_date, t.status)}
+            ${dueChip(t.due_date, t.status, t.due_time)}
             ${t.status !== 'open' ? html`<span class="chip">${t.status}</span>` : ''}
             ${t.priority !== 2 ? html`<span class="chip prio-chip-${t.priority}">${PRIORITY[t.priority]}${t.priority === 4 ? '' : ' priority'}</span>` : ''}
             ${t.project_title ? html`<a class="chip chip-project" href="#/projects/${t.project_id}" title="Project">${t.project_title}</a>` : ''}
             ${t.repeat_text && t.status === 'open' ? html`<span class="chip">${repeats(t)}</span>` : ''}
+            ${t.canvas?.gone ? html`<span class="chip chip-warn">Not in Canvas any more</span>` : ''}
           </div>
         </div>
         <div class="row gap-s wrap">
@@ -128,6 +135,7 @@ function detail(t, busy) {
             ? html`<button class="btn btn-small" data-action="done" data-id="${t.id}">Mark done</button>`
             : html`<button class="btn btn-small" data-action="reopen" data-id="${t.id}">Reopen</button>`}
           <button class="btn btn-small" data-action="edit" data-id="${t.id}">Edit</button>
+          ${t.canvas?.url ? html`<a class="btn btn-small" href="${t.canvas.url}" target="_blank" rel="noopener">Open in Canvas</a>` : ''}
           ${t.status === 'open'
             ? html`<button class="btn btn-small btn-claude" data-action="plan" data-id="${t.id}" ${state ? raw('disabled') : ''}>${t.plan ? 'Re-plan with Claude' : 'Plan with Claude'}</button>`
             : ''}
@@ -173,8 +181,8 @@ function detail(t, busy) {
         ${t.status === 'open' ? html`<span class="row gap-s">
           <button class="btn btn-small" data-action="find-time" data-id="${t.id}" title="Proposes sessions in your free hours">Find time</button>
           <button class="btn btn-small" data-action="add-session" data-id="${t.id}">+ Add a session</button></span>` : ''}</h3>
-      ${upcoming.length ? html`<ul class="session-list">${upcoming.map(sessionItem)}</ul>` : html`<p class="empty">Nothing on the calendar for this task.</p>`}
-      ${skipped.length ? html`<details><summary>${plural(skipped.length, 'skipped session')}</summary><ul class="session-list">${skipped.map(sessionItem)}</ul></details>` : ''}
+      ${upcoming.length ? html`<ul class="session-list">${upcoming.map((s) => sessionItem(s, t))}</ul>` : html`<p class="empty">Nothing on the calendar for this task.</p>`}
+      ${skipped.length ? html`<details><summary>${plural(skipped.length, 'skipped session')}</summary><ul class="session-list">${skipped.map((s) => sessionItem(s, t))}</ul></details>` : ''}
     </aside>`;
 }
 
@@ -204,11 +212,17 @@ export async function render(root, { params, rerender }) {
       : html`<div class="empty-state"><p>No open tasks.</p>
           <p class="muted">Type a title above. Add a due date and how long you think it takes, then book time for it on the calendar.</p></div>`;
   } else {
-    body = groupsOf(shown).map(([name, ts]) => html`
+    body = groupsOf(shown).map(([name, ts]) => {
+      // A semester of due dates would push everything under it off the page.
+      const long = name === 'Later' && ts.length > LATER_SHOWN + 3;
+      const part = long && !allLater ? ts.filter((t, i) => i < LATER_SHOWN || t.id === selectedId) : ts;
+      return html`
       <section class="task-section">
         <h2 class="${name === 'Overdue' ? 'text-danger' : ''}">${name} <span class="count">${ts.length}</span></h2>
-        <ul class="task-list">${ts.map((t) => taskRow(t, selectedId, busy))}</ul>
-      </section>`);
+        <ul class="task-list">${part.map((t) => taskRow(t, selectedId, busy))}</ul>
+        ${long ? html`<button class="btn btn-small btn-ghost" data-action="all-later">${allLater ? 'Show fewer' : `Show ${ts.length - part.length} more`}</button>` : ''}
+      </section>`;
+    });
   }
 
   root.innerHTML = String(html`
@@ -278,6 +292,10 @@ export async function render(root, { params, rerender }) {
   onActions(root, {
     filter: (el) => {
       filter = el.dataset.filter;
+      rerender();
+    },
+    'all-later': () => {
+      allLater = !allLater;
       rerender();
     },
     edit: (el) => openTaskDialog({ id: el.dataset.id, onSaved: goTo }),

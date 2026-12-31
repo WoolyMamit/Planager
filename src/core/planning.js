@@ -31,6 +31,21 @@ function openDays(db, from, to, { min, clock }) {
 }
 
 /**
+ * Planned sessions that come too late for their task: on a day after it is due,
+ * or running past the hour it is. A due date that moves leaves them behind.
+ */
+export function lateSessions(db, taskId, { clock } = {}) {
+  return db
+    .prepare(
+      `SELECT b.id, b.start_at AS start, b.end_at AS end FROM blocks b JOIN tasks t ON t.id = b.task_id
+       WHERE t.id = ? AND t.status = 'open' AND b.status = 'planned' AND b.end_at > ?
+         AND CASE WHEN t.due_time IS NULL THEN substr(b.start_at, 1, 10) > t.due_date ELSE b.end_at > t.due_date || 'T' || t.due_time END
+       ORDER BY b.start_at`,
+    )
+    .all(taskId, nowLocal(clock));
+}
+
+/**
  * The next session out of `left` minutes of work, on one day: its earliest slot
  * that holds a whole session, or else its longest one. Leaves no scrap of work
  * shorter than a session unless `scraps` allows it. Null when the day has no place.
@@ -79,13 +94,16 @@ export function proposeSessions(db, taskId, { minutes, spread = false, clock } =
   if (task.status !== 'open') throw new UserError('This task is finished. Reopen it to book time for it.');
   const { min_session_minutes: min, max_session_minutes: max } = getSettings(db).planning;
   const today = todayLocal(clock);
-  const need = minutes === undefined || minutes === null || minutes === ''
-    ? task.remaining_minutes || USUAL_NEED
-    : int(minutes, 'The time needed', { min: 5, max: 10000 });
   const due = task.due_date && task.due_date >= today ? task.due_date : null;
+  // Sessions that come too late are to be replaced, so their work needs a place too.
+  const late = due ? lateSessions(db, task.id, { clock }) : [];
+  const need = minutes === undefined || minutes === null || minutes === ''
+    ? (task.remaining_minutes ?? 0) + late.reduce((sum, s) => sum + minutesBetween(s.start, s.end), 0) || USUAL_NEED
+    : int(minutes, 'The time needed', { min: 5, max: 10000 });
   const until = due ? (daysBetween(today, due) > FARTHEST ? addDays(today, FARTHEST) : due) : addDays(today, LOOK_AHEAD - 1);
   const days = openDays(db, today, until, { min: Math.min(min, need), clock });
   const dueDay = days.filter((d) => d.date === due);
+  if (task.due_time) for (const d of dueDay) d.slots = d.slots.map(([s, e]) => [s, Math.min(e, parseClock(task.due_time))]).filter(([s, e]) => e > s);
   const before = days.filter((d) => d.date !== due);
   const limits = { min, max };
   const sessions = [];
@@ -114,14 +132,16 @@ export function proposeSessions(db, taskId, { minutes, spread = false, clock } =
     left = fill(dueDay, left, sessions, { ...limits, scraps });
   }
   sessions.sort((a, b) => a.start.localeCompare(b.start));
-  return { task_id: task.id, title: task.title, due_date: task.due_date, minutes: need, until, sessions, short_minutes: left };
+  return { task_id: task.id, title: task.title, due_date: task.due_date, due_time: task.due_time, minutes: need, until, sessions, short_minutes: left, late };
 }
 
 const clash = (a, b) => a.start < b.end && b.start < a.end;
+/** Does it start once the task is due? Without an hour, that is the day after. */
+const tooLate = (start, day, time) => !!day && (time ? start >= `${day}T${time}` : dateOf(start) > day);
 const when = (s) => `${dayLabel(dateOf(s.start))} ${s.start.slice(11)}`;
 
 /** Books the sessions you accepted for a task, all or none. Any time is fine as long as nothing else is there. */
-export function bookSessions(db, taskId, sessions, { clock } = {}) {
+export function bookSessions(db, taskId, sessions, { instead = [], clock } = {}) {
   if (!Array.isArray(sessions) || !sessions.length) throw new UserError('Keep at least one session, or press Cancel.');
   if (sessions.length > 100) throw new UserError('That is more than 100 sessions.');
   return transaction(db, () => {
@@ -136,6 +156,8 @@ export function bookSessions(db, taskId, sessions, { clock } = {}) {
         return { start, end, notes: str(s.notes, 'notes', { max: 4000 }) };
       })
       .sort((a, b) => a.start.localeCompare(b.start));
+    // The ones these replace go first, so their time is free again.
+    for (const id of instead) db.prepare(`DELETE FROM blocks WHERE id = ? AND task_id = ? AND status = 'planned'`).run(int(id, 'instead'), task.id);
     const insert = db.prepare(
       `INSERT INTO blocks (kind, task_id, title, start_at, end_at, notes, source, status, created_at) VALUES ('task', ?, ?, ?, ?, ?, 'user', 'planned', ?)`,
     );
@@ -181,7 +203,7 @@ export function nextSlotFor(db, blockId, { clock } = {}) {
   }
   const now = nowLocal(clock);
   const slot = firstSlot(db, block.minutes, { after: block.end > now ? block.end : now, clock });
-  return { slot: slot && { ...slot, after_due: !!block.task_due_date && dateOf(slot.start) > block.task_due_date } };
+  return { slot: slot && { ...slot, after_due: tooLate(slot.start, block.task_due_date, block.task_due_time) } };
 }
 
 /** Books a skipped session again, at the time you accepted, with its notes. The skipped one stays as a record. */
@@ -275,7 +297,7 @@ export function lateProposal(db, { minutes = 30, clock } = {}) {
       const slot = firstSlot(db, s.minutes, { after: midnight, taken: elsewhere, clock });
       if (slot) {
         elsewhere.push(slot);
-        Object.assign(move, slot, { other_day: true, after_due: !!s.task_due_date && dateOf(slot.start) > s.task_due_date });
+        Object.assign(move, slot, { other_day: true, after_due: tooLate(slot.start, s.task_due_date, s.task_due_time) });
       } else Object.assign(move, { start: s.start, end: s.end, minutes: s.minutes, no_room: true });
     } else last = { end: s.end, now: end };
     move.changed = move.start !== s.start || move.end !== s.end;

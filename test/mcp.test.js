@@ -208,6 +208,42 @@ describe('MCP server', () => {
     app.close();
   });
 
+  it('never shows Claude the address of the Canvas calendar', async () => {
+    const app = openDb(dbFile);
+    const secret = 'user_Xy12AbCdEfGh34567890';
+    app.prepare("INSERT INTO settings (key, value) VALUES ('canvas', ?)").run(JSON.stringify({ address: `https://school.instructure.com/feeds/calendars/${secret}.ics`, host: 'school.instructure.com' }));
+    app.close();
+    await call('create_task', { title: 'Something to find' });
+    const args = { query: 'something', id: 1, file_id: 1, start_date: day, end_date: day, paths: ['Energy.md'] };
+    const { tools } = await client.listTools();
+    const reading = tools.filter((t) => t.annotations?.readOnlyHint);
+    assert.ok(reading.length >= 15);
+    for (const t of reading) {
+      const answer = await client.callTool({ name: t.name, arguments: Object.fromEntries((t.inputSchema.required ?? []).map((k) => [k, args[k]])) });
+      assert.ok(!JSON.stringify(answer).includes(secret), t.name);
+    }
+  });
+
+  it('keeps a semester from Canvas short', async () => {
+    const app = openDb(dbFile);
+    const far = new Date();
+    far.setDate(far.getDate() + 60);
+    const due = `${far.getFullYear()}-${String(far.getMonth() + 1).padStart(2, '0')}-${String(far.getDate()).padStart(2, '0')}`;
+    app.prepare("INSERT INTO canvas_courses (id, code, created_at) VALUES ('9', 'MATH 221', '')").run();
+    const ids = [due, day].map((date, i) => {
+      const id = Number(app.prepare("INSERT INTO tasks (title, description, due_date, created_at) VALUES (?, 'Section 4.1', ?, '')").run(`Homework ${i}`, date).lastInsertRowid);
+      app.prepare("INSERT INTO canvas_items (key, course_id, task_id, title, due_date) VALUES (?, '9', ?, ?, ?)").run(`k${i}`, id, `Homework ${i}`, date);
+      return id;
+    });
+    app.close();
+    const { data } = await call('list_tasks');
+    const [later, soon] = ids.map((id) => data.find((t) => t.id === id));
+    assert.deepEqual([later.description, later.needs_scheduling, later.from_canvas], [undefined, false, true], 'due in two months: no text, no time needed yet');
+    assert.deepEqual([soon.description, soon.needs_scheduling, soon.your_estimate_minutes], ['Section 4.1', true, undefined]);
+    const waiting = (await call('list_tasks', { unscheduled_only: true })).data.map((t) => t.id);
+    assert.deepEqual([waiting.includes(ids[0]), waiting.includes(ids[1])], [false, true]);
+  });
+
   it('spends no plan limits on indentation: one record per line', async () => {
     await call('create_task', { title: 'First of two' });
     await call('create_task', { title: 'Second of two' });

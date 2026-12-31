@@ -34,7 +34,7 @@ function cellItems(date) {
   const blocks = itemsOn(cal, date).filter((b) => b.kind !== 'recurring');
   return [
     ...f.breaks.map((b) => html`<li class="item item-break" title="Classes stop during breaks">${b.title}</li>`),
-    ...f.due.map((t) => html`<li class="item item-due ${t.status === 'done' ? 'is-done' : ''}" title="Task due">Due: ${t.title}</li>`),
+    ...f.due.map((t) => html`<li class="item item-due ${t.status === 'done' ? 'is-done' : ''}" title="Task due">Due${t.due_time ? ` ${fmtTime(`${date}T${t.due_time}`)}` : ''}: ${t.title}</li>`),
     ...f.bills.map((b) => html`<li class="item item-bill ${b.paid ? 'is-done' : ''}" title="Bill due">Bill: ${b.name}</li>`),
     ...f.projects.map((g) => html`<li class="item item-project" title="Project deadline">Deadline: ${g.title}</li>`),
     ...blocks.map((b) => html`<li class="item ${blockClass(b)}" title="${blockTitle(b)} ${fmtRange(b)}${b.source === 'claude' ? ' (booked by Claude)' : ''}">
@@ -58,7 +58,7 @@ function dayPanel(date, showSpending) {
       ${f.due.length
         ? html`<h3>Due</h3><ul class="check-list">${f.due.map((t) => html`
             <li><label><input type="checkbox" data-action="toggle-task" data-id="${t.id}" ${t.status === 'done' ? raw('checked') : ''} aria-label="Mark ${t.title} done" />
-              <a class="${t.status === 'done' ? 'is-done' : ''}" href="#/tasks/${t.id}">${t.title}</a></label></li>`)}</ul>`
+              <a class="${t.status === 'done' ? 'is-done' : ''}" href="#/tasks/${t.id}">${t.title}</a>${t.due_time ? html` <span class="muted small">${fmtTime(`${date}T${t.due_time}`)}</span>` : ''}</label></li>`)}</ul>`
         : ''}
 
       ${f.bills.length

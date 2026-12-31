@@ -1,7 +1,7 @@
 import { transaction } from '../db.js';
 import { NotFoundError, UserError } from './errors.js';
 import { listTaskFiles, removeTaskFolder } from './files.js';
-import { addDays, addMonths, nowLocal, parseDate } from './time.js';
+import { addDays, addMonths, clockString, dateOf, nowLocal, parseClock, parseDate } from './time.js';
 import { has, int, oneOf, str } from './validate.js';
 
 export const PRIORITY_LABELS = { 1: 'high', 2: 'medium', 3: 'low', 4: 'someday' };
@@ -12,7 +12,7 @@ const MINUTES = (cond) =>
   `COALESCE(SUM(CASE WHEN ${cond} THEN CAST(ROUND((julianday(b.end_at) - julianday(b.start_at)) * 1440) AS INTEGER) END), 0)`;
 
 const TASK_SELECT = `
-  SELECT t.*, g.title AS project_title,
+  SELECT t.*, g.title AS project_title, k.url AS canvas_url, k.gone AS canvas_gone,
     (SELECT COUNT(*) FROM task_files f WHERE f.task_id = t.id) AS file_count,
     ${MINUTES("b.status IN ('planned', 'done')")} AS scheduled_minutes,
     ${MINUTES("b.status = 'done'")} AS done_minutes,
@@ -23,6 +23,7 @@ const TASK_SELECT = `
   FROM tasks t
   LEFT JOIN projects g ON g.id = t.project_id
   LEFT JOIN blocks b ON b.task_id = t.id AND b.kind = 'task'
+  LEFT JOIN canvas_items k ON k.task_id = t.id
 `;
 
 // ---------- tasks that repeat ----------
@@ -95,12 +96,12 @@ function startNext(db, done, { now, keepPlan }) {
   const next = done.repeat_from === 'done' ? null : step(due, done, done.repeat_day);
   const { lastInsertRowid } = db
     .prepare(
-      `INSERT INTO tasks (title, description, due_date, estimate_minutes, claude_estimate_minutes, estimate_note, priority, project_id, plan,
+      `INSERT INTO tasks (title, description, due_date, due_time, estimate_minutes, claude_estimate_minutes, estimate_note, priority, project_id, plan,
          repeat_every, repeat_unit, repeat_from, repeat_next, repeat_day, repeat_of, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
-      done.title, done.description, due, done.estimate_minutes, done.claude_estimate_minutes, done.estimate_note, done.priority, done.project_id,
+      done.title, done.description, due, done.due_time, done.estimate_minutes, done.claude_estimate_minutes, done.estimate_note, done.priority, done.project_id,
       keepPlan ? done.plan : '', done.repeat_every, done.repeat_unit, done.repeat_from, next, done.repeat_day, done.id, now,
     );
   return { id: Number(lastInsertRowid), title: done.title, due_date: due };
@@ -128,11 +129,19 @@ function repeatsElsewhere(db, task) {
 /** Claude's estimate wins when it has one: it is made with your track record in mind. */
 export const effectiveEstimate = (t) => t.claude_estimate_minutes ?? t.estimate_minutes ?? null;
 
-function enrich(row) {
+/**
+ * Canvas brings a whole semester at once. What is due later than this many days
+ * from now needs no time on the calendar yet, unless someone estimated it: then
+ * it is on your mind already.
+ */
+const CANVAS_AHEAD = 28;
+
+function enrich({ canvas_url: url, canvas_gone: gone, ...row }, today) {
   const estimate = effectiveEstimate(row);
   const remaining = estimate == null ? null : Math.max(0, estimate - row.scheduled_minutes);
+  const notYet = url != null && row.due_date > addDays(today, CANVAS_AHEAD);
   const needsScheduling =
-    row.status === 'open' && (estimate == null ? row.upcoming_sessions === 0 && row.scheduled_minutes === 0 : remaining > 0);
+    row.status === 'open' && (estimate == null ? !notYet && row.upcoming_sessions === 0 && row.scheduled_minutes === 0 : remaining > 0);
   return {
     ...row,
     priority_label: PRIORITY_LABELS[row.priority],
@@ -140,6 +149,8 @@ function enrich(row) {
     remaining_minutes: remaining,
     needs_scheduling: needsScheduling,
     repeat_text: repeatText(row),
+    // It came from Canvas: its page there, and whether Canvas still lists it.
+    ...(url == null ? {} : { canvas: { url, gone: !!gone } }),
   };
 }
 
@@ -179,15 +190,17 @@ export function listTasks(db, { status = 'open', unscheduledOnly = false, dueBef
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
     GROUP BY t.id
     ${order}`;
-  let rows = db.prepare(sql).all(params).map(enrich);
+  const today = dateOf(params.now);
+  let rows = db.prepare(sql).all(params).map((r) => enrich(r, today));
   if (unscheduledOnly) rows = rows.filter((t) => t.needs_scheduling);
   return max ? rows.slice(0, max) : rows;
 }
 
 export function getTask(db, id, { clock, withSessions = true } = {}) {
-  const row = db.prepare(`${TASK_SELECT} WHERE t.id = :id GROUP BY t.id`).get({ id: int(id, 'task id'), now: nowLocal(clock) });
+  const now = nowLocal(clock);
+  const row = db.prepare(`${TASK_SELECT} WHERE t.id = :id GROUP BY t.id`).get({ id: int(id, 'task id'), now });
   if (!row) throw new NotFoundError('Task', id);
-  const task = enrich(row);
+  const task = enrich(row, dateOf(now));
   if (withSessions) {
     task.sessions = db
       .prepare(
@@ -220,6 +233,8 @@ function normalize(db, input, partial) {
   if (has(input, 'estimate_note')) out.estimate_note = str(input.estimate_note, 'estimate_note', { max: 2000 });
   if (has(input, 'actual_minutes')) out.actual_minutes = int(input.actual_minutes, 'actual_minutes', { min: 1, max: 100000, nullable: true });
   if (has(input, 'due_date')) out.due_date = input.due_date === null || input.due_date === '' ? null : parseDate(input.due_date, 'due_date');
+  if (has(input, 'due_time')) out.due_time = input.due_time === null || input.due_time === '' ? null : clockString(parseClock(input.due_time, 'due_time'));
+  if (out.due_date === null) out.due_time = null;
   if (has(input, 'estimate_minutes')) {
     out.estimate_minutes = int(input.estimate_minutes, 'estimate_minutes', { min: 5, max: 10000, nullable: true });
   }
@@ -236,12 +251,12 @@ export function createTask(db, input, { clock } = {}) {
   const status = t.status ?? 'open';
   const { lastInsertRowid } = db
     .prepare(
-      `INSERT INTO tasks (title, description, due_date, estimate_minutes, priority, status, project_id, plan, created_at, completed_at,
+      `INSERT INTO tasks (title, description, due_date, due_time, estimate_minutes, priority, status, project_id, plan, created_at, completed_at,
          repeat_every, repeat_unit, repeat_from, repeat_next, repeat_day)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
-      t.title, t.description ?? '', t.due_date ?? null, t.estimate_minutes ?? null, t.priority ?? 2,
+      t.title, t.description ?? '', t.due_date ?? null, t.due_date ? t.due_time ?? null : null, t.estimate_minutes ?? null, t.priority ?? 2,
       status, t.project_id ?? null, t.plan ?? '', now, status === 'done' ? now : null,
       r.repeat_every, r.repeat_unit, r.repeat_from, r.repeat_next, r.repeat_day,
     );
